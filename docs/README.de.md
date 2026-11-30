@@ -136,16 +136,19 @@ Prüfen wie in Schritt 5 oben.
 
 ### Konfiguration (optional)
 
-Das Plugin funktioniert ohne Einstellungen. Wer ein anderes Raster möchte, ergänzt in `PLUGINS_CONFIG` (neben den
-bestehenden Einträgen):
+Das Plugin funktioniert ohne Einstellungen. Wer ein anderes Raster oder eine andere Linienform möchte, ergänzt in
+`PLUGINS_CONFIG` (neben den bestehenden Einträgen):
 
 ```python
 PLUGINS_CONFIG = {
     "netbox_service_canvas": {
-        "grid_size": 10,   # Raster in Pixeln, Standard 10
+        "grid_size": 10,               # Raster in Pixeln, Standard 10
+        "edge_line_style": "curved",   # Standardform der Verbindungslinien: "curved", "straight" oder "step"
     },
 }
 ```
+
+Einzelne Linien können im Editor weiterhin eine eigene Form wählen.
 
 ### Update
 
@@ -220,7 +223,7 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   verkabelten Switches und Router zu dem, was schon auf der Canvas liegt. Gruppen, Notizen, automatisches Layout,
   Minimap und automatisches Speichern.
 - **Biegbare, farbige Linien**: die +-Punkte einer ausgewählten Linie ziehen, um sie um andere Knoten herumzuführen,
-  und pro Linie und Canvas eine Farbe wählen.
+  und pro Linie und Canvas eine Farbe und eine Form (geschwungen, gerade oder rechtwinklig) wählen.
 - **Kabel-Ebene**: die in NetBox dokumentierten Kabel werden zwischen Devices gezeichnet, mit den Interface-Namen als
   Beschriftung. Wege über Patchpanels zählen als eine Verbindung. In der Werkzeugleiste ein- und ausschaltbar.
 - **Suche** in der Werkzeugleiste: ein Objekt nach Name, Host, IP oder Port finden und hinspringen.

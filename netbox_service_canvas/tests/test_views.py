@@ -1,4 +1,6 @@
+from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
+from django.test import override_settings
 from django.urls import reverse
 
 from dcim.models import Device
@@ -298,6 +300,16 @@ class CanvasEditorViewTest(TestCase):
         self.assertTrue(perms['add_connection'])
         self.assertFalse(perms['edit_notes'])
         self.assertEqual(response.context['editor_config']['focus'], 'dcim.device:1')
+
+    def test_editor_edge_line_style(self):
+        self.add_permissions('netbox_service_canvas.view_canvas')
+        self.assertEqual(self.client.get(self.url()).context['editor_config']['edge_line_style'], 'curved')
+        plugin_config = {**settings.PLUGINS_CONFIG['netbox_service_canvas'], 'edge_line_style': 'step'}
+        with override_settings(PLUGINS_CONFIG={**settings.PLUGINS_CONFIG, 'netbox_service_canvas': plugin_config}):
+            self.assertEqual(self.client.get(self.url()).context['editor_config']['edge_line_style'], 'step')
+        plugin_config['edge_line_style'] = 'zigzag'  # unknown values fall back to the default
+        with override_settings(PLUGINS_CONFIG={**settings.PLUGINS_CONFIG, 'netbox_service_canvas': plugin_config}):
+            self.assertEqual(self.client.get(self.url()).context['editor_config']['edge_line_style'], 'curved')
 
     def test_editor_note_and_application_flags(self):
         self.add_permissions(

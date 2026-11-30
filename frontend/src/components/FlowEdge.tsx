@@ -1,9 +1,11 @@
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, useReactFlow, useStore, type Edge, type EdgeProps } from '@xyflow/react';
+import {
+  BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, useReactFlow, useStore, type Edge, type EdgeProps,
+} from '@xyflow/react';
 import { memo, useCallback, type PointerEvent as ReactPointerEvent } from 'react';
 import { useEditor } from '../context';
 import type { FlowEdgeData } from '../graph';
 import { t } from '../i18n';
-import type { Point } from '../types';
+import type { LineShape, Point } from '../types';
 
 type FlowEdgeType = Edge<Extract<FlowEdgeData, { kind: 'flow' }>, 'flow'>;
 
@@ -26,18 +28,83 @@ export function smoothPath(points: Point[]): string {
   return d;
 }
 
-/** The point halfway along a polyline (used to place the label). */
-export function halfway(points: Point[]): Point {
+/** The point at fraction `f` (0..1) of the length of a polyline. */
+export function pointAlong(points: Point[], f: number): Point {
   const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
-  let rest = lengths.reduce((a, b) => a + b, 0) / 2;
+  let rest = lengths.reduce((a, b) => a + b, 0) * f;
   for (let i = 0; i < lengths.length; i++) {
     if (rest <= lengths[i] && lengths[i] > 0) {
-      const f = rest / lengths[i];
-      return { x: points[i].x + (points[i + 1].x - points[i].x) * f, y: points[i].y + (points[i + 1].y - points[i].y) * f };
+      const g = rest / lengths[i];
+      return { x: points[i].x + (points[i + 1].x - points[i].x) * g, y: points[i].y + (points[i + 1].y - points[i].y) * g };
     }
     rest -= lengths[i];
   }
   return points[Math.floor(points.length / 2)];
+}
+
+/** The point halfway along a polyline (used to place the label). */
+export function halfway(points: Point[]): Point {
+  return pointAlong(points, 0.5);
+}
+
+/** Straight segments through all points. */
+export function polylinePath(points: Point[]): string {
+  if (points.length < 2) return '';
+  return `M ${points[0].x},${points[0].y}` + points.slice(1).map((p) => ` L ${p.x},${p.y}`).join('');
+}
+
+/**
+ * Corner points of an orthogonal ("step") line through all points: between two points that are neither on one
+ * horizontal nor on one vertical line, the line goes horizontally to the middle, vertically, then horizontally on.
+ */
+export function stepPoints(points: Point[]): Point[] {
+  if (points.length < 2) return [...points];
+  const result: Point[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (a.x !== b.x && a.y !== b.y) {
+      const mx = (a.x + b.x) / 2;
+      result.push({ x: mx, y: a.y }, { x: mx, y: b.y });
+    }
+    result.push(b);
+  }
+  return result;
+}
+
+export interface LineGeometry {
+  path: string;
+  label: Point;
+  /** Polyline along the drawn line (empty for curves), used to place the "add point" handles. */
+  guide: Point[];
+}
+
+/**
+ * Path of a connection line through its bend points. Without bend points, curved and step lines use React Flow's
+ * own path functions (which respect the side of the handles); `fallback` is that pre-computed result.
+ */
+export function lineGeometry(
+  shape: LineShape,
+  all: Point[],
+  hasPoints: boolean,
+  fallback: { curved: [string, number, number]; step: [string, number, number] },
+): LineGeometry {
+  if (shape === 'straight') {
+    return { path: polylinePath(all), label: halfway(all), guide: all };
+  }
+  if (shape === 'step') {
+    if (!hasPoints) {
+      const [path, x, y] = fallback.step;
+      return { path, label: { x, y }, guide: stepPoints(all) };
+    }
+    const corners = stepPoints(all);
+    return { path: polylinePath(corners), label: halfway(corners), guide: corners };
+  }
+  if (!hasPoints) {
+    const [path, x, y] = fallback.curved;
+    return { path, label: { x, y }, guide: [] };
+  }
+  return { path: smoothPath(all), label: halfway(all), guide: [] };
 }
 
 /** Point at parameter t of a cubic Bézier path "M x,y C x,y x,y x,y" (as built by getBezierPath). */
@@ -61,11 +128,13 @@ export interface AddHandle {
  * Positions of the "add point" handles: on a line without bend points at a quarter and three quarters of the curve
  * (the label sits in the middle), otherwise in the middle of each segment, moved aside if the label is there.
  */
-export function addHandles(all: Point[], points: Point[], bezier: string, label: Point, minGap: number): AddHandle[] {
+export function addHandles(
+  all: Point[], points: Point[], bezier: string, label: Point, minGap: number, guide: Point[] = [],
+): AddHandle[] {
   if (!points.length) {
     return [0.25, 0.75].map((t) => ({
       index: 0,
-      at: bezierPoint(bezier, t) ?? {
+      at: (guide.length >= 2 ? pointAlong(guide, t) : bezierPoint(bezier, t)) ?? {
         x: all[0].x + (all[1].x - all[0].x) * t,
         y: all[0].y + (all[1].y - all[0].y) * t,
       },
@@ -87,24 +156,24 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     id, data, selected, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd,
     markerStart, label, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, interactionWidth,
   } = props;
-  const { edgesEditable, setEdgeStyle } = useEditor();
+  const { edgesEditable, setEdgeStyle, defaultLine } = useEditor();
   const { screenToFlowPosition } = useReactFlow();
   // Handles keep the same size on screen at every zoom level
   const zoom = useStore((s) => s.transform[2]);
   const flowId = data?.flow.id;
   const points = data?.points ?? [];
+  const shape: LineShape = data?.line ?? defaultLine;
 
-  let path: string;
-  let labelX: number;
-  let labelY: number;
-  const [bezier, bezierX, bezierY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
-  if (points.length) {
-    const all = [{ x: sourceX, y: sourceY }, ...points, { x: targetX, y: targetY }];
-    path = smoothPath(all);
-    ({ x: labelX, y: labelY } = halfway(all));
-  } else {
-    [path, labelX, labelY] = [bezier, bezierX, bezierY];
-  }
+  const ends = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
+  const [bezier, bezierX, bezierY] = getBezierPath(ends);
+  const step = shape === 'step' && !points.length ? getSmoothStepPath({ ...ends, borderRadius: 6 }) : null;
+  const all = [{ x: sourceX, y: sourceY }, ...points, { x: targetX, y: targetY }];
+  const geometry = lineGeometry(shape, all, points.length > 0, {
+    curved: [bezier, bezierX, bezierY],
+    step: step ? [step[0], step[1], step[2]] : [bezier, bezierX, bezierY],
+  });
+  const path = geometry.path;
+  const { x: labelX, y: labelY } = geometry.label;
 
   /** Drag the bend point at `index` (inserted first when `insert` is set) until the pointer is released. */
   const startDrag = useCallback((event: ReactPointerEvent, index: number, insert: boolean) => {
@@ -131,11 +200,12 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     setEdgeStyle(flowId, { points: points.filter((_, i) => i !== index) });
   }, [flowId, points, setEdgeStyle]);
 
-  const all = [{ x: sourceX, y: sourceY }, ...points, { x: targetX, y: targetY }];
   const showHandles = selected && edgesEditable;
   const scale = 1 / (zoom || 1);
   const place = (p: Point) => ({ transform: `translate(${p.x}px, ${p.y}px) scale(${scale}) translate(-50%, -50%)` });
-  const adds = showHandles ? addHandles(all, points, bezier, { x: labelX, y: labelY }, 40 * scale) : [];
+  const adds = showHandles
+    ? addHandles(all, points, bezier, { x: labelX, y: labelY }, 40 * scale, geometry.guide)
+    : [];
 
   return (
     <>

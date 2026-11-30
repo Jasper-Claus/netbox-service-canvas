@@ -64,7 +64,10 @@ import {
   type ObjectNode as ObjectNodeType,
 } from './graph';
 import { autoLayout } from './layout';
-import type { EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, ObjectDescriptor, Snapshot } from './types';
+import { LINE_SHAPES } from './choices';
+import type {
+  EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
+} from './types';
 import { downloadDataUrl, slugify } from './util';
 import { locale, t } from './i18n';
 
@@ -122,6 +125,9 @@ function Editor({ config }: { config: EditorConfig }) {
   const api = useMemo(() => new Api(config), [config]);
   const perms = config.perms;
   const grid = config.grid_size || 10;
+  const defaultLine: LineShape = LINE_SHAPES.some(([value]) => value === config.edge_line_style)
+    ? (config.edge_line_style as LineShape)
+    : 'curved';
   const canEditLayout = perms.edit_layout;
   const canEdit = canEditLayout || perms.add_connection || perms.change_connection || perms.change_service
     || perms.add_service || perms.add_application || perms.change_application || perms.edit_notes;
@@ -316,7 +322,8 @@ function Editor({ config }: { config: EditorConfig }) {
       const key = String(flowId);
       const next: EdgeStyle = { ...styles[key], ...update, points: update.points ?? styles[key]?.points ?? [] };
       const copy = { ...styles };
-      if (next.points.length || next.color) copy[key] = next;
+      if (!next.line) delete next.line;
+      if (next.points.length || next.color || next.line) copy[key] = next;
       else delete copy[key];
       return copy;
     });
@@ -604,10 +611,10 @@ function Editor({ config }: { config: EditorConfig }) {
     try {
       const laidOut = await autoLayout(nodesRef.current, edges, grid);
       setNodes(laidOut);
-      // Hand-drawn bends no longer fit the new positions; colors are kept
+      // Hand-drawn bends no longer fit the new positions; colors and line shapes are kept
       setEdgeStyles((styles) => Object.fromEntries(Object.entries(styles)
-        .filter(([, s]) => s.color)
-        .map(([k, s]) => [k, { points: [], color: s.color }])));
+        .filter(([, s]) => s.color || s.line)
+        .map(([k, s]) => [k, { points: [], ...(s.color ? { color: s.color } : {}), ...(s.line ? { line: s.line } : {}) }])));
       window.setTimeout(() => fitView({ duration: 400, maxZoom: 1.2 }), 50);
     } catch (e) {
       notify(t('Auto layout failed: {error}', { error: (e as Error).message }), 'danger');
@@ -859,9 +866,9 @@ function Editor({ config }: { config: EditorConfig }) {
 
   const contextValue: EditorContextValue = useMemo(() => ({
     api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeNode: removeFromCanvas,
-    notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle,
+    notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine,
   }), [api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, notify,
-    layoutEditable, canSaveLayout, setEdgeStyle]);
+    layoutEditable, canSaveLayout, setEdgeStyle, defaultLine]);
 
   if (loadError) {
     return (

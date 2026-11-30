@@ -16,8 +16,16 @@ from virtualization.models import VirtualMachine
 
 from . import filtersets, forms, tables
 from .choices import ConnectionDirectionChoices
+from .constants import EDGE_LINE_STYLES
 from .models import Application, Canvas, ConnectionHop, ServiceConnection
 from .ui import panels
+
+
+def _edge_line_style():
+    """Default shape of connection lines from the plugin settings; unknown values fall back to "curved"."""
+    value = get_plugin_config('netbox_service_canvas', 'edge_line_style')
+    return value if value in EDGE_LINE_STYLES else 'curved'
+
 
 #
 # Service connections
@@ -420,6 +428,7 @@ class CanvasEditorView(generic.ObjectView):
                 'canvas': instance.get_absolute_url(),
             },
             'grid_size': get_plugin_config('netbox_service_canvas', 'grid_size'),
+            'edge_line_style': _edge_line_style(),
             # Active NetBox UI language (user preference); the editor ships English and German texts
             'language': get_language() or 'en',
             'perms': {

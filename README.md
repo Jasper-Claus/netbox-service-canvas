@@ -144,16 +144,19 @@ Check as in step 5 above.
 
 ### Configuration (optional)
 
-The plugin works without any settings. If you want a different grid, add this to `PLUGINS_CONFIG` (next to your
-existing entries):
+The plugin works without any settings. If you want a different grid or line shape, add this to `PLUGINS_CONFIG`
+(next to your existing entries):
 
 ```python
 PLUGINS_CONFIG = {
     "netbox_service_canvas": {
-        "grid_size": 10,   # grid in pixels, default 10
+        "grid_size": 10,               # grid in pixels, default 10
+        "edge_line_style": "curved",   # default shape of connection lines: "curved", "straight" or "step"
     },
 }
 ```
+
+Single lines can still pick their own shape in the editor.
 
 ### Update
 
@@ -226,7 +229,7 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **Editor**: drag and drop from a searchable sidebar. **Add missing** pulls in the services and the cabled switches
   and routers of what is already on the canvas. Groups, sticky notes, automatic layout, minimap and autosave.
 - **Bendable, colourable lines**: drag the + points of a selected line to route it around other nodes, and pick a
-  colour per line and canvas.
+  colour and a shape (curved, straight or step) per line and canvas.
 - **Physical layer**: the cables documented in NetBox are drawn between devices, with the interface names as label.
   Paths through patch panels count as one link. Toggle it in the toolbar.
 - **Search** in the toolbar: find an object by name, host, IP or port and jump to it.

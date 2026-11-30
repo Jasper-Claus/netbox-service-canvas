@@ -23,7 +23,7 @@ from ..choices import (
     ConnectionProtocolChoices,
     ConnectionStatusChoices,
 )
-from ..constants import CANVAS_NODE_MODELS, CONNECTION_ENDPOINT_MODELS, HOP_OBJECT_MODELS
+from ..constants import CANVAS_NODE_MODELS, CONNECTION_ENDPOINT_MODELS, EDGE_LINE_STYLES, HOP_OBJECT_MODELS
 from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 
 __all__ = (
@@ -229,6 +229,8 @@ class LayoutEdgeStyleSerializer(serializers.Serializer):
     points = LayoutPointSerializer(many=True, required=False, default=list, max_length=50)
     # Line color; empty = color of the connection status
     color = serializers.RegexField(r'^([0-9a-f]{6})?$', required=False, allow_blank=True, default='')
+    # Line shape; empty = the default of the plugin setting `edge_line_style`
+    line = serializers.ChoiceField(choices=EDGE_LINE_STYLES, required=False, allow_blank=True, default='')
 
 
 class CanvasLayoutSerializer(serializers.Serializer):

@@ -346,6 +346,23 @@ class CanvasEdgeStylesAPITest(APITestCase):
         response = self.client.put(self.url(), payload, format='json', **self.header)
         self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
 
+    def test_edge_styles_line_shape(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        payload = {'edge_styles': {
+            '5': {'points': [], 'line': 'step'},  # a line shape alone keeps the entry
+            '6': {'points': [{'x': 1, 'y': 2}], 'line': ''},  # empty shape: not stored
+        }}
+        response = self.client.put(self.url(), payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        expected = {'5': {'points': [], 'line': 'step'}, '6': {'points': [{'x': 1.0, 'y': 2.0}]}}
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.edge_styles, expected)
+
+        response = self.client.put(
+            self.url(), {'edge_styles': {'5': {'points': [], 'line': 'zigzag'}}}, format='json', **self.header
+        )
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
 
 class CanvasGraphAPITest(APITestCase):
     """

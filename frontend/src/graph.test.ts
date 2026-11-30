@@ -21,7 +21,9 @@ import {
 } from './graph';
 import { runsOnPair } from './components/ConnectDialog';
 import { searchObjects } from './components/CanvasSearch';
-import { addHandles, bezierPoint, halfway, smoothPath } from './components/FlowEdge';
+import {
+  addHandles, bezierPoint, halfway, lineGeometry, pointAlong, polylinePath, smoothPath, stepPoints,
+} from './components/FlowEdge';
 import type { Flow, GraphResponse, ObjectDescriptor } from './types';
 import { parsePorts, slugify } from './util';
 
@@ -132,6 +134,35 @@ describe('buildNodes / buildEdges', () => {
     expect(path.endsWith('100,0')).toBe(true);
     expect(halfway([{ x: 0, y: 0 }, { x: 100, y: 0 }])).toEqual({ x: 50, y: 0 });
     expect(halfway([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 30 }])).toEqual({ x: 10, y: 10 });
+  });
+
+  it('passes the line shape of the per-canvas style to the edge', () => {
+    expect(flowEdge(flow, { points: [], line: 'step' }).data).toMatchObject({ line: 'step' });
+    expect(flowEdge(flow).data).toMatchObject({ line: undefined });
+  });
+
+  it('draws straight and step lines', () => {
+    const fallback = { curved: ['CURVE', 1, 2] as [string, number, number], step: ['STEP', 3, 4] as [string, number, number] };
+    const ends = [{ x: 0, y: 0 }, { x: 100, y: 50 }];
+    expect(polylinePath(ends)).toBe('M 0,0 L 100,50');
+    expect(lineGeometry('straight', ends, false, fallback)).toEqual({
+      path: 'M 0,0 L 100,50', label: { x: 50, y: 25 }, guide: ends,
+    });
+    // Without bend points curves and steps use React Flow's paths (they respect the handle sides)
+    expect(lineGeometry('curved', ends, false, fallback)).toMatchObject({ path: 'CURVE', label: { x: 1, y: 2 } });
+    expect(lineGeometry('step', ends, false, fallback)).toMatchObject({ path: 'STEP', label: { x: 3, y: 4 } });
+    // With bend points a step line runs horizontally to the middle, vertically, then horizontally
+    expect(stepPoints([{ x: 0, y: 0 }, { x: 100, y: 50 }])).toEqual([
+      { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 50 },
+    ]);
+    // Points already on one horizontal or vertical line get no extra corner
+    expect(stepPoints([{ x: 0, y: 0 }, { x: 0, y: 40 }, { x: 60, y: 40 }])).toHaveLength(3);
+    const step = lineGeometry('step', [{ x: 0, y: 0 }, { x: 40, y: 40 }, { x: 80, y: 0 }], true, fallback);
+    expect(step.path.startsWith('M 0,0 L 20,0 L 20,40 L 40,40')).toBe(true);
+    expect(step.path).not.toContain('C ');
+    expect(lineGeometry('curved', [{ x: 0, y: 0 }, { x: 40, y: 40 }, { x: 80, y: 0 }], true, fallback).path)
+      .toContain('C ');
+    expect(pointAlong([{ x: 0, y: 0 }, { x: 100, y: 0 }], 0.25)).toEqual({ x: 25, y: 0 });
   });
 
   it('places the add handles away from the label', () => {

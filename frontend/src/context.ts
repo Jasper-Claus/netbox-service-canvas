@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Api } from './api';
-import type { EdgeStyle, Perms } from './types';
+import type { EdgeStyle, LineShape, Perms } from './types';
 
 export interface GroupUpdate {
   name?: string;
@@ -29,6 +29,8 @@ export interface EditorContextValue {
   deleteNote: (nodeId: string) => void;
   /** Bend points and color of connection lines may be edited. */
   edgesEditable: boolean;
+  /** Shape of connection lines that do not set their own (plugin setting `edge_line_style`). */
+  defaultLine: LineShape;
   /** Change the look of a connection line on this canvas (saved with the layout). */
   setEdgeStyle: (flowId: number, update: Partial<EdgeStyle>) => void;
   /** Remove an object node from the canvas (the NetBox object stays). */

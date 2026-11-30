@@ -17,7 +17,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api';
-import { DIRECTIONS, HOP_TYPES, KINDS, LINE_COLORS, PROTOCOLS, STATUSES } from '../choices';
+import { DIRECTIONS, HOP_TYPES, KINDS, LINE_COLORS, LINE_SHAPES, PROTOCOLS, STATUSES } from '../choices';
 import { useEditor } from '../context';
 import type { EdgeStyle, Flow, Hop, ObjectDescriptor } from '../types';
 import { ObjectPicker } from './ObjectPicker';
@@ -77,7 +77,7 @@ function SortableHop({ hop, canMove, canDelete, onDelete }: {
 }
 
 export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged }: Props) {
-  const { api, perms, readOnly, notify, edgesEditable } = useEditor();
+  const { api, perms, readOnly, notify, edgesEditable, defaultLine } = useEditor();
   const canChange = !readOnly && perms.change_connection;
   const canDelete = !readOnly && perms.delete_connection;
   const canAddHop = !readOnly && perms.add_hop;
@@ -311,6 +311,30 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
               disabled={!edgesEditable}
               onClick={() => onEdgeStyle({ color: value })}
             />
+          ))}
+        </div>
+        <div className="btn-group btn-group-sm mb-2 nsc-line-shapes" role="group" aria-label={t('Line shape')}>
+          <button
+            type="button"
+            className={`btn btn-outline-secondary${edgeStyle?.line ? '' : ' active'}`}
+            title={t('Default of the canvas: {shape}', { shape: t(LINE_SHAPES.find(([v]) => v === defaultLine)?.[1] ?? 'Curved') })}
+            disabled={!edgesEditable}
+            onClick={() => onEdgeStyle({ line: undefined })}
+          >
+            {t('Default')}
+          </button>
+          {LINE_SHAPES.map(([shape, label, icon]) => (
+            <button
+              key={shape}
+              type="button"
+              className={`btn btn-outline-secondary${edgeStyle?.line === shape ? ' active' : ''}`}
+              title={t(label)}
+              aria-label={t(label)}
+              disabled={!edgesEditable}
+              onClick={() => onEdgeStyle({ line: shape })}
+            >
+              <i className={`mdi ${icon}`} />
+            </button>
           ))}
         </div>
         {edgesEditable && (

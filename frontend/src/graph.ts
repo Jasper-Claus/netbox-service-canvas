@@ -60,7 +60,7 @@ export type NoteNode = Node<NoteNodeData, 'note'>;
 export type CanvasNode = ObjectNode | GroupNode | NoteNode;
 
 export type FlowEdgeData =
-  | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string }
+  | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line'] }
   | { kind: 'runs_on'; runsOn: RunsOn }
   | { kind: 'part_of'; partOf: PartOf }
   | { kind: 'cable'; cable: Cable };
@@ -284,7 +284,7 @@ export function flowEdge(flow: Flow, style?: EdgeStyle): CanvasEdge {
     markerStart: flow.direction === 'bi' ? marker : undefined,
     animated: false,
     deletable: false,
-    data: { kind: 'flow', flow, points: style?.points ?? [], color: style?.color },
+    data: { kind: 'flow', flow, points: style?.points ?? [], color: style?.color, line: style?.line },
   };
 }
 

@@ -1,3 +1,5 @@
+import type { LineShape } from './types';
+
 // Mirrors netbox_service_canvas/choices.py. Labels are English source texts; translate them with t() when rendering.
 export const PROTOCOLS: Array<[string, string]> = [
   ['tcp', 'TCP'],
@@ -60,6 +62,13 @@ export const LINE_COLORS: Array<[string, string]> = [
   ['f59f00', 'Yellow'],
   ['2fb344', 'Green'],
   ['616876', 'Gray'],
+];
+
+/** Shapes of connection lines: [value, label, icon]. Mirrors EDGE_LINE_STYLES in netbox_service_canvas/constants.py. */
+export const LINE_SHAPES: Array<[LineShape, string, string]> = [
+  ['curved', 'Curved', 'mdi-vector-curve'],
+  ['straight', 'Straight', 'mdi-vector-line'],
+  ['step', 'Step', 'mdi-vector-polyline'],
 ];
 
 export const STATUSES: Array<[string, string]> = [

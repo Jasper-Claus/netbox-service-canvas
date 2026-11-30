@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Line shapes** ([#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)): connection lines can be
+  drawn curved (as before), straight or as steps with right angles. The default comes from the new plugin setting
+  `edge_line_style` (`curved`, `straight` or `step`; default `curved`); a single line can choose its own shape in the
+  connection panel next to the colour. The shape is stored with the line's bend points and colour in
+  `Canvas.edge_styles` (`"line": "step"`), so no migration is needed. Bend points work with every shape.
+
 ## [0.5.1] – 2026-11-28
 
 ### Fixed

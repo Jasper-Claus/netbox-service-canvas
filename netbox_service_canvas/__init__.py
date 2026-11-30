@@ -16,6 +16,8 @@ class ServiceCanvasConfig(PluginConfig):
     default_settings = {
         # Grid size (px) used for snapping and for rounding stored coordinates.
         'grid_size': 10,
+        # Default shape of connection lines: "curved", "straight" or "step". Single lines can override it in the editor.
+        'edge_line_style': 'curved',
     }
 
     def ready(self):

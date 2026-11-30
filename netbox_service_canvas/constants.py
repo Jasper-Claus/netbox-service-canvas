@@ -41,5 +41,9 @@ HOP_OBJECT_MODELS = _q(HOP_OBJECT_TYPES)
 CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES
 CANVAS_NODE_MODELS = CONNECTION_ENDPOINT_MODELS
 
+# Shapes of connection lines in the editor (stored per connection in Canvas.edge_styles; default from the
+# plugin setting `edge_line_style`). Mirrors LINE_SHAPES in frontend/src/choices.ts.
+EDGE_LINE_STYLES = ('curved', 'straight', 'step')
+
 PORT_MIN = 1
 PORT_MAX = 65535

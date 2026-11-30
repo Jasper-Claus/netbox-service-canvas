@@ -83,8 +83,10 @@ hops to change their order. In the same panel you set the **kind** for the impac
 
 **Bending and colouring a line** (edit mode): click the line. Small dots appear in the middle of each segment; drag
 one to add a bend point. Drag a point to move it, double-click it to remove it. Pick a colour under *Line on this
-canvas*; *Auto* uses the status colour again, *Reset shape* removes all bend points. Shape and colour belong to this
-canvas only. *Auto layout* straightens all lines but keeps their colours.
+canvas*; *Auto* uses the status colour again, *Reset shape* removes all bend points. Next to the colours, pick the
+line shape: *Default* (the `edge_line_style` setting, curved unless configured), curved, straight or step (right
+angles). Bend points work with every shape. Shape and colour belong to this canvas only. *Auto layout* removes the
+bend points but keeps colours and line shapes.
 
 ## Groups
 

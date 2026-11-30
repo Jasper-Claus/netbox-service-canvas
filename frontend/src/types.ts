@@ -106,9 +106,14 @@ export interface Point {
 }
 
 /** Per-canvas look of a connection line: bend points (canvas coordinates) and an optional color (rrggbb). */
+/** How a connection line is drawn. */
+export type LineShape = 'curved' | 'straight' | 'step';
+
 export interface EdgeStyle {
   points: Point[];
   color?: string;
+  /** Line shape of this connection; unset = the canvas default (plugin setting `edge_line_style`). */
+  line?: LineShape;
 }
 
 export type EdgeStyles = Record<string, EdgeStyle>;
@@ -180,6 +185,8 @@ export interface EditorConfig {
   canvas: { id: number; name: string; site_id: number | null; cluster_id: number | null };
   urls: { api: string; plugin_api: string; canvas: string };
   grid_size: number;
+  /** Default shape of connection lines (plugin setting). Older configs may not have it. */
+  edge_line_style?: LineShape;
   perms: Perms;
   focus: string;
   /** NetBox UI language of the user, e.g. "en" or "de". Older configs may not have it. */
