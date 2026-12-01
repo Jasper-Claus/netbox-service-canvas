@@ -1,7 +1,12 @@
+from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Case, CharField, Count, Q, Value, When
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.translation import get_language, gettext_lazy as _
+from django.views import View
 
 from dcim.models import Device
 from extras.ui.panels import CustomFieldsPanel, TagsPanel
@@ -11,10 +16,10 @@ from netbox.plugins import get_plugin_config
 from netbox.ui import actions, layout
 from netbox.ui.panels import CommentsPanel, ObjectsTablePanel, TemplatePanel
 from netbox.views import generic
-from utilities.views import ViewTab, register_model_view
+from utilities.views import ConditionalLoginRequiredMixin, ViewTab, register_model_view
 from virtualization.models import VirtualMachine
 
-from . import filtersets, forms, tables
+from . import filtersets, forms, sharing, tables, thumbnail
 from .choices import ConnectionDirectionChoices, ConnectionProtocolChoices
 from .constants import EDGE_LINE_STYLES
 from .models import Application, Canvas, ConnectionHop, ServiceConnection
@@ -267,11 +272,58 @@ class CanvasView(generic.ObjectView):
         ],
         bottom_panels=[
             TemplatePanel('netbox_service_canvas/inc/canvas_preview.html', title=_('Preview')),
+            TemplatePanel('netbox_service_canvas/inc/canvas_share.html', title=_('Share image')),
         ],
     )
 
     def get_extra_context(self, request, instance):
-        return {'editor_config': editor_config(request, instance, preview=True)}
+        can_change = Canvas.objects.restrict(request.user, 'change').filter(pk=instance.pk).exists()
+        return {'editor_config': editor_config(request, instance, preview=True), 'can_share': can_change}
+
+
+@register_model_view(Canvas, 'share', path='share')
+class CanvasShareView(ConditionalLoginRequiredMixin, View):
+    """POST action=create (also regenerates) or action=revoke the public share image link of a canvas."""
+
+    def post(self, request, pk):
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'change'), pk=pk)
+        action = request.POST.get('action')
+        canvas.snapshot()
+        if action == 'create':
+            token, key = sharing.new_token()
+            canvas.share_key = key
+            canvas.save()
+            url = request.build_absolute_uri(reverse('plugins:netbox_service_canvas:canvas_share_image', args=[token]))
+            messages.success(request, format_html(
+                '{} <code class="user-select-all">{}</code><br>{}',
+                _('Share image link (shown only now, copy it):'), url,
+                _('Confluence: Insert → Image → From the web. Jira: !link! in wiki markup. Anyone with the link sees '
+                  'this canvas (names, IPs, connections).'),
+            ))
+        elif action == 'revoke' and canvas.share_key:
+            canvas.share_key = ''
+            canvas.save()
+            messages.info(request, _('Share image link revoked.'))
+        return redirect(canvas.get_absolute_url())
+
+
+class CanvasShareImageView(View):
+    """
+    Public, read-only SVG of a shared canvas (no login): only the canvas's own objects, drawn from the saved layout.
+    """
+
+    def get(self, request, token):
+        if len(token) < 20:
+            raise Http404
+        canvas = Canvas.objects.filter(share_key=sharing.hash_token(token)).first()
+        if canvas is None:
+            raise Http404
+        response = HttpResponse(thumbnail.canvas_svg(canvas, None), content_type='image/svg+xml')
+        response['Cache-Control'] = 'no-cache, max-age=0'
+        response['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Referrer-Policy'] = 'no-referrer'
+        return response
 
 
 @register_model_view(Canvas, 'add', detail=False)

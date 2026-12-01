@@ -54,6 +54,14 @@ class Canvas(PrimaryModel):
         default=dict,
         blank=True,
     )
+    share_key = models.CharField(
+        verbose_name=_('share key'),
+        max_length=64,
+        blank=True,
+        db_index=True,
+        editable=False,
+        help_text=_('SHA-256 of the token of the public share image link; empty = not shared'),
+    )
 
     clone_fields = ('site', 'cluster')
 

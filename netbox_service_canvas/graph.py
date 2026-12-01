@@ -58,6 +58,11 @@ CANVAS_LABEL = 'netbox_service_canvas.canvas'
 INTERFACE_HOSTS = {'dcim.interface': (DEVICE, 'device_id'), 'virtualization.vminterface': (VM, 'virtual_machine_id')}
 
 
+def _visible(queryset, user):
+    """Objects `user` may view; `user=None` means unrestricted (only used for a canvas's public share image)."""
+    return queryset if user is None else queryset.restrict(user, 'view')
+
+
 def make_key(label, pk):
     return f'{label}:{pk}'
 
@@ -207,7 +212,7 @@ def fetch_objects(user, keys_by_label):
     for label, pks in keys_by_label.items():
         if not pks:
             continue
-        qs = MODELS[label].objects.restrict(user, 'view').filter(pk__in=pks)
+        qs = _visible(MODELS[label].objects.all(), user).filter(pk__in=pks)
         if label == 'dcim.device':
             qs = qs.select_related('role', 'device_type__manufacturer', 'platform', 'primary_ip4', 'primary_ip6')
         elif label == 'virtualization.virtualmachine':
@@ -301,13 +306,13 @@ def cable_links(user, device_pks):
     """
     if not device_pks:
         return []
-    rows = list(Interface.objects.restrict(user, 'view').filter(
+    rows = list(_visible(Interface.objects.all(), user).filter(
         device_id__in=device_pks, _path__isnull=False, _path__is_complete=True,
     ).values_list('pk', 'name', 'device_id', '_path__path', '_path__is_active'))
     far_pks = {pk for row in rows for pk in _far_interfaces(row[3])}
     far = {
         pk: (name, device_id)
-        for pk, name, device_id in Interface.objects.restrict(user, 'view').filter(pk__in=far_pks).values_list(
+        for pk, name, device_id in _visible(Interface.objects.all(), user).filter(pk__in=far_pks).values_list(
             'pk', 'name', 'device_id'
         )
     }
@@ -364,7 +369,7 @@ def _host_ips(user, keys_by_label):
         if not hosts:
             continue
         ct = ContentType.objects.get_for_model(iface_model)
-        for address, vrf_id, iface_id in IPAddress.objects.restrict(user, 'view').filter(
+        for address, vrf_id, iface_id in _visible(IPAddress.objects.all(), user).filter(
             assigned_object_type=ct, assigned_object_id__in=hosts,
         ).values_list('address', 'vrf_id', 'assigned_object_id'):
             result.append((make_key(label, hosts[iface_id]), address, vrf_id))
@@ -448,7 +453,7 @@ def portal_edges(user, keys_by_label, present):
     if not remote:
         return []
     remote_by_label = parse_keys(remote)
-    qs = ServiceConnection.objects.restrict(user, 'view').filter(
+    qs = _visible(ServiceConnection.objects.all(), user).filter(
         (_endpoint_filter(local, 'source') & _endpoint_filter(remote_by_label, 'target'))
         | (_endpoint_filter(remote_by_label, 'source') & _endpoint_filter(local, 'target'))
     ).select_related('source_type', 'target_type').prefetch_related('hops__object_type').annotate(
@@ -502,7 +507,7 @@ def build_edges(user, node_keys, descriptors):
     keys_by_label = parse_keys(node_keys)
     flows = []
     if keys_by_label:
-        qs = ServiceConnection.objects.restrict(user, 'view').filter(
+        qs = _visible(ServiceConnection.objects.all(), user).filter(
             _endpoint_filter(keys_by_label, 'source') & _endpoint_filter(keys_by_label, 'target')
         ).select_related('source_type', 'target_type').prefetch_related('hops__object_type').annotate(
             hop_count=Count('hops'),
@@ -533,10 +538,10 @@ def _network_neighbours(user, keys_by_label):
     hosts = ((DEVICE, Interface, 'device_id'), (VM, VMInterface, 'virtual_machine_id'))
     prefix_pks = keys_by_label.get(PREFIX)
     if prefix_pks:
-        for prefix in Prefix.objects.restrict(user, 'view').filter(pk__in=prefix_pks):
+        for prefix in _visible(Prefix.objects.all(), user).filter(pk__in=prefix_pks):
             if prefix.vlan_id:
                 found.add(make_key(VLAN_LABEL, prefix.vlan_id))
-            ips = IPAddress.objects.restrict(user, 'view').filter(address__net_host_contained=str(prefix.prefix))
+            ips = _visible(IPAddress.objects.all(), user).filter(address__net_host_contained=str(prefix.prefix))
             if not (prefix.vrf_id is None and prefix.status == PrefixStatusChoices.STATUS_CONTAINER):
                 ips = ips.filter(vrf_id=prefix.vrf_id)
             for label, iface_model, host_field in hosts:
@@ -546,7 +551,7 @@ def _network_neighbours(user, keys_by_label):
                     found.add(make_key(label, host))
     vlan_pks = keys_by_label.get(VLAN_LABEL)
     if vlan_pks:
-        for pk in Prefix.objects.restrict(user, 'view').filter(vlan_id__in=vlan_pks).values_list('pk', flat=True):
+        for pk in _visible(Prefix.objects.all(), user).filter(vlan_id__in=vlan_pks).values_list('pk', flat=True):
             found.add(make_key(PREFIX, pk))
         for label, iface_model, host_field in hosts:
             for host in iface_model.objects.filter(
@@ -577,14 +582,14 @@ def missing_keys(user, node_keys):
         pks = keys_by_label.get(label)
         if pks:
             ct = ContentType.objects.get_by_natural_key(*label.split('.'))
-            for pk in Service.objects.restrict(user, 'view').filter(
+            for pk in _visible(Service.objects.all(), user).filter(
                 parent_object_type=ct, parent_object_id__in=pks
             ).values_list('pk', flat=True):
                 found.add(make_key('ipam.service', pk))
 
     device_pks = keys_by_label.get('dcim.device')
     if device_pks:
-        for pk in VirtualMachine.objects.restrict(user, 'view').filter(
+        for pk in _visible(VirtualMachine.objects.all(), user).filter(
             device__in=device_pks
         ).values_list('pk', flat=True):
             found.add(make_key('virtualization.virtualmachine', pk))
@@ -618,18 +623,18 @@ def missing_keys(user, node_keys):
 
     app_pks = keys_by_label.get(APPLICATION)
     if app_pks:
-        for pk in Service.objects.restrict(user, 'view').filter(
+        for pk in _visible(Service.objects.all(), user).filter(
             service_canvas_applications__in=app_pks
         ).values_list('pk', flat=True).distinct():
             found.add(make_key(SERVICE, pk))
     if service_pks:
-        for pk in Application.objects.restrict(user, 'view').filter(
+        for pk in _visible(Application.objects.all(), user).filter(
             services__in=service_pks
         ).values_list('pk', flat=True).distinct():
             found.add(make_key(APPLICATION, pk))
 
     if keys_by_label:
-        qs = ServiceConnection.objects.restrict(user, 'view').filter(
+        qs = _visible(ServiceConnection.objects.all(), user).filter(
             _endpoint_filter(keys_by_label, 'source') | _endpoint_filter(keys_by_label, 'target')
         ).select_related('source_type', 'target_type')
         for conn in qs:

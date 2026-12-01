@@ -1,0 +1,31 @@
+{% extends "ui/panels/_base.html" %}
+{% load i18n %}
+
+{% block panel_content %}
+  <div class="card-body">
+    {% if object.share_key %}
+      <p class="mb-2"><span class="badge text-bg-warning">{% trans "Shared" %}</span>
+        {% trans "A public image link exists: anyone with it can see this canvas (names, IPs, connections) without logging in." %}</p>
+    {% else %}
+      <p class="mb-2"><span class="badge text-bg-secondary">{% trans "Not shared" %}</span>
+        {% trans "Create a link to an SVG image of this canvas for wiki or Jira pages. It needs no login and always shows the current layout." %}</p>
+    {% endif %}
+    {% if can_share %}
+      <form method="post" action="{% url 'plugins:netbox_service_canvas:canvas_share' pk=object.pk %}" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <button type="submit" class="btn btn-sm btn-primary">
+          <i class="mdi mdi-link-variant"></i> {% if object.share_key %}{% trans "Regenerate link" %}{% else %}{% trans "Create image link" %}{% endif %}
+        </button>
+      </form>
+      {% if object.share_key %}
+        <form method="post" action="{% url 'plugins:netbox_service_canvas:canvas_share' pk=object.pk %}" class="d-inline">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="revoke">
+          <button type="submit" class="btn btn-sm btn-outline-danger"><i class="mdi mdi-link-variant-off"></i> {% trans "Revoke" %}</button>
+        </form>
+        <div class="form-text">{% trans "The link is shown only once, when it is created. Regenerate makes a new one and stops the old one." %}</div>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endblock panel_content %}

@@ -8,7 +8,8 @@ from extras.models import Tag
 from ipam.models import VRF, Service
 from utilities.testing import TestCase, ViewTestCases, create_tags
 
-from ..models import Application, Canvas, ConnectionHop, ServiceConnection
+from .. import sharing
+from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 from .utils import create_base_objects, create_connection
 
 
@@ -373,3 +374,66 @@ class NavigationMenuTest(TestCase):
                 'plugins:netbox_service_canvas:connectionhop_list',
             ],
         )
+
+
+class CanvasShareImageTest(TestCase):
+    """Public share image: created and revoked by users who may change the canvas, served without a login."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.canvas = Canvas.objects.create(name='Shared')
+        group = CanvasGroup.objects.create(canvas=cls.canvas, name='Rack', x=-20, y=-40, width=600, height=300)
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['device1'], x=20, y=40, group=group)
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['device2'], x=400, y=0)
+        CanvasNote.objects.create(canvas=cls.canvas, text='<b>note</b>', x=0, y=300)
+        create_connection(cls.o['device1'], cls.o['device2'])
+
+    def share_url(self):
+        return reverse('plugins:netbox_service_canvas:canvas_share', kwargs={'pk': self.canvas.pk})
+
+    def image_url(self, token):
+        return reverse('plugins:netbox_service_canvas:canvas_share_image', args=[token])
+
+    def create(self, token='x' * 32):
+        from unittest import mock
+        with mock.patch('netbox_service_canvas.sharing.new_token', return_value=(token, sharing.hash_token(token))):
+            return self.client.post(self.share_url(), {'action': 'create'})
+
+    def test_create_serve_revoke(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        self.assertHttpStatus(self.create(), 302)
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.share_key, sharing.hash_token('x' * 32))  # only the hash is stored
+        self.client.logout()
+        response = self.client.get(self.image_url('x' * 32))
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(response['Content-Type'], 'image/svg+xml')
+        self.assertEqual(response['Cache-Control'], 'no-cache, max-age=0')
+        svg = response.content.decode()
+        self.assertIn('Device 1', svg)
+        self.assertIn('M 220,32 L 400,32', svg)  # the connection, drawn from the saved layout
+        self.assertNotIn('<b>', svg)
+        self.assertHttpStatus(self.client.get(self.image_url('y' * 32)), 404)
+        self.client.force_login(self.user)
+        self.client.post(self.share_url(), {'action': 'revoke'})
+        self.client.logout()
+        self.assertHttpStatus(self.client.get(self.image_url('x' * 32)), 404)
+
+    def test_regenerate_stops_old_link(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        self.create('a' * 32)
+        self.create('b' * 32)
+        self.assertHttpStatus(self.client.get(self.image_url('a' * 32)), 404)
+        self.assertHttpStatus(self.client.get(self.image_url('b' * 32)), 200)
+
+    def test_requires_change_permission(self):
+        self.add_permissions('netbox_service_canvas.view_canvas')
+        self.assertHttpStatus(self.create(), 404)
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.share_key, '')
+
+    def test_detail_page_panel(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        response = self.client.get(self.canvas.get_absolute_url())
+        self.assertContains(response, 'Create image link')
