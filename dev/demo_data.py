@@ -1,6 +1,6 @@
 """
 Demo data for the dev stack. Run with:
-  docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-service-canvas/dev/demo_data.py
+  docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-canvas/dev/demo_data.py
 Idempotent: existing objects are reused.
 """
 from django.contrib.contenttypes.models import ContentType

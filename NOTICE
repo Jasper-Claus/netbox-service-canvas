@@ -1,0 +1,8 @@
+NetBox Canvas
+Copyright 2026 sieteunoseis
+
+This product is a fork of NetBox Service Canvas
+(https://github.com/Jasper-Claus/netbox-service-canvas), version 0.5.1,
+Copyright Jasper Claus, licensed under the Apache License, Version 2.0.
+
+Changes made in this fork are listed in CHANGELOG.md (from version 0.6.0 on).

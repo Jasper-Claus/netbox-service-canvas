@@ -6,7 +6,7 @@ Das Plugin wird dabei direkt aus deinem Code-Ordner geladen. Wenn du Code änder
 ein Image-Neubau ist dafür nicht nötig.
 
 ```
-Windows (Code)  ──scp/git──►  VM: ~/netbox-service-canvas   (Plugin-Quellcode)
+Windows (Code)  ──scp/git──►  VM: ~/netbox-canvas   (Plugin-Quellcode)
                                VM: ~/netbox-dev              (netbox-docker 4.0.2 + unsere Dev-Dateien)
                                      ├─ netbox         (runserver, DEBUG, Plugin als Volume)
                                      ├─ netbox-worker
@@ -47,14 +47,14 @@ Danach **einmal ab- und wieder anmelden**, damit die Gruppe `docker` greift. Zum
 **Variante A, direkt vom Windows-Rechner** (PowerShell, im Ordner mit dem Plugin-Code):
 
 ```powershell
-ssh user@VM-IP "mkdir -p ~/netbox-service-canvas"
-scp -r .\pyproject.toml .\README.md .\dev .\netbox_service_canvas user@VM-IP:~/netbox-service-canvas/
+ssh user@VM-IP "mkdir -p ~/netbox-canvas"
+scp -r .\pyproject.toml .\README.md .\dev .\netbox_service_canvas user@VM-IP:~/netbox-canvas/
 ```
 
 **Variante B, von GitHub:**
 
 ```bash
-git clone https://github.com/Jasper-Claus/netbox-service-canvas.git ~/netbox-service-canvas
+git clone https://github.com/sieteunoseis/netbox-canvas.git ~/netbox-canvas
 ```
 
 Auf der VM wird **kein Node.js** gebraucht, weil das gebaute Frontend unter `netbox_service_canvas/static/` schon
@@ -65,7 +65,7 @@ im Repo liegt.
 Der Einfachheit halber gibt es dafür ein Skript:
 
 ```bash
-cd ~/netbox-service-canvas
+cd ~/netbox-canvas
 chmod +x dev/setup-vm.sh
 ./dev/setup-vm.sh
 ```
@@ -74,9 +74,9 @@ Es macht genau das hier, du kannst die Schritte auch von Hand ausführen:
 
 ```bash
 git clone --depth 1 --branch 4.0.2 https://github.com/netbox-community/netbox-docker.git ~/netbox-dev
-cp ~/netbox-service-canvas/dev/docker-compose.override.yml ~/netbox-dev/
-cp ~/netbox-service-canvas/dev/plugins.py ~/netbox-dev/configuration/plugins.py
-echo "PLUGIN_SRC=$HOME/netbox-service-canvas" > ~/netbox-dev/.env
+cp ~/netbox-canvas/dev/docker-compose.override.yml ~/netbox-dev/
+cp ~/netbox-canvas/dev/plugins.py ~/netbox-dev/configuration/plugins.py
+echo "PLUGIN_SRC=$HOME/netbox-canvas" > ~/netbox-dev/.env
 cd ~/netbox-dev
 docker compose build netbox      # Dev-Image = offizielles 4.5.7-Image + Plugin (editable)
 docker compose up -d             # erster Start: alle Migrationen laufen, dauert 2–5 Minuten
@@ -110,7 +110,7 @@ Das beschreibt [docs/install-netbox-docker.md](../docs/install-netbox-docker.md)
 
 ```bash
 cd ~/netbox-dev
-docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-service-canvas/dev/demo_data.py
+docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-canvas/dev/demo_data.py
 ```
 
 Das legt Folgendes an:
@@ -184,7 +184,7 @@ Wenn im Editor etwas nicht klappt: Browser-Konsole öffnen (F12 → Konsole) und
 
 | Was | Befehl (in `~/netbox-dev`) |
 |---|---|
-| Code aktualisieren | `scp` wie in Schritt 2 oder `git -C ~/netbox-service-canvas pull`, dann `chmod -R a+rX ~/netbox-service-canvas`, `docker compose restart netbox netbox-worker` und bei neuen Migrationen `docker compose exec netbox /opt/netbox/netbox/manage.py migrate`. `collectstatic` ist in der Dev-Umgebung **nicht** nötig (DEBUG liefert die Dateien direkt aus); danach im Browser Strg+F5 |
+| Code aktualisieren | `scp` wie in Schritt 2 oder `git -C ~/netbox-canvas pull`, dann `chmod -R a+rX ~/netbox-canvas`, `docker compose restart netbox netbox-worker` und bei neuen Migrationen `docker compose exec netbox /opt/netbox/netbox/manage.py migrate`. `collectstatic` ist in der Dev-Umgebung **nicht** nötig (DEBUG liefert die Dateien direkt aus); danach im Browser Strg+F5 |
 | Neue Migration einspielen | `docker compose exec netbox /opt/netbox/netbox/manage.py migrate` |
 | Logs | `docker compose logs -f netbox` |
 | Shell | `docker compose exec netbox /opt/netbox/netbox/manage.py nbshell` |
@@ -200,6 +200,6 @@ Wenn im Editor etwas nicht klappt: Browser-Konsole öffnen (F12 → Konsole) und
 | `set PLUGIN_SRC in .env` | Die Datei `~/netbox-dev/.env` fehlt, siehe Schritt 3 |
 | Container startet neu, im Log steht `Waiting on DB` | Der erste Start dauert; `docker compose logs postgres` prüfen |
 | `ImproperlyConfigured: Unable to import plugin` | Das Image wurde ohne Plugin gebaut: `docker compose build netbox` |
-| `Plugin netbox_service_canvas does not provide a 'config' variable`, danach „Waiting on DB“ | Der Container darf den Code-Ordner nicht lesen (Rechte nach `scp` von Windows): `chmod -R a+rX ~/netbox-service-canvas`, dann `docker compose up -d` |
+| `Plugin netbox_service_canvas does not provide a 'config' variable`, danach „Waiting on DB“ | Der Container darf den Code-Ordner nicht lesen (Rechte nach `scp` von Windows): `chmod -R a+rX ~/netbox-canvas`, dann `docker compose up -d` |
 | Seite ohne CSS/JS im Editor | `DEBUG` ist nicht `true`; in der Override-Datei nachsehen |
 | Browser erreicht Port 8000 nicht | Firewall auf der VM: `sudo ufw allow 8000/tcp` |

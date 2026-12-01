@@ -125,7 +125,7 @@ function bind(box: Element, id: string, type: string) {
  * Build the scene: groups first (behind), then boxes with their text, then arrows bound to the boxes they connect.
  * Lines whose source or target is not in `boxes` are skipped.
  */
-export function toExcalidraw(boxes: SceneBox[], lines: SceneLine[], source = 'netbox-service-canvas'): ExcalidrawScene {
+export function toExcalidraw(boxes: SceneBox[], lines: SceneLine[], source = 'netbox-canvas'): ExcalidrawScene {
   const elements: Element[] = [];
   const shapes = new Map<string, { box: SceneBox; el: Element }>();
   const ordered = [...boxes].sort((a, b) => Number(b.kind === 'group') - Number(a.kind === 'group'));

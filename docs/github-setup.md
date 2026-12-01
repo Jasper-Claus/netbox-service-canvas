@@ -21,7 +21,7 @@ grün, kannst du mergen. Haben sich Frontend-Pakete geändert, danach einmal `np
 ## 1. Repo (erledigt)
 
 ```powershell
-gh repo create Jasper-Claus/netbox-service-canvas --public --source . --remote origin --description "Interactive service map for NetBox: which services run where, how they talk, and what breaks if a host fails."
+gh repo create sieteunoseis/netbox-canvas --public --source . --remote origin --description "Interactive service map for NetBox: which services run where, how they talk, and what breaks if a host fails."
 ```
 
 ## 2. Beschreibung, Website, Topics
@@ -30,7 +30,7 @@ gh repo create Jasper-Claus/netbox-service-canvas --public --source . --remote o
 > 🗺️ Interactive service map for NetBox: which services run where, how they talk, and what breaks if a host fails.
 > Built 100% with AI.
 
-**About → Website:** `https://pypi.org/project/netbox-service-canvas/` (sobald das Paket auf PyPI ist).
+**About → Website:** `https://pypi.org/project/netbox-canvas/` (sobald das Paket auf PyPI ist).
 
 **Topics** (maximal 20). Sie machen das Repo in der GitHub-Suche und unter github.com/topics auffindbar:
 
@@ -43,7 +43,7 @@ ai-generated claude-code python
 Per CLI:
 
 ```powershell
-gh repo edit Jasper-Claus/netbox-service-canvas --description "Interactive service map for NetBox: which services run where, how they talk, and what breaks if a host fails. Built 100% with AI." --homepage "https://pypi.org/project/netbox-service-canvas/" --add-topic netbox,netbox-plugin,homelab,selfhosted,ipam,dcim,service-map,dependency-mapping,network-documentation,infrastructure-documentation,impact-analysis,netdevops,django,react,react-flow,diagram,sysadmin,ai-generated,claude-code,python
+gh repo edit sieteunoseis/netbox-canvas --description "Interactive service map for NetBox: which services run where, how they talk, and what breaks if a host fails. Built 100% with AI." --homepage "https://pypi.org/project/netbox-canvas/" --add-topic netbox,netbox-plugin,homelab,selfhosted,ipam,dcim,service-map,dependency-mapping,network-documentation,infrastructure-documentation,impact-analysis,netdevops,django,react,react-flow,diagram,sysadmin,ai-generated,claude-code,python
 ```
 
 ## 3. Bilder und Social Preview
@@ -61,38 +61,29 @@ echten Daten.
 
 Die Social Preview lässt sich nur im Browser setzen (Checkliste Punkt 2).
 
-## 4. PyPI einrichten (einmalig)
+## 4. PyPI setup (one-time)
 
-Veröffentlicht wird automatisch über `.github/workflows/publish.yml`, sobald ein GitHub-Release erscheint. Es wird
-kein API-Token gespeichert (PyPI *Trusted Publishing*).
+Publishing runs from `.github/workflows/release.yml` when a `v*` tag is pushed: it checks that the tag matches
+`pyproject.toml` and `__init__.py`, creates the GitHub release from the CHANGELOG section and uploads to PyPI with
+*Trusted Publishing* (no API token stored).
 
-1. Auf [pypi.org](https://pypi.org/account/register/) ein Konto anlegen, E-Mail bestätigen und 2FA aktivieren.
-2. [Account → Publishing](https://pypi.org/manage/account/publishing/) → **Add a new pending publisher** (GitHub):
-   - PyPI Project Name: `netbox-service-canvas`
-   - Owner: `Jasper-Claus`
-   - Repository name: `netbox-service-canvas`
-   - Workflow name: `publish.yml`
+1. [pypi.org → Account → Publishing](https://pypi.org/manage/account/publishing/) → **Add a new pending publisher**
+   (GitHub):
+   - PyPI Project Name: `netbox-canvas`
+   - Owner: `sieteunoseis`
+   - Repository name: `netbox-canvas`
+   - Workflow name: `release.yml`
    - Environment name: `pypi`
-3. Auf GitHub: **Settings → Environments → New environment** → Name `pypi`. Optional *Required reviewers* mit dir
-   selbst; dann muss jeder Upload in Actions kurz bestätigt werden.
+2. On GitHub: **Settings → Environments → New environment** → `pypi`.
 
 ## 5. Release
 
-Die Version in `pyproject.toml` muss zum Tag passen, sonst bricht der Workflow ab. Erst taggen, wenn `main` gepusht
-und die CI grün ist. Beispiel für 0.5.1:
+Bump `pyproject.toml` and `netbox_service_canvas/__init__.py`, add the CHANGELOG section, push `main`, wait for CI,
+then:
 
-```powershell
-git tag -a v0.5.1 -m "v0.5.1"
+```bash
+git tag v0.6.0 && git push origin v0.6.0
 ```
-```powershell
-git push origin v0.5.1
-```
-```powershell
-gh release create v0.5.1 --title "v0.5.1: Install docs fix" --notes-file docs/release-notes-0.5.1.md
-```
-
-Danach läuft *Publish to PyPI* unter **Actions**. Wenn er grün ist, funktioniert `pip install netbox-service-canvas`.
-Falls er fehlschlägt, kann er nach dem Beheben über **Actions → Publish to PyPI → Run workflow** neu gestartet werden.
 
 Lokal prüfen, ohne hochzuladen:
 
@@ -110,7 +101,7 @@ gespeichert wurde:
 2. Danach die Seiten hochladen (auch für spätere Aktualisierungen):
 
 ```powershell
-git clone https://github.com/Jasper-Claus/netbox-service-canvas.wiki.git $env:TEMP\nsc-wiki
+git clone https://github.com/sieteunoseis/netbox-canvas.wiki.git $env:TEMP\nsc-wiki
 ```
 ```powershell
 Copy-Item docs\wiki\*.md $env:TEMP\nsc-wiki\ -Force; git -C $env:TEMP\nsc-wiki add -A; git -C $env:TEMP\nsc-wiki commit -m "Update wiki pages"; git -C $env:TEMP\nsc-wiki push
@@ -121,10 +112,10 @@ Copy-Item docs\wiki\*.md $env:TEMP\nsc-wiki\ -Force; git -C $env:TEMP\nsc-wiki a
 Pro Plattform ein Block: **Text kopieren, GIF anhängen, posten.** Die Links und Hashtags stehen schon im Text.
 
 - **GIF:** `docs/images/demo.gif` (liegt auch im Repo, falls du am Handy postest:
-  https://raw.githubusercontent.com/Jasper-Claus/netbox-service-canvas/main/docs/images/demo.gif)
+  https://raw.githubusercontent.com/sieteunoseis/netbox-canvas/main/docs/images/demo.gif)
 - **Zweites Bild** (wo mehrere Bilder gehen): `docs/images/impact.png`
-- **GitHub:** https://github.com/Jasper-Claus/netbox-service-canvas
-- **PyPI:** https://pypi.org/project/netbox-service-canvas/
+- **GitHub:** https://github.com/sieteunoseis/netbox-canvas
+- **PyPI:** https://pypi.org/project/netbox-canvas/
 
 **Alt-Text fürs GIF** (Mastodon und Bluesky fragen danach, bringt dort auch Reichweite):
 
@@ -160,10 +151,10 @@ So I built a plugin: drag hosts in, draw connections, click "Impact analysis". O
 **Erste Antwort auf den eigenen Post** (X zeigt Posts mit Link seltener an, darum die Links hier):
 
 ```text
-pip install netbox-service-canvas
+pip install netbox-canvas
 
-GitHub: https://github.com/Jasper-Claus/netbox-service-canvas
-PyPI: https://pypi.org/project/netbox-service-canvas/
+GitHub: https://github.com/sieteunoseis/netbox-canvas
+PyPI: https://pypi.org/project/netbox-canvas/
 
 #NetDevOps #SysAdmin #OpenSource #Python #BuiltWithAI
 ```
@@ -177,8 +168,8 @@ PyPI: https://pypi.org/project/netbox-service-canvas/
 ```text
 NetBox knows my racks, IPs and VMs, but not which service runs where. So I built a plugin: drag hosts in, draw connections, see what breaks if a box dies.
 
-pip install netbox-service-canvas
-github.com/Jasper-Claus/netbox-service-canvas
+pip install netbox-canvas
+github.com/sieteunoseis/netbox-canvas
 
 #NetBox #homelab #selfhosted #opensource
 ```
@@ -186,7 +177,7 @@ github.com/Jasper-Claus/netbox-service-canvas
 **Antwort:**
 
 ```text
-On PyPI: pypi.org/project/netbox-service-canvas
+On PyPI: pypi.org/project/netbox-canvas
 
 Built entirely with AI (Claude Code), tested in my homelab. Feedback welcome!
 
@@ -206,9 +197,9 @@ NetBox knows my racks, IPs and VMs, but never told me which service runs where a
 ⚡ impact analysis: what fails if this host goes down
 🖨️ export as PNG, SVG or A4 PDF
 
-pip install netbox-service-canvas
-https://github.com/Jasper-Claus/netbox-service-canvas
-https://pypi.org/project/netbox-service-canvas/
+pip install netbox-canvas
+https://github.com/sieteunoseis/netbox-canvas
+https://pypi.org/project/netbox-canvas/
 
 #NetBox #Homelab #SelfHosted #NetDevOps #SysAdmin #Networking #IPAM #OpenSource #FOSS #Python #Proxmox
 ```
@@ -240,10 +231,10 @@ So I built NetBox Service Canvas, an interactive canvas inside NetBox:
 - Export as PNG, SVG or print-ready A4 PDF
 - English and German UI, respects NetBox permissions, works with netbox-branching
 
-Install: pip install netbox-service-canvas (NetBox 4.5.x, Apache-2.0)
+Install: pip install netbox-canvas (NetBox 4.5.x, Apache-2.0)
 
-GitHub: https://github.com/Jasper-Claus/netbox-service-canvas
-PyPI: https://pypi.org/project/netbox-service-canvas/
+GitHub: https://github.com/sieteunoseis/netbox-canvas
+PyPI: https://pypi.org/project/netbox-canvas/
 
 Full disclosure: the code was written entirely by AI (Claude Code). I described what I wanted, tested it in my homelab and gave feedback. Curious what you think, and what you'd want on the canvas next!
 ```
@@ -261,14 +252,14 @@ README oben.
 Show HN: NetBox Service Canvas – see which service runs where and what breaks
 ```
 
-**URL:** `https://github.com/Jasper-Claus/netbox-service-canvas`
+**URL:** `https://github.com/sieteunoseis/netbox-canvas`
 
 **Erster Kommentar** (direkt nach dem Posten selbst schreiben):
 
 ```text
 I run my homelab out of NetBox, but it never answered "which service runs on which box, and what breaks if it dies?". This plugin adds a canvas where hosts, services and applications are real NetBox objects, every line is a stored connection (protocol, port, hops), and an impact analysis follows hypervisor -> VMs -> services -> apps.
 
-Django + React Flow, no external assets, pip install netbox-service-canvas.
+Django + React Flow, no external assets, pip install netbox-canvas.
 
 The code was written entirely by Claude Code; I acted as product owner and tester. Happy to answer questions about that workflow too.
 ```
@@ -280,15 +271,15 @@ The code was written entirely by Claude Code; I acted as product owner and teste
 Einladung zum Slack über https://netdev.chat. GIF anhängen.
 
 ```text
-Hi all! I'd like to share a plugin I've been using in my homelab: netbox-service-canvas.
+Hi all! I'd like to share a plugin I've been using in my homelab: netbox-canvas.
 
 It adds an interactive canvas that shows which services run on which devices/VMs and how they talk. Edges are real data (ServiceConnection with protocol, port and hops), there's an Application model to group services, an impact analysis ("what breaks if this host fails?") and an A4 PDF export.
 
 NetBox 4.5.x, change-logged models, works with netbox-branching, no external assets.
-pip install netbox-service-canvas
+pip install netbox-canvas
 
-GitHub: https://github.com/Jasper-Claus/netbox-service-canvas
-PyPI: https://pypi.org/project/netbox-service-canvas/
+GitHub: https://github.com/sieteunoseis/netbox-canvas
+PyPI: https://pypi.org/project/netbox-canvas/
 
 Full disclosure: written entirely by AI (Claude Code). Reviews from experienced plugin devs are very welcome!
 ```

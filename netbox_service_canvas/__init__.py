@@ -1,6 +1,6 @@
 from netbox.plugins import PluginConfig
 
-__version__ = '0.5.1'
+__version__ = '0.6.0'
 
 
 class ServiceCanvasConfig(PluginConfig):
@@ -8,16 +8,18 @@ class ServiceCanvasConfig(PluginConfig):
     verbose_name = 'Service Canvas'
     description = 'Interactive canvas for services, their hosts and the connections between them'
     version = __version__
-    author = 'Jasper Claus'
+    author = 'sieteunoseis (fork of netbox-service-canvas by Jasper Claus)'
     base_url = 'service-canvas'
     graphql_schema = 'graphql.schema.schema'
-    min_version = '4.5.0'
+    min_version = '4.7.6'
     max_version = '4.7.99'
     default_settings = {
         # Grid size (px) used for snapping and for rounding stored coordinates.
         'grid_size': 10,
         # Default shape of connection lines: "curved", "straight" or "step". Single lines can override it in the editor.
         'edge_line_style': 'curved',
+        # True: own sidebar menu "Service Canvas". False: items listed under NetBox's shared "Plugins" menu.
+        'top_level_menu': True,
     }
 
     def ready(self):

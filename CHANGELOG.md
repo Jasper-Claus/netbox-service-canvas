@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-01
+
+First release of **NetBox Canvas** (`netbox-canvas` on PyPI), a fork of
+[NetBox Service Canvas](https://github.com/Jasper-Claus/netbox-service-canvas) 0.5.1 by Jasper Claus. The Python
+module (`netbox_service_canvas`), the URLs and the database tables are unchanged, so an existing installation can
+switch packages and run `migrate`.
+
+### Added
+- Plugin setting `top_level_menu` (default `True`): `False` lists the canvas, application and connection items under
+  NetBox's shared *Plugins* menu instead of an own sidebar menu.
+
+### Changed
+- Package renamed to `netbox-canvas`; repository `sieteunoseis/netbox-canvas`.
+- Supports NetBox 4.7 only (`min_version` 4.7.6). Migration `0006` records NetBox 4.7's `related_name='+'` on the
+  inherited owner fields (state only, no database change).
+
 ### Added
 - **Line shapes** ([#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)): connection lines can be
   drawn curved (as before), straight or as steps with right angles. The default comes from the new plugin setting
@@ -156,7 +172,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/sieteunoseis/netbox-canvas/releases/tag/v0.6.0
 [0.5.1]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.3.0...v0.4.0

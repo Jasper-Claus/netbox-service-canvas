@@ -323,3 +323,36 @@ class CanvasEditorViewTest(TestCase):
         self.assertTrue(perms['add_application'])
         self.assertTrue(perms['change_application'])
         self.assertFalse(perms['edit_layout'])
+
+
+class NavigationMenuTest(TestCase):
+    """`top_level_menu` chooses between an own sidebar menu and items under the shared Plugins menu."""
+
+    def load(self, **config):
+        import importlib
+
+        from .. import navigation
+        for attr in ('menu', 'menu_items'):  # reload() keeps attributes the new run does not define
+            navigation.__dict__.pop(attr, None)
+        with override_settings(PLUGINS_CONFIG={'netbox_service_canvas': config}):
+            return importlib.reload(navigation)
+
+    def tearDown(self):
+        self.load()
+
+    def test_own_menu_by_default(self):
+        navigation = self.load()
+        self.assertTrue(hasattr(navigation, 'menu'))
+        self.assertFalse(hasattr(navigation, 'menu_items'))
+
+    def test_plugins_menu(self):
+        navigation = self.load(top_level_menu=False)
+        self.assertFalse(hasattr(navigation, 'menu'))
+        self.assertEqual(
+            [item.link for item in navigation.menu_items],
+            [
+                'plugins:netbox_service_canvas:canvas_list', 'plugins:netbox_service_canvas:application_list',
+                'plugins:netbox_service_canvas:serviceconnection_list',
+                'plugins:netbox_service_canvas:connectionhop_list',
+            ],
+        )

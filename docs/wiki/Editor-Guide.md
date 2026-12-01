@@ -3,7 +3,7 @@
 Open a canvas and click its **Editor** tab. The editor has three areas: the **sidebar** on the left, the **toolbar**
 at the top and the **canvas** in the middle. Clicking a node or a connection opens a **panel** on the right.
 
-![The editor](https://raw.githubusercontent.com/Jasper-Claus/netbox-service-canvas/main/docs/images/editor.png)
+![The editor](https://raw.githubusercontent.com/sieteunoseis/netbox-canvas/main/docs/images/editor.png)
 
 ## Sidebar
 

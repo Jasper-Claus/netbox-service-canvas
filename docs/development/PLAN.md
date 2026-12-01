@@ -1,6 +1,6 @@
 > **Archiv:** ursprünglicher Implementierungsplan (gegen NetBox 4.5.7). Den aktuellen Stand beschreiben README, CHANGELOG und CONTRIBUTING.
 
-# Implementierungsplan – netbox-service-canvas
+# Implementierungsplan – netbox-canvas
 
 Stand: Recherche gegen NetBox **v4.5.7** (Tag `d0651f6`), netbox-branching, netbox-topology-views, netbox-docker.
 
@@ -104,7 +104,7 @@ Felder (Kurzfassung):
 ### 2.6 Dev-Setup
 
 - `docker-compose.override.yml` (im Repo unter `dev/`) auf Basis von netbox-docker:
-  - Image `netboxcommunity/netbox:v4.5.7`, Plugin als Volume nach `/opt/netbox-service-canvas`, beim Start `uv pip install -e`.
+  - Image `netboxcommunity/netbox:v4.5.7`, Plugin als Volume nach `/opt/netbox-canvas`, beim Start `uv pip install -e`.
   - `DEBUG=true`, `manage.py runserver` mit Autoreload statt Granian.
   - `PLUGINS = ["netbox_service_canvas"]` (optional zusätzlich netbox-branching zum Testen).
 - Frontend: `npm run watch` (Vite build --watch) schreibt direkt in den gemounteten Static-Ordner. Mit `DEBUG` liefert runserver die Static-Dateien ohne `collectstatic` aus.

@@ -44,7 +44,7 @@ The **New service** dialog has an *Application (optional)* section:
 - **New application** creates the application in the same step.
 - **Add to existing** attaches the service to an existing application.
 
-![New service dialog](https://raw.githubusercontent.com/Jasper-Claus/netbox-service-canvas/main/docs/images/new-service.png)
+![New service dialog](https://raw.githubusercontent.com/sieteunoseis/netbox-canvas/main/docs/images/new-service.png)
 
 The **Application** button under *Create new* creates an application from existing services. Services selected on the
 canvas are preselected.

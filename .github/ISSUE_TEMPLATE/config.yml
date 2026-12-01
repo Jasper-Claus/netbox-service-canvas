@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: 📖 Wiki and FAQ
-    url: https://github.com/Jasper-Claus/netbox-service-canvas/wiki/FAQ
+    url: https://github.com/sieteunoseis/netbox-canvas/blob/main/docs/wiki/FAQ.md
     about: Installation problems and common questions are answered here.

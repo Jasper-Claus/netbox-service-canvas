@@ -1,7 +1,7 @@
 """
 Test scenario for line bending/colours, proxy connections, hops and application icons.
 Creates the site "Testlabor" with a small homelab and the canvas "Testlabor". Run with:
-  docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-service-canvas/dev/test_scenario.py
+  docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-canvas/dev/test_scenario.py
 Idempotent: existing objects are reused, nothing is deleted.
 nbshell reads the file like an interactive console: keep a blank line after every indented block.
 

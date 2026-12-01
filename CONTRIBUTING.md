@@ -4,7 +4,7 @@ Issues, ideas and pull requests are welcome.
 
 ## Reporting a bug
 
-Please [open an issue](https://github.com/Jasper-Claus/netbox-service-canvas/issues/new/choose) and include:
+Please [open an issue](https://github.com/sieteunoseis/netbox-canvas/issues/new/choose) and include:
 
 - NetBox version, plugin version and how NetBox runs (netbox-docker or plain install),
 - what you did, what you expected and what happened instead,
@@ -87,7 +87,7 @@ Test data for trying things out by hand: `dev/test_scenario.py` creates the canv
 hops, switch with cables, application icons):
 
 ```bash
-docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-service-canvas/dev/test_scenario.py
+docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-canvas/dev/test_scenario.py
 ```
 
 ## Pull requests

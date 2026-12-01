@@ -6,7 +6,7 @@ kommunizieren und was ausfällt, wenn ein Host ausfällt.
 English version: [README.md](../README.md)
 
 [Installation](#installation) · [So funktioniert es](#so-funktioniert-es) · [Funktionen](#funktionen) ·
-[Berechtigungen](#berechtigungen) · [Wiki](https://github.com/Jasper-Claus/netbox-service-canvas/wiki)
+[Berechtigungen](#berechtigungen) · [Wiki](https://github.com/sieteunoseis/netbox-canvas/tree/main/docs/wiki)
 
 <img src="images/demo.gif" alt="Demo: NAS auf die Canvas ziehen, Services ergänzen, Verbindung ziehen, Impact-Analyse" width="100%">
 
@@ -22,7 +22,7 @@ Voraussetzungen: NetBox 4.5, 4.6 oder 4.7 und Python 3.12 oder neuer.
 > [!WARNING]
 > Das Plugin erklärt sich mit NetBox 4.5 bis 4.7 kompatibel. Auf einer neueren Minor-Version (zum Beispiel 4.8) startet
 > NetBox insgesamt nicht, solange das Plugin aktiviert ist. Vor einem NetBox-Upgrade unter
-> [Releases](https://github.com/Jasper-Claus/netbox-service-canvas/releases) nach einer passenden Plugin-Version
+> [Releases](https://github.com/sieteunoseis/netbox-canvas/releases) nach einer passenden Plugin-Version
 > sehen oder `netbox_service_canvas` vorher aus `PLUGINS` entfernen.
 
 ### netbox-docker
@@ -34,7 +34,7 @@ hat, liest zuerst [Noch keine Plugins installiert?](#noch-keine-plugins-installi
    gehört in die Datei, nicht ins Terminal:
 
    ```text
-   netbox-service-canvas
+   netbox-canvas
    ```
 
 2. `Dockerfile-Plugins` öffnen und sicherstellen, dass die Datei mit diesen drei Zeilen endet. Sie kopieren
@@ -78,7 +78,7 @@ Plugin sehen die Dateien so aus:
 `plugin_requirements.txt`
 
 ```text
-netbox-service-canvas
+netbox-canvas
 ```
 
 `Dockerfile-Plugins` (dasselbe Image-Tag wie in deiner `docker-compose.yml` verwenden)
@@ -118,8 +118,8 @@ Die Befehle als der Benutzer ausführen, dem die NetBox-Installation gehört (me
 
 ```bash
 source /opt/netbox/venv/bin/activate
-pip install netbox-service-canvas
-echo netbox-service-canvas >> /opt/netbox/local_requirements.txt   # Plugin bleibt bei NetBox-Upgrades erhalten
+pip install netbox-canvas
+echo netbox-canvas >> /opt/netbox/local_requirements.txt   # Plugin bleibt bei NetBox-Upgrades erhalten
 ```
 
 `/opt/netbox/netbox/netbox/configuration.py` öffnen und `"netbox_service_canvas"` in die bestehende `PLUGINS`-Liste
@@ -154,7 +154,7 @@ Einzelne Linien können im Editor weiterhin eine eigene Form wählen.
 
 Vorher ein Datenbank-Backup machen. Bei netbox-docker `docker compose build --no-cache` und `docker compose up -d`
 erneut ausführen; das installiert das neueste Release (oder die in `plugin_requirements.txt` festgelegte Version).
-Bei der klassischen Installation `pip install --upgrade netbox-service-canvas` ausführen und `migrate`,
+Bei der klassischen Installation `pip install --upgrade netbox-canvas` ausführen und `migrate`,
 `collectstatic` und den Neustart wiederholen. Danach den Editor einmal mit Strg+F5 neu laden.
 
 ### Deinstallation
@@ -168,7 +168,7 @@ Bei der klassischen Installation `pip install --upgrade netbox-service-canvas` a
    (klassisch: `python manage.py migrate netbox_service_canvas zero`).
 2. `netbox_service_canvas` aus `PLUGINS` und `PLUGINS_CONFIG` entfernen, außerdem die Zeile aus
    `plugin_requirements.txt` bzw. `local_requirements.txt`.
-3. Neu bauen und starten (netbox-docker) bzw. `pip uninstall netbox-service-canvas` und neu starten (klassisch).
+3. Neu bauen und starten (netbox-docker) bzw. `pip uninstall netbox-canvas` und neu starten (klassisch).
 4. Optional die übrig gebliebenen Static-Dateien löschen. In netbox-docker geht das nur als root:
    `docker compose exec -u root netbox rm -rf /opt/netbox/netbox/static/netbox_service_canvas`
 
@@ -258,7 +258,7 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **Folgt NetBox**: Berechtigungen, helles und dunkles Theme, Deutsch oder Englisch je nach NetBox-Sprache.
 - **Funktioniert offline**: keine CDNs, keine externen Anfragen. Das Frontend ist im Plugin enthalten.
 
-Mehr Details und Screenshots stehen im [Wiki](https://github.com/Jasper-Claus/netbox-service-canvas/wiki).
+Mehr Details und Screenshots stehen im [Wiki](https://github.com/sieteunoseis/netbox-canvas/tree/main/docs/wiki).
 
 | Impact-Analyse | Neuer Service mit Application |
 |---|---|
@@ -295,10 +295,10 @@ Benutzer ohne Änderungsrecht sehen die Canvas im Modus „Nur Ansicht“.
 
 ## Mehr
 
-- [Wiki](https://github.com/Jasper-Claus/netbox-service-canvas/wiki) (Englisch): Einstieg, Editor, Impact-Analyse,
+- [Wiki](https://github.com/sieteunoseis/netbox-canvas/tree/main/docs/wiki) (Englisch): Einstieg, Editor, Impact-Analyse,
   Export, FAQ
 - REST-API unter `/api/plugins/service-canvas/` und GraphQL: siehe
-  [API im Wiki](https://github.com/Jasper-Claus/netbox-service-canvas/wiki/API)
+  [API im Wiki](https://github.com/sieteunoseis/netbox-canvas/blob/main/docs/wiki/API.md)
 - Fehler melden, Entwicklungsumgebung und Tests: [CONTRIBUTING.md](../CONTRIBUTING.md)
 - Änderungen je Version: [CHANGELOG.md](../CHANGELOG.md)
 

@@ -57,8 +57,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest supported release and the newest release of every supported minor version
-        netbox: ["v4.5.7", "4.5", "4.6", "4.7"]
+        # The release this fork is tested against (min_version) and the newest 4.7 release
+        netbox: ["v4.7.6", "4.7"]
     services:
       postgres:
         image: postgres:17
@@ -104,9 +104,6 @@ jobs:
       - name: Collect static files
         run: python netbox/netbox/manage.py collectstatic --no-input
       - name: Check for missing migrations
-        # Only against the oldest supported release: NetBox 4.7 adds related_name='+' to the inherited owner field,
-        # a state-only difference that would otherwise ask for a migration that 4.5 and 4.6 would then reverse.
-        if: matrix.netbox == 'v4.5.7'
         run: python netbox/netbox/manage.py makemigrations netbox_service_canvas --check --dry-run
       - name: Run the plugin's tests
         # Newer NetBox releases compare list views and API lists against stored query counts

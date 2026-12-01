@@ -2,7 +2,7 @@
 
 *What breaks if this host goes down?*
 
-![Impact analysis](https://raw.githubusercontent.com/Jasper-Claus/netbox-service-canvas/main/docs/images/impact.png)
+![Impact analysis](https://raw.githubusercontent.com/sieteunoseis/netbox-canvas/main/docs/images/impact.png)
 
 ## How to start it
 

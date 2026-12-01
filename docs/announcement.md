@@ -19,8 +19,8 @@ deutlich mehr Aufmerksamkeit als ein Link.
 
 **Erste Antwort:**
 
-> pip install netbox-service-canvas
-> https://github.com/Jasper-Claus/netbox-service-canvas
+> pip install netbox-canvas
+> https://github.com/sieteunoseis/netbox-canvas
 
 **Alternative als Thread** (1. Post mit GIF, 2. mit `impact.png`, 3. mit `editor.png`):
 
@@ -34,8 +34,8 @@ deutlich mehr Aufmerksamkeit als ein Link.
 > Export as PNG, SVG or A4 PDF.
 >
 > 4/ Fun part: the code was written entirely by AI (Claude Code). I described, tested and gave feedback.
-> pip install netbox-service-canvas
-> https://github.com/Jasper-Claus/netbox-service-canvas
+> pip install netbox-canvas
+> https://github.com/sieteunoseis/netbox-canvas
 
 ---
 
@@ -58,18 +58,18 @@ deutlich mehr Aufmerksamkeit als ein Link.
 > - Export as PNG, SVG or print-ready A4 PDF
 > - No CDNs, respects NetBox permissions, works with netbox-branching
 >
-> `pip install netbox-service-canvas` · NetBox 4.5.x · Apache-2.0
+> `pip install netbox-canvas` · NetBox 4.5.x · Apache-2.0
 >
 > Full disclosure: the code was written 100% by AI (Claude Code). I was the product owner: I described what I wanted,
 > tested it in my homelab and gave feedback. Curious what you think about that, too.
 >
-> https://github.com/Jasper-Claus/netbox-service-canvas
+> https://github.com/sieteunoseis/netbox-canvas
 
 ---
 
 ## NetBox GitHub Discussions / NetDev Slack `#netbox`
 
-> Hi all! I'd like to share a plugin I've been using in my homelab: **netbox-service-canvas**.
+> Hi all! I'd like to share a plugin I've been using in my homelab: **netbox-canvas**.
 >
 > It adds an interactive canvas that shows which services run on which devices/VMs and how they communicate. Edges
 > are real data (`ServiceConnection` with protocol, port and hops via VRF/VLAN/proxy), and there's an `Application`
@@ -80,7 +80,7 @@ deutlich mehr Aufmerksamkeit als ein Link.
 > Full disclosure: the code was written entirely by AI (Claude Code). Reviews from experienced plugin devs would be
 > very welcome!
 >
-> https://github.com/Jasper-Claus/netbox-service-canvas
+> https://github.com/sieteunoseis/netbox-canvas
 
 ---
 
@@ -99,9 +99,9 @@ deutlich mehr Aufmerksamkeit als ein Link.
 > - Notizen, Gruppen, Auto-Layout, Export als PNG, SVG und DIN-A4-PDF
 > - Oberfläche auf Deutsch oder Englisch, je nach NetBox-Sprache
 >
-> `pip install netbox-service-canvas` · NetBox 4.5.x · Open Source (Apache-2.0). Feedback und Ideen sind willkommen.
+> `pip install netbox-canvas` · NetBox 4.5.x · Open Source (Apache-2.0). Feedback und Ideen sind willkommen.
 >
-> 👉 https://github.com/Jasper-Claus/netbox-service-canvas
+> 👉 https://github.com/sieteunoseis/netbox-canvas
 
 ---
 
@@ -110,8 +110,8 @@ deutlich mehr Aufmerksamkeit als ein Link.
 > NetBox Service Canvas: an interactive service map for #NetBox. Which service runs where, who talks to whom, and
 > what breaks if a host fails. A4 PDF export, English and German UI. Built entirely with AI.
 >
-> pip install netbox-service-canvas
-> https://github.com/Jasper-Claus/netbox-service-canvas
+> pip install netbox-canvas
+> https://github.com/sieteunoseis/netbox-canvas
 >
 > #Homelab #SelfHosted #NetDevOps #SysAdmin #OpenSource
 

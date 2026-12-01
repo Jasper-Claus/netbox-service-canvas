@@ -14,7 +14,7 @@ Fixes are only made for the latest release. Please update before reporting.
 Please **do not open a public issue** for security problems.
 
 Report it privately through GitHub instead:
-[Security → Report a vulnerability](https://github.com/Jasper-Claus/netbox-service-canvas/security/advisories/new).
+[Security → Report a vulnerability](https://github.com/sieteunoseis/netbox-canvas/security/advisories/new).
 
 Please include the plugin and NetBox version, what an attacker can do, and steps to reproduce. You get an answer
 within a week. Once a fix is released, the advisory is published and you are credited if you want.

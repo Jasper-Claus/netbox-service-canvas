@@ -6,7 +6,7 @@
 The static files (JavaScript and CSS) were not collected. Typical signs in the browser console: a 404 for
 `canvas.js` or "MIME type ("") blocked". In netbox-docker, add the two `COPY` lines and the `collectstatic` line to
 `Dockerfile-Plugins` and rebuild the image, as described in the
-[README](https://github.com/Jasper-Claus/netbox-service-canvas#installation). Then reload with Ctrl+F5.
+[README](https://github.com/sieteunoseis/netbox-canvas#installation). Then reload with Ctrl+F5.
 
 ### `collectstatic` fails with `PermissionError`.
 The NetBox container runs as an unprivileged user and may not write to the static folder. Run `collectstatic` while
@@ -46,7 +46,7 @@ NetBox. See [[Editor Guide]].
 
 ### Saving fails with 403.
 Your user lacks a permission. The editor names the missing one. The permissions table is in the
-[README](https://github.com/Jasper-Claus/netbox-service-canvas#permissions).
+[README](https://github.com/sieteunoseis/netbox-canvas#permissions).
 
 ### I deleted an object in NetBox. Where did it go on the canvas?
 It disappears from every canvas, and connections that start or end at it are deleted as well.

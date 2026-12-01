@@ -9,5 +9,5 @@
 - [[API]]
 - [[FAQ]]
 
-[Repository](https://github.com/Jasper-Claus/netbox-service-canvas) ·
-[Issues](https://github.com/Jasper-Claus/netbox-service-canvas/issues)
+[Repository](https://github.com/sieteunoseis/netbox-canvas) ·
+[Issues](https://github.com/sieteunoseis/netbox-canvas/issues)

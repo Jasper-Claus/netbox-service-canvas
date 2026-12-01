@@ -5,7 +5,7 @@ Prometheus. Use your own names; the steps are the same.
 
 ## 1. Install
 
-Follow the [installation section of the README](https://github.com/Jasper-Claus/netbox-service-canvas#installation).
+Follow the [installation section of the README](https://github.com/sieteunoseis/netbox-canvas#installation).
 It covers netbox-docker (including a setup for people who have never installed a plugin) and a plain install.
 
 When it worked, the NetBox menu shows **Plugins → Service Canvas**. If the editor later stays at "Loading canvas…",

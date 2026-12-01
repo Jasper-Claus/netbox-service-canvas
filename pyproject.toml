@@ -3,14 +3,17 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "netbox-service-canvas"
-version = "0.5.1"
-description = "Interactive canvas for NetBox: which services run where, how they talk to each other and what breaks if a host fails."
+name = "netbox-canvas"
+version = "0.6.0"
+description = "Interactive canvas for NetBox: services, hosts, networks, VIPs and circuits, how they connect and what breaks if one fails. Fork of netbox-service-canvas."
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
-authors = [{ name = "Jasper Claus" }]
+authors = [
+    { name = "sieteunoseis", email = "jeremy.worden@gmail.com" },
+    { name = "Jasper Claus" },
+]
 keywords = [
     "netbox", "netbox-plugin", "homelab", "service-map", "dependency-mapping", "impact-analysis", "ipam", "dcim",
     "diagram", "network-documentation",
@@ -31,10 +34,10 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/Jasper-Claus/netbox-service-canvas"
-Source = "https://github.com/Jasper-Claus/netbox-service-canvas"
-Issues = "https://github.com/Jasper-Claus/netbox-service-canvas/issues"
-Changelog = "https://github.com/Jasper-Claus/netbox-service-canvas/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/sieteunoseis/netbox-canvas"
+Source = "https://github.com/sieteunoseis/netbox-canvas"
+Issues = "https://github.com/sieteunoseis/netbox-canvas/issues"
+Changelog = "https://github.com/sieteunoseis/netbox-canvas/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["netbox_service_canvas*"]

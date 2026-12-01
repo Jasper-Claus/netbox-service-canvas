@@ -8,7 +8,7 @@ an, wie in der README unter „Noch keine Plugins installiert?“ beschrieben (o
 | | |
 |---|---|
 | NetBox | 4.5, 4.6 oder 4.7 |
-| Python-Paket | `netbox-service-canvas` ([PyPI](https://pypi.org/project/netbox-service-canvas/)) |
+| Python-Paket | `netbox-canvas` ([PyPI](https://pypi.org/project/netbox-canvas/)) |
 | Django-App / `PLUGINS`-Eintrag | `netbox_service_canvas` |
 | URL-Präfix | `/plugins/service-canvas/`, API `/api/plugins/service-canvas/` |
 | Node.js im Container | nicht nötig, das Frontend liegt fertig gebaut im Paket |
@@ -16,7 +16,7 @@ an, wie in der README unter „Noch keine Plugins installiert?“ beschrieben (o
 > [!WARNING]
 > Das Plugin erklärt sich mit NetBox 4.5 bis 4.7 kompatibel. Auf einer neueren Minor-Version (zum Beispiel 4.8) startet
 > NetBox insgesamt nicht, solange das Plugin aktiviert ist. Vor einem NetBox-Upgrade unter
-> [Releases](https://github.com/Jasper-Claus/netbox-service-canvas/releases) nach einer passenden Plugin-Version
+> [Releases](https://github.com/sieteunoseis/netbox-canvas/releases) nach einer passenden Plugin-Version
 > sehen oder das Plugin vorher aus `PLUGINS` entfernen.
 
 Alle Befehle laufen im netbox-docker-Verzeichnis (dort, wo `docker-compose.yml` liegt).
@@ -47,12 +47,12 @@ Die Datei öffnen (`nano plugin_requirements.txt`) und diese Zeile ergänzen. Si
 Terminal:
 
 ```text
-netbox-service-canvas
+netbox-canvas
 ```
 
-Wer eine feste Version möchte, hängt sie an, zum Beispiel `netbox-service-canvas==X.Y.Z`. Die verfügbaren Versionen
-stehen auf [PyPI](https://pypi.org/project/netbox-service-canvas/#history) und unter
-[Releases](https://github.com/Jasper-Claus/netbox-service-canvas/releases).
+Wer eine feste Version möchte, hängt sie an, zum Beispiel `netbox-canvas==X.Y.Z`. Die verfügbaren Versionen
+stehen auf [PyPI](https://pypi.org/project/netbox-canvas/#history) und unter
+[Releases](https://github.com/sieteunoseis/netbox-canvas/releases).
 
 ## 3. Static-Dateien beim Bauen sammeln: `Dockerfile-Plugins`
 
