@@ -120,18 +120,27 @@ def canvas_svg(canvas, user):
     for kind in ('cables', 'runs_on', 'part_of', 'member_of'):
         for edge in edges.get(kind, []):
             line(edge['source'], edge['target'], DERIVED_COLORS[kind], dashed=kind != 'cables')
+    # Connections to linked canvases: one line per object → link node, labelled with the far objects
     labels = []
+    portal_groups = {}
     for portal in edges.get('portals', []):
-        flow = portal['flow']
-        color = FLOW_COLORS.get(flow['status'], FLOW_COLORS['active'])
-        line(portal['source'], portal['target'], color, dashed=True, arrow=True)
-        if portal['source'] in boxes and portal['target'] in boxes:
-            sx, sy, sw, sh = boxes[portal['source']]
-            tx, ty, _tw, th = boxes[portal['target']]
+        portal_groups.setdefault((portal['source'], portal['target']), []).append(portal)
+    for (source, target), group in portal_groups.items():
+        status = 'active' if any(p['flow']['status'] == 'active' for p in group) else group[0]['flow']['status']
+        color = FLOW_COLORS.get(status, FLOW_COLORS['active'])
+        line(source, target, color, dashed=True, arrow=True)
+        if source in boxes and target in boxes:
+            sx, sy, sw, sh = boxes[source]
+            tx, ty, _tw, th = boxes[target]
             x1, y1, x2, y2 = sx + sw, sy + sh / 2, tx, ty + th / 2
-            port = f" {flow['port']}" if flow.get('port') else ''
-            text = f"↗ {portal['far_name']} · {flow.get('protocol_label') or flow['protocol']}{port}"
-            labels.append((x1 + (x2 - x1) * 0.7, y1 + (y2 - y1) * 0.7 - 4, color, text))
+            names = sorted({p['far_name'] for p in group})
+            if len(group) == 1:
+                flow = group[0]['flow']
+                port = f" {flow['port']}" if flow.get('port') else ''
+                text = f"↗ {names[0]} · {flow.get('protocol_label') or flow['protocol']}{port}"
+            else:
+                text = f"↗ {', '.join(names[:3])}{' …' if len(names) > 3 else ''} ({len(group)})"
+            labels.append((x1 + (x2 - x1) * 0.6, y1 + (y2 - y1) * 0.6 - 5, color, text))
     for flow in edges.get('flows', []):
         style = styles.get(str(flow['id'])) or {}
         color = _color(style.get('color'), FLOW_COLORS.get(flow['status'], FLOW_COLORS['active']))
@@ -139,8 +148,11 @@ def canvas_svg(canvas, user):
              points=style.get('points') or ())
 
     for x, y, color, text in labels:
-        out.append(f'<text x="{x:.0f}" y="{y:.0f}" font-size="11" text-anchor="middle" fill="{color}" '
-                   f'stroke="#ffffff" stroke-width="3" paint-order="stroke">{_text(text, 40)}</text>')
+        label = _text(text, 48)
+        # white halo first, then the text (paint-order is not supported everywhere)
+        out.append(f'<text x="{x:.0f}" y="{y:.0f}" font-size="11" text-anchor="middle" fill="#ffffff" '
+                   f'stroke="#ffffff" stroke-width="4">{label}</text>')
+        out.append(f'<text x="{x:.0f}" y="{y:.0f}" font-size="11" text-anchor="middle" fill="{color}">{label}</text>')
 
     for key, (x, y, w, h) in boxes.items():
         desc = descriptors.get(key)
