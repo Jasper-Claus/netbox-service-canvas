@@ -23,6 +23,11 @@ All notable changes to this project are documented here. The format follows
   prefix fails with its VLAN) and **Add missing** suggests the members of a network. Networks cannot be connection
   endpoints. Migration `0004` only widens the allowed object types of canvas nodes.
 
+### Fixed
+- PNG, SVG and PDF exports lost the lines coloured by CSS (runs on, part of, cables) and drew line labels as black
+  boxes. The computed stroke/fill of every SVG shape is now copied inline for the export, and `html-to-image` is
+  pinned to 1.11.11 (later versions drop React Flow edges, see React Flow's "download image" example).
+
 ## [0.5.1] – 2026-11-28
 
 ### Fixed
