@@ -1,4 +1,5 @@
 import type { EditorConfig, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
+import type { ImportSummary } from './components/ImportModal';
 import type { ReplaceResult } from './components/ReplaceModal';
 
 declare global {
@@ -138,6 +139,15 @@ export class Api {
       'GET',
       this.canvasUrl('missing/', { include: include.join(',') || undefined }),
     );
+  }
+
+  /** Download URL of the YAML export of this canvas. */
+  exportUrl() {
+    return this.canvasUrl('export/');
+  }
+
+  importYaml(yaml: string, dryRun: boolean) {
+    return request<ImportSummary>('POST', this.canvasUrl('import/'), { yaml, dry_run: dryRun });
   }
 
   replaceObject(old: string, replacement: string, everywhere: boolean) {

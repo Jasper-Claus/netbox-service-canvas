@@ -1,3 +1,4 @@
+import yaml
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.urls import reverse
@@ -985,3 +986,100 @@ class CanvasLinkGraphAPITest(APITestCase):
         node = CanvasNode(canvas=self.side_b, object=self.side_b, x=0, y=0)
         with self.assertRaises(DjangoValidationError):
             node.full_clean()
+
+
+class CanvasYamlAPITest(APITestCase):
+    """Export a canvas as YAML, edit it as text and import it again."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.canvas = Canvas.objects.create(name='Homelab', description='before')
+        group = CanvasGroup.objects.create(canvas=cls.canvas, name='Rack', x=100, y=100, width=600, height=300)
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['device1'], x=20, y=40, group=group)
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['grafana'], x=800, y=0, width=300, height=100)
+        CanvasNote.objects.create(canvas=cls.canvas, text='hello', x=0, y=500)
+        cls.conn = create_connection(cls.o['device1'], cls.o['grafana'], port=3000)
+        cls.canvas.edge_styles = {str(cls.conn.pk): {'points': [{'x': 500, 'y': 70}], 'color': 'd63939'}}
+        cls.canvas.save()
+
+    def grant(self):
+        self.add_permissions(*[f'netbox_service_canvas.{a}_{m}' for a in ('view', 'add', 'change', 'delete') for m in (
+            'canvas', 'canvasnode', 'canvasgroup', 'canvasnote', 'serviceconnection', 'connectionhop')],
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine')
+
+    def export(self, canvas=None):
+        url = reverse(f'{NAMESPACE}-api:canvas-export', kwargs={'pk': (canvas or self.canvas).pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.content.decode()
+
+    def do_import(self, canvas, text, dry_run=False):
+        url = reverse(f'{NAMESPACE}-api:canvas-import', kwargs={'pk': canvas.pk})
+        return self.client.post(url, {'yaml': text, 'dry_run': dry_run}, format='json', **self.header)
+
+    def test_export_names_objects_and_uses_absolute_positions(self):
+        self.grant()
+        data = yaml.safe_load(self.export())
+        self.assertEqual(data['groups'][0]['name'], 'Rack')
+        device = next(n for n in data['nodes'] if 'device' in n)
+        self.assertEqual(device, {'device': 'Device 1', 'group': 'Rack', 'x': 120, 'y': 140})
+        service = next(n for n in data['nodes'] if 'service' in n)
+        self.assertEqual(service['service'], 'grafana@Device 2')
+        self.assertEqual((service['width'], service['height']), (300, 100))
+        conn = data['connections'][0]
+        self.assertEqual((conn['source'], conn['target'], conn['port']), ({'device': 'Device 1'},
+                                                                          {'service': 'grafana@Device 2'}, 3000))
+        self.assertEqual(conn['line'], {'points': [[500, 70]], 'color': 'd63939'})
+
+    def test_round_trip_into_a_new_canvas(self):
+        self.grant()
+        copy = Canvas.objects.create(name='Copy')
+        response = self.do_import(copy, self.export())
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['nodes']['added'], 2)
+        self.assertEqual(response.data['connections'], {'added': 0, 'changed': 0, 'unchanged': 1})
+        node = copy.nodes.get(object_id=self.o['device1'].pk)
+        self.assertEqual((node.x, node.y, node.group.name), (20, 40, 'Rack'))  # back to group-relative
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[str(self.conn.pk)]['color'], 'd63939')
+        self.assertEqual(yaml.safe_load(self.export(copy))['nodes'], yaml.safe_load(self.export())['nodes'])
+
+    def test_dry_run_then_apply_an_edit(self):
+        self.grant()
+        data = yaml.safe_load(self.export())
+        data['nodes'] = [n for n in data['nodes'] if 'service' not in n]
+        data['nodes'].append({'vm': 'VM 1', 'x': 0, 'y': 0})
+        data['connections'].append({'source': {'device': 'Device 1'}, 'target': {'vm': 'VM 1'}, 'protocol': 'tcp',
+                                    'port': 22})
+        data['canvas']['description'] = 'after'
+        text = yaml.safe_dump(data)
+        response = self.do_import(self.canvas, text, dry_run=True)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['nodes'], {'added': 1, 'changed': 0, 'removed': 1})
+        self.assertEqual(response.data['connections']['added'], 1)
+        self.assertFalse(self.canvas.nodes.filter(object_id=self.o['vm1'].pk).exists())  # rolled back
+        self.assertEqual(ServiceConnection.objects.count(), 1)
+        response = self.do_import(self.canvas, text)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertTrue(self.canvas.nodes.filter(object_id=self.o['vm1'].pk).exists())
+        self.assertEqual(ServiceConnection.objects.count(), 2)  # the old connection is kept
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.description, 'after')
+
+    def test_unknown_object_changes_nothing(self):
+        self.grant()
+        data = yaml.safe_load(self.export())
+        data['nodes'].append({'device': 'does-not-exist', 'x': 0, 'y': 0})
+        response = self.do_import(self.canvas, yaml.safe_dump(data))
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('does-not-exist', str(response.data))
+        self.assertEqual(self.canvas.nodes.count(), 2)
+
+    def test_not_yaml(self):
+        self.grant()
+        self.assertHttpStatus(self.do_import(self.canvas, 'just: [broken'), status.HTTP_400_BAD_REQUEST)
+
+    def test_requires_permission(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        self.assertHttpStatus(self.do_import(self.canvas, self.export()), status.HTTP_403_FORBIDDEN)

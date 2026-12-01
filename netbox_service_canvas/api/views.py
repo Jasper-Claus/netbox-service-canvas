@@ -1,7 +1,9 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.text import slugify
 from django.utils.translation import gettext as _
 from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import action
@@ -13,7 +15,7 @@ from rest_framework.routers import APIRootView
 from netbox.api.viewsets import NetBoxModelViewSet
 from netbox.plugins import get_plugin_config
 
-from .. import filtersets, graph, replace
+from .. import canvas_yaml, filtersets, graph, replace
 from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 from . import serializers
 
@@ -377,6 +379,34 @@ class CanvasViewSet(NetBoxModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         return Response(replace.replace_object(request.user, canvas, data['old'], data['new'], data['everywhere']))
+
+    @extend_schema(responses={(200, 'application/yaml'): str})
+    @action(detail=True, methods=['get'], url_path='export')
+    def export(self, request, pk=None):
+        """
+        The canvas as YAML (groups, nodes, notes, its connections and their line routing), with objects referenced by
+        name, for editing as text and importing again. `?format=json` returns the same structure as JSON.
+        """
+        canvas = self.get_object()
+        if request.query_params.get('format') == 'json':
+            return Response(canvas_yaml.export_canvas(canvas, request.user))
+        response = HttpResponse(canvas_yaml.export_yaml(canvas, request.user), content_type='application/yaml')
+        response['Content-Disposition'] = f'attachment; filename="{slugify(canvas.name) or "canvas"}.yaml"'
+        return response
+
+    @extend_schema(request=serializers.CanvasImportSerializer, responses={200: dict})
+    @action(detail=True, methods=['post'], url_path='import', url_name='import', permission_classes=[ActionPermission])
+    def import_yaml(self, request, pk=None):
+        """
+        Replace the layout of this canvas with an export ({"yaml": "...", "dry_run": true}) and create or update the
+        connections in it (connections not in the file are kept). With `dry_run` nothing is saved; the summary says
+        what would change.
+        """
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'change'), pk=pk)
+        serializer = serializers.CanvasImportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = canvas_yaml.parse_yaml(serializer.validated_data['yaml'])
+        return Response(canvas_yaml.import_canvas(canvas, request.user, data, serializer.validated_data['dry_run']))
 
     @extend_schema(responses={200: dict})
     @action(detail=True, methods=['get'], url_path='graph')

@@ -29,6 +29,7 @@ from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, C
 __all__ = (
     'ApplicationSerializer',
     'CanvasGroupSerializer',
+    'CanvasImportSerializer',
     'CanvasLayoutSerializer',
     'CanvasNodeSerializer',
     'CanvasNoteSerializer',
@@ -266,3 +267,8 @@ class ReplaceObjectSerializer(serializers.Serializer):
     everywhere = serializers.BooleanField(
         default=True, help_text='Replace on all canvases and move connections and hops to the new object',
     )
+
+
+class CanvasImportSerializer(serializers.Serializer):
+    yaml = serializers.CharField(help_text='A canvas export (YAML or JSON)', trim_whitespace=False)
+    dry_run = serializers.BooleanField(default=True, help_text='Only report what would change')

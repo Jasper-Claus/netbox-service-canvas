@@ -16,6 +16,12 @@ switch packages and run `migrate`.
 - **Canvas preview** on the canvas detail page: the drawing is shown read-only (zoom with the buttons, pan by
   dragging; the mouse wheel keeps scrolling the page) with an *Open editor* button, so a canvas can be looked at
   without opening the editor.
+- **YAML export and import**: *YAML* in the toolbar downloads the canvas as text (groups, nodes, notes, its
+  connections with hops and line routing), objects named instead of numbered (`vm: ucce15pg1a`,
+  `service: grafana@nas`, "name@qualifier" where a name is not unique), positions absolute. *Import* replaces the
+  canvas layout with an edited file and creates or updates its connections (others are kept); *Check* runs it as a dry
+  run first and shows what would change. Import into a new empty canvas to copy one. API:
+  `GET canvases/<id>/export/`, `POST canvases/<id>/import/` (`yaml`, `dry_run`).
 - **Canvas links**: place another canvas on a canvas (sidebar tab *Canvases*); double-click it to open that canvas.
   Connections from objects here to objects that are only on the linked canvas are drawn to the link node, dashed and
   labelled "↗ far object · protocol port", so e.g. Side A → Side B traffic shows on both sides without duplicating

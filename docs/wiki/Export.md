@@ -7,6 +7,7 @@ The toolbar offers three formats. Every export contains the **whole canvas**, wh
 | **PNG** | Wiki pages, chat, tickets |
 | **SVG** | Further editing as a vector graphic, for example in draw.io or Inkscape |
 | **PDF (A4)** | Printing and documentation folders: one DIN A4 page with title, date and legend |
+| **YAML** | Editing as text: groups, nodes, notes and the canvas's connections, objects named (`vm: ucce15pg1a`). Change it and bring it back with **Import** (toolbar, edit mode): **Check** shows what would change, **Import** applies it. To copy a canvas, create an empty one and import there. Connections not in the file are never deleted. |
 | **Excalidraw** | Whiteboarding: a `.excalidraw` file to open at excalidraw.com. Boxes, frames, notes and arrows stay editable; each object links to its NetBox page. Changes there do not go back to NetBox. |
 
 Notes:

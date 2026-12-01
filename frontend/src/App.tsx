@@ -29,6 +29,7 @@ import { GroupNode } from './components/GroupNode';
 import { NewServiceModal } from './components/NewServiceModal';
 import { NodePanel } from './components/NodePanel';
 import { ReplaceModal } from './components/ReplaceModal';
+import { ImportModal } from './components/ImportModal';
 import { NoteNode } from './components/NoteNode';
 import { ObjectNode } from './components/ObjectNode';
 import { DRAG_MIME, Sidebar } from './components/Sidebar';
@@ -168,6 +169,7 @@ function Editor({ config }: { config: EditorConfig }) {
   const [snapToGrid, toggleSnap] = useStoredFlag('nsc:snap', true);
   const [showGuides, toggleGuides] = useStoredFlag('nsc:guides', true);
   const [replaceTarget, setReplaceTarget] = useState<ObjectDescriptor | null>(null);
+  const [importing, setImporting] = useState(false);
   const [guides, setGuides] = useState<{ vertical: number | null; horizontal: number | null }>({
     vertical: null, horizontal: null,
   });
@@ -1014,6 +1016,8 @@ function Editor({ config }: { config: EditorConfig }) {
           onExport={(f) => void exportImage(f)}
           onExportPdf={() => void exportPdf()}
           onExportExcalidraw={exportExcalidraw}
+          exportYamlUrl={api.exportUrl()}
+          onImportYaml={() => void save().then(() => setImporting(true))}
           impactName={impactName}
           onClearImpact={() => setImpactRoot(null)}
           onReload={() => {
@@ -1188,6 +1192,21 @@ function Editor({ config }: { config: EditorConfig }) {
             initialParent={newService.parent}
             onClose={() => setNewService(null)}
             onCreated={onServiceCreated}
+          />
+        )}
+        {importing && (
+          <ImportModal
+            onClose={() => setImporting(false)}
+            onImported={(summary) => {
+              setImporting(false);
+              setSelectedNodeKey(null);
+              setSelectedFlowId(null);
+              setImpactRoot(null);
+              notify(t('Imported: {nodes} node(s) added, {removed} removed, {connections} connection(s) added.', {
+                nodes: summary.nodes.added, removed: summary.nodes.removed, connections: summary.connections.added,
+              }), 'success');
+              void initialLoad();
+            }}
           />
         )}
         {replaceTarget && (

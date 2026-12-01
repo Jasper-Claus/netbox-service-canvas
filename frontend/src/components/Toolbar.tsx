@@ -36,6 +36,9 @@ interface Props {
   onExport: (format: 'png' | 'svg') => void;
   onExportPdf: () => void;
   onExportExcalidraw: () => void;
+  /** URL of the YAML export (text you can edit and import again). */
+  exportYamlUrl: string;
+  onImportYaml: () => void;
   impactName: string | null;
   onClearImpact: () => void;
   onReload: () => void;
@@ -158,6 +161,14 @@ export function Toolbar(p: Props) {
         <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onExportExcalidraw} disabled={p.busy} title={t('Export as Excalidraw scene, to whiteboard a copy')}>
           <i className="mdi mdi-draw" /> Excalidraw
         </button>
+        <a className="btn btn-sm btn-outline-secondary" href={p.exportYamlUrl} download title={t('Export as YAML text: edit it and import it again')}>
+          <i className="mdi mdi-code-braces" /> YAML
+        </a>
+        {layoutEditable && (
+          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onImportYaml} disabled={p.busy} title={t('Import a YAML export into this canvas')}>
+            <i className="mdi mdi-file-import-outline" /> {t('Import')}
+          </button>
+        )}
       </div>
 
       <CanvasSearch objects={p.searchObjects} onPick={p.onSearchPick} />
