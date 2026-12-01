@@ -37,6 +37,8 @@ export interface EditorContextValue {
   setEdgeStyle: (flowId: number, update: Partial<EdgeStyle>) => void;
   /** Remove an object node from the canvas (the NetBox object stays). */
   removeNode: (key: string) => void;
+  /** Give a resized object node its default size again. */
+  resetNodeSize: (key: string) => void;
   notify: (message: string, kind?: 'success' | 'danger' | 'info') => void;
 }
 

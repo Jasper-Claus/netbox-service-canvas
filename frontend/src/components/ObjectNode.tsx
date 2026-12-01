@@ -1,4 +1,4 @@
-import { Handle, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
 import type { ObjectNode as ObjectNodeType } from '../graph';
 import { useEditor } from '../context';
@@ -47,12 +47,26 @@ export function statusColorVar(color: string | null | undefined): string {
   return `var(--tblr-${color}, ${color})`;
 }
 
-function ObjectNodeComponent({ data, selected }: NodeProps<ObjectNodeType>) {
-  const { readOnly, perms, removeNode } = useEditor();
+function ObjectNodeComponent({ data, selected, width, height }: NodeProps<ObjectNodeType>) {
+  const { readOnly, perms, removeNode, resetNodeSize } = useEditor();
   const desc = data.desc;
   const removable = !readOnly && perms.edit_layout;
+  const sized = !!(width && height);
+  const resizer = (
+    <NodeResizer
+      isVisible={removable && selected}
+      minWidth={160}
+      minHeight={56}
+      shouldResize={() => removable}
+    />
+  );
   const toolbar = removable && (
     <NodeToolbar isVisible={selected} position={Position.Top} align="end" className="nsc-group-toolbar nsc-node-toolbar">
+      {sized && (
+        <button type="button" className="btn btn-sm btn-ghost-secondary" title={t('Back to the default size')} onClick={() => resetNodeSize(data.key)}>
+          <i className="mdi mdi-arrow-collapse" /> {t('Reset size')}
+        </button>
+      )}
       <button type="button" className="btn btn-sm btn-ghost-danger" title={t('Remove from this canvas (Del). The object stays in NetBox.')} onClick={() => removeNode(data.key)}>
         <i className="mdi mdi-close-circle-outline" /> {t('Remove')}
       </button>
@@ -85,11 +99,12 @@ function ObjectNodeComponent({ data, selected }: NodeProps<ObjectNodeType>) {
 
   return (
     <div
-      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}`}
+      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}${sized ? ' nsc-node-sized' : ''}`}
       style={{ ['--nsc-status' as string]: statusColorVar(desc.status?.color) }}
       title={desc.status ? t('Status: {status}. Click for details', { status: desc.status.label }) : t('Click for details')}
     >
       {toolbar}
+      {resizer}
       <Handle type="target" position={Position.Left} isConnectable={connectable} />
       <div className="nsc-node-head">
         <i className={`mdi ${nodeIcon(desc)}`} />

@@ -250,6 +250,37 @@ describe('layout diff', () => {
   });
 });
 
+describe('node size', () => {
+  const graph = {
+    canvas: 1, grid_size: 10, groups: [], notes: [], objects: {}, edges: { runs_on: [], part_of: [], flows: [] },
+    nodes: [
+      { id: 1, object_type: 'dcim.device', object_id: 1, x: 0, y: 0, width: 300, height: 120, group: null },
+      { id: 2, object_type: 'dcim.device', object_id: 2, x: 400, y: 0, width: null, height: null, group: null },
+    ],
+  } as GraphResponse;
+
+  it('keeps stored sizes and sends only changed ones', () => {
+    const nodes = buildNodes(graph, 10);
+    const sized = nodes.find((n) => n.id === 'dcim.device:1')!;
+    expect([sized.width, sized.height]).toEqual([300, 120]);
+    expect(nodes.find((n) => n.id === 'dcim.device:2')!.width).toBeUndefined();
+    const saved = snapshotFromNodes(nodes, 10);
+    expect(saved.nodes['dcim.device:1']).toMatchObject({ width: 300, height: 120 });
+    expect(saved.nodes['dcim.device:2']).toMatchObject({ width: null, height: null });
+    // Resize node 2, reset node 1
+    const changed = nodes.map((n) => {
+      if (n.id === 'dcim.device:2') return { ...n, width: 260, height: 90 };
+      if (n.id === 'dcim.device:1') return { ...n, width: undefined, height: undefined, style: undefined };
+      return n;
+    });
+    const payload = diffLayout(saved, snapshotFromNodes(changed, 10))!;
+    expect(payload.nodes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 2, width: 260, height: 90 }),
+      expect.objectContaining({ id: 1, width: null, height: null }),
+    ]));
+  });
+});
+
 describe('grouping', () => {
   it('reparents while keeping the absolute position', () => {
     const nodes = sortParentsFirst(buildNodes(graph, 10));

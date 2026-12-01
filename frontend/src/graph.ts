@@ -247,6 +247,8 @@ export function buildNodes(graph: GraphResponse, grid: number): CanvasNode[] {
       type: 'object',
       position: { x: snap(n.x, grid), y: snap(n.y, grid) },
       parentId: n.group ? groupNodeId(groupKeyForDb(n.group)) : undefined,
+      // Resized nodes keep their size; others size to their content (NODE_WIDTH wide)
+      ...(n.width && n.height ? { width: n.width, height: n.height, style: { width: n.width, height: n.height } } : {}),
       data: { kind: 'object', key, dbId: n.id, desc: graph.objects[key] ?? null },
     };
   });
@@ -442,8 +444,9 @@ export function snapshotFromNodes(nodes: CanvasNode[], grid: number): Snapshot {
       dbId: n.data.dbId,
       x: snap(n.position.x, grid),
       y: snap(n.position.y, grid),
-      width: null,
-      height: null,
+      // Only an explicit size (set by resizing) is stored, the measured one is not
+      width: n.width ? snap(n.width, grid) : null,
+      height: n.height ? snap(n.height, grid) : null,
       groupKey: n.parentId ? (groupKeyById.get(n.parentId) ?? null) : null,
     };
   }
@@ -506,6 +509,10 @@ export function diffLayout(saved: Snapshot, current: Snapshot): LayoutPayload | 
     const groupGone = before?.groupKey && !current.groups[before.groupKey];
     if (before && before.dbId !== null && n.dbId !== null && sameNode(before, n) && !groupGone) continue;
     const item: Record<string, unknown> = { x: n.x, y: n.y };
+    if (before ? n.width !== before.width || n.height !== before.height : n.width !== null) {
+      item.width = n.width;
+      item.height = n.height;
+    }
     if (n.dbId !== null) {
       item.id = n.dbId;
     } else {

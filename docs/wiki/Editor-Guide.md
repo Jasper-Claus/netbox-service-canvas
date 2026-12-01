@@ -59,6 +59,9 @@ impact analysis), and is linked to the most specific prefix on the canvas. For a
 connection from the VIP to each backend: if the VIP or its load balancer fails, the backends become unreachable.
 Circuits have no automatic lines; draw connections to them, or add them as a hop of a connection.
 
+In edit mode, drag the corners of a selected node to **resize** it; the size is saved with the layout. **Reset size**
+above the node goes back to the default size.
+
 Click a node to open the **node panel**:
 
 - details and the node's connections on this canvas; for devices also their **cables** (own interface → other

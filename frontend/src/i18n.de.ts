@@ -249,6 +249,8 @@ export const DE: Record<string, string> = {
   "Yellow": "Gelb",
   "Green": "Grün",
   "Gray": "Grau",
+  "Reset size": "Größe zurücksetzen",
+  "Back to the default size": "Zurück zur Standardgröße",
   "Open editor": "Editor öffnen",
   "VIPs": "VIPs",
   "Circuits": "Leitungen",

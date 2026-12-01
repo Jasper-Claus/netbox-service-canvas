@@ -1141,3 +1141,10 @@
 .nsc-root.nsc-preview-root .nsc-legend .btn {
   color: #fff;
 }
+
+/* Object nodes resized in the editor fill the size stored in the layout */
+.nsc-root .nsc-node.nsc-node-sized {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}

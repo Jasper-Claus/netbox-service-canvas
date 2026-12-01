@@ -864,6 +864,14 @@ function Editor({ config }: { config: EditorConfig }) {
     }
   }, [config.canvas.name, getNodesBounds, notify]);
 
+  const resetNodeSize = useCallback((key: string) => {
+    setNodes((ns) => ns.map((n) => {
+      if (n.id !== key || !isObjectNode(n)) return n;
+      const { width: _w, height: _h, style: _s, ...rest } = n;
+      return rest as CanvasNode;
+    }));
+  }, [setNodes]);
+
   const removeFromCanvas = useCallback((key: string) => {
     setNodes((ns) => ns.filter((n) => n.id !== key));
     setSelectedNodeKey(null);
@@ -899,8 +907,8 @@ function Editor({ config }: { config: EditorConfig }) {
 
   const contextValue: EditorContextValue = useMemo(() => ({
     api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeNode: removeFromCanvas,
-    notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine, protocols,
-  }), [api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, notify,
+    resetNodeSize, notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine, protocols,
+  }), [api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
     layoutEditable, canSaveLayout, setEdgeStyle, defaultLine, protocols]);
 
   if (loadError) {

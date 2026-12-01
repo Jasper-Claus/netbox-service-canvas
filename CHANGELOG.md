@@ -16,6 +16,8 @@ switch packages and run `migrate`.
 - **Canvas preview** on the canvas detail page: the drawing is shown read-only (zoom with the buttons, pan by
   dragging; the mouse wheel keeps scrolling the page) with an *Open editor* button, so a canvas can be looked at
   without opening the editor.
+- **Resizable nodes**: in edit mode, drag the corners of a selected object to make it wider or taller (for long names
+  or to line boxes up); the size is saved with the layout. *Reset size* in the node's toolbar goes back to the default.
 - Connection protocols **SIP** and **MGCP** (the editor suggests them for ports 5060/5061 and 2427/2727). The protocol
   list is extensible with NetBox's `FIELD_CHOICES` (`netbox_service_canvas.ServiceConnection.protocol+`), and the
   editor now takes the list from the server, so added protocols appear there too.
