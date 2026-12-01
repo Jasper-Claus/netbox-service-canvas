@@ -7,6 +7,7 @@ The toolbar offers three formats. Every export contains the **whole canvas**, wh
 | **PNG** | Wiki pages, chat, tickets |
 | **SVG** | Further editing as a vector graphic, for example in draw.io or Inkscape |
 | **PDF (A4)** | Printing and documentation folders: one DIN A4 page with title, date and legend |
+| **Excalidraw** | Whiteboarding: a `.excalidraw` file to open at excalidraw.com. Boxes, frames, notes and arrows stay editable; each object links to its NetBox page. Changes there do not go back to NetBox. |
 
 Notes:
 

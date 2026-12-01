@@ -29,6 +29,7 @@ interface Props {
   onFitView: () => void;
   onExport: (format: 'png' | 'svg') => void;
   onExportPdf: () => void;
+  onExportExcalidraw: () => void;
   impactName: string | null;
   onClearImpact: () => void;
   onReload: () => void;
@@ -118,6 +119,9 @@ export function Toolbar(p: Props) {
         </button>
         <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onExportPdf} disabled={p.busy} title={t('Export as printable A4 PDF')}>
           <i className="mdi mdi-file-pdf-box" /> PDF (A4)
+        </button>
+        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onExportExcalidraw} disabled={p.busy} title={t('Export as Excalidraw scene, to whiteboard a copy')}>
+          <i className="mdi mdi-draw" /> Excalidraw
         </button>
       </div>
 

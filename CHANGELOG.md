@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format follows
   with the "runs on" lines, take part in the impact analysis (members whose networks all failed become unreachable, a
   prefix fails with its VLAN) and **Add missing** suggests the members of a network. Networks cannot be connection
   endpoints. Migration `0004` only widens the allowed object types of canvas nodes.
+- **Excalidraw export**: the toolbar's *Excalidraw* button downloads the canvas as a `.excalidraw` scene to open at
+  excalidraw.com (or any Excalidraw whiteboard): objects become boxes with name, type, IP and status colour, groups
+  dashed frames, notes sticky boxes, and connections arrows bound to the boxes, with their label, bend points and
+  colour. Each object links back to its NetBox page. It is a copy; changes on the whiteboard do not go back to NetBox.
 
 ### Fixed
 - PNG, SVG and PDF exports lost the lines coloured by CSS (runs on, part of, cables) and drew line labels as black

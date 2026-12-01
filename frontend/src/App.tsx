@@ -70,6 +70,7 @@ import type {
 } from './types';
 import { NETWORK_TYPES } from './types';
 import { downloadDataUrl, inlineSvgPaint, slugify } from './util';
+import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
@@ -684,6 +685,17 @@ function Editor({ config }: { config: EditorConfig }) {
     }
   }, [colorMode, config.canvas.name, getNodesBounds, notify]);
 
+  /** Download the canvas as an Excalidraw scene, for whiteboarding a copy of it. */
+  const exportExcalidraw = useCallback(() => {
+    if (!nodesRef.current.length) return;
+    const { boxes, lines } = sceneFromCanvas(nodesRef.current, edges, window.location.origin);
+    const scene = toExcalidraw(boxes, lines);
+    const blob = new Blob([JSON.stringify(scene, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    downloadDataUrl(url, `${slugify(config.canvas.name)}.excalidraw`);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [config.canvas.name, edges]);
+
   const openNewService = useCallback((hostKey: string | null) => {
     const node = hostKey ? nodesRef.current.find((n) => n.id === hostKey) : undefined;
     const parsed = hostKey ? parseKey(hostKey) : null;
@@ -926,6 +938,7 @@ function Editor({ config }: { config: EditorConfig }) {
           onFitView={() => fitView({ duration: 300, maxZoom: 1.2 })}
           onExport={(f) => void exportImage(f)}
           onExportPdf={() => void exportPdf()}
+          onExportExcalidraw={exportExcalidraw}
           impactName={impactName}
           onClearImpact={() => setImpactRoot(null)}
           onReload={() => {
