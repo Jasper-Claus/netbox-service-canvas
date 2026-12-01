@@ -1,6 +1,8 @@
 import type { LineShape } from './types';
 
 // Mirrors netbox_service_canvas/choices.py. Labels are English source texts; translate them with t() when rendering.
+// The editor uses the list from the server (EditorConfig.protocols, which includes FIELD_CHOICES extensions) and
+// only falls back to this one for older backends.
 export const PROTOCOLS: Array<[string, string]> = [
   ['tcp', 'TCP'],
   ['udp', 'UDP'],
@@ -10,6 +12,8 @@ export const PROTOCOLS: Array<[string, string]> = [
   ['grpc', 'gRPC'],
   ['smb', 'SMB'],
   ['nfs', 'NFS'],
+  ['sip', 'SIP'],
+  ['mgcp', 'MGCP'],
   ['other', 'Other'],
 ];
 
@@ -121,6 +125,12 @@ export function guessProtocol(port: number | undefined, transport: string | unde
       return 'smb';
     case 2049:
       return 'nfs';
+    case 5060:
+    case 5061:
+      return 'sip';
+    case 2427:
+    case 2727:
+      return 'mgcp';
     default:
       return transport === 'udp' ? 'udp' : 'tcp';
   }

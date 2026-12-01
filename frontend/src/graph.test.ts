@@ -29,6 +29,7 @@ import {
 } from './components/FlowEdge';
 import type { Flow, GraphResponse, ObjectDescriptor } from './types';
 import { parsePorts, slugify } from './util';
+import { guessProtocol } from './choices';
 
 function desc(key: string, type: ObjectDescriptor['type'], extra: Partial<ObjectDescriptor> = {}): ObjectDescriptor {
   const parsed = parseKey(key)!;
@@ -513,6 +514,15 @@ describe('networks', () => {
     expect(LABEL_TO_TYPE['ipam.vlan']).toBe('vlan');
     expect(isNetworkKey(P24)).toBe(true);
     expect(isNetworkKey(VM1)).toBe(false);
+  });
+});
+
+describe('protocol guess', () => {
+  it('knows the voice signalling ports', () => {
+    expect(guessProtocol(5060, 'udp')).toBe('sip');
+    expect(guessProtocol(5061, 'tcp')).toBe('sip');
+    expect(guessProtocol(2427, 'udp')).toBe('mgcp');
+    expect(guessProtocol(2000, 'tcp')).toBe('tcp');
   });
 });
 

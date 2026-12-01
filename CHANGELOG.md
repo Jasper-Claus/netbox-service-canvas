@@ -13,6 +13,9 @@ module (`netbox_service_canvas`), the URLs and the database tables are unchanged
 switch packages and run `migrate`.
 
 ### Added
+- Connection protocols **SIP** and **MGCP** (the editor suggests them for ports 5060/5061 and 2427/2727). The protocol
+  list is extensible with NetBox's `FIELD_CHOICES` (`netbox_service_canvas.ServiceConnection.protocol+`), and the
+  editor now takes the list from the server, so added protocols appear there too.
 - Plugin setting `top_level_menu` (default `True`): `False` lists the canvas, application and connection items under
   NetBox's shared *Plugins* menu instead of an own sidebar menu.
 

@@ -15,7 +15,7 @@ from utilities.views import ViewTab, register_model_view
 from virtualization.models import VirtualMachine
 
 from . import filtersets, forms, tables
-from .choices import ConnectionDirectionChoices
+from .choices import ConnectionDirectionChoices, ConnectionProtocolChoices
 from .constants import EDGE_LINE_STYLES
 from .models import Application, Canvas, ConnectionHop, ServiceConnection
 from .ui import panels
@@ -429,6 +429,8 @@ class CanvasEditorView(generic.ObjectView):
             },
             'grid_size': get_plugin_config('netbox_service_canvas', 'grid_size'),
             'edge_line_style': _edge_line_style(),
+            # Connection protocols including FIELD_CHOICES extensions from the NetBox configuration
+            'protocols': [[value, str(label)] for value, label in ConnectionProtocolChoices],
             # Active NetBox UI language (user preference); the editor ships English and German texts
             'language': get_language() or 'en',
             'perms': {

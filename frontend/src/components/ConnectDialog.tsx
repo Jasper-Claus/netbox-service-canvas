@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ApiError } from '../api';
-import { DIRECTIONS, KINDS, PROTOCOLS, STATUSES, guessProtocol } from '../choices';
+import { DIRECTIONS, KINDS, STATUSES, guessProtocol } from '../choices';
 import { useEditor } from '../context';
 import { parseKey } from '../graph';
 import type { ObjectDescriptor } from '../types';
@@ -25,7 +25,7 @@ export function runsOnPair(a: ObjectDescriptor, b: ObjectDescriptor): { service:
 }
 
 export function ConnectDialog({ source, target, onClose, onDone }: Props) {
-  const { api, perms } = useEditor();
+  const { api, perms, protocols } = useEditor();
   const pair = runsOnPair(source, target);
   const canRunsOn = !!pair && perms.change_service;
   const canFlow = perms.add_connection;
@@ -144,7 +144,7 @@ export function ConnectDialog({ source, target, onClose, onDone }: Props) {
             <div className="col-6">
               <label className="form-label" htmlFor="nsc-flow-protocol">{t('Protocol')}</label>
               <select id="nsc-flow-protocol" className="form-select" value={protocol} onChange={(e) => setProtocol(e.target.value)}>
-                {PROTOCOLS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {protocols.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
             <div className="col-6">

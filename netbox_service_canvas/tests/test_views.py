@@ -311,6 +311,13 @@ class CanvasEditorViewTest(TestCase):
         with override_settings(PLUGINS_CONFIG={**settings.PLUGINS_CONFIG, 'netbox_service_canvas': plugin_config}):
             self.assertEqual(self.client.get(self.url()).context['editor_config']['edge_line_style'], 'curved')
 
+    def test_editor_protocols(self):
+        self.add_permissions('netbox_service_canvas.view_canvas')
+        protocols = self.client.get(self.url()).context['editor_config']['protocols']
+        self.assertIn(['sip', 'SIP'], protocols)
+        self.assertIn(['mgcp', 'MGCP'], protocols)
+        self.assertEqual(protocols[-1][0], 'other')
+
     def test_editor_note_and_application_flags(self):
         self.add_permissions(
             'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',

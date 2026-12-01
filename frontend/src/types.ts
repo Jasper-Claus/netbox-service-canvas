@@ -222,6 +222,8 @@ export interface EditorConfig {
   grid_size: number;
   /** Default shape of connection lines (plugin setting). Older configs may not have it. */
   edge_line_style?: LineShape;
+  /** Connection protocols [value, label], including FIELD_CHOICES extensions. Older backends do not send it. */
+  protocols?: Array<[string, string]>;
   perms: Perms;
   focus: string;
   /** NetBox UI language of the user, e.g. "en" or "de". Older configs may not have it. */

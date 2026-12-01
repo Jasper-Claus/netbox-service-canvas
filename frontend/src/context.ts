@@ -31,6 +31,8 @@ export interface EditorContextValue {
   edgesEditable: boolean;
   /** Shape of connection lines that do not set their own (plugin setting `edge_line_style`). */
   defaultLine: LineShape;
+  /** Connection protocols offered in the editor ([value, label]). */
+  protocols: Array<[string, string]>;
   /** Change the look of a connection line on this canvas (saved with the layout). */
   setEdgeStyle: (flowId: number, update: Partial<EdgeStyle>) => void;
   /** Remove an object node from the canvas (the NetBox object stays). */

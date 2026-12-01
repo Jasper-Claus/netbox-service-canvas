@@ -162,6 +162,23 @@ PLUGINS_CONFIG = {
 
 Single lines can still pick their own shape in the editor.
 
+**More connection protocols.** The built-in list is TCP, UDP, HTTP, HTTPS, MQTT, gRPC, SMB, NFS, SIP, MGCP and Other.
+Add your own in NetBox's `configuration.py` with NetBox's standard
+[`FIELD_CHOICES`](https://netboxlabs.com/docs/netbox/configuration/data-validation/#field_choices) setting, no plugin
+change needed. A trailing `+` extends the list, without it the list is replaced:
+
+```python
+FIELD_CHOICES = {
+    "netbox_service_canvas.ServiceConnection.protocol+": (
+        ("sccp", "SCCP"),
+        ("ldap", "LDAP"),
+        ("snmp", "SNMP"),
+    ),
+}
+```
+
+The editor, the forms, the API and the filters all pick the extra protocols up after a NetBox restart.
+
 ### Update
 
 Make a database backup first. With netbox-docker, run `docker compose build --no-cache` and `docker compose up -d`

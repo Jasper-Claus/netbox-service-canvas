@@ -64,7 +64,7 @@ import {
   type ObjectNode as ObjectNodeType,
 } from './graph';
 import { autoLayout } from './layout';
-import { LINE_SHAPES } from './choices';
+import { LINE_SHAPES, PROTOCOLS } from './choices';
 import type {
   EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
 } from './types';
@@ -127,6 +127,10 @@ function Editor({ config }: { config: EditorConfig }) {
   const api = useMemo(() => new Api(config), [config]);
   const perms = config.perms;
   const grid = config.grid_size || 10;
+  const protocols = useMemo(
+    () => (config.protocols?.length ? config.protocols : PROTOCOLS),
+    [config.protocols],
+  );
   const defaultLine: LineShape = LINE_SHAPES.some(([value]) => value === config.edge_line_style)
     ? (config.edge_line_style as LineShape)
     : 'curved';
@@ -894,9 +898,9 @@ function Editor({ config }: { config: EditorConfig }) {
 
   const contextValue: EditorContextValue = useMemo(() => ({
     api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeNode: removeFromCanvas,
-    notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine,
+    notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine, protocols,
   }), [api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, notify,
-    layoutEditable, canSaveLayout, setEdgeStyle, defaultLine]);
+    layoutEditable, canSaveLayout, setEdgeStyle, defaultLine, protocols]);
 
   if (loadError) {
     return (

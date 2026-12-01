@@ -17,7 +17,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api';
-import { DIRECTIONS, HOP_TYPES, KINDS, LINE_COLORS, LINE_SHAPES, PROTOCOLS, STATUSES } from '../choices';
+import { DIRECTIONS, HOP_TYPES, KINDS, LINE_COLORS, LINE_SHAPES, STATUSES } from '../choices';
 import { useEditor } from '../context';
 import type { EdgeStyle, Flow, Hop, ObjectDescriptor } from '../types';
 import { ObjectPicker } from './ObjectPicker';
@@ -77,7 +77,7 @@ function SortableHop({ hop, canMove, canDelete, onDelete }: {
 }
 
 export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged }: Props) {
-  const { api, perms, readOnly, notify, edgesEditable, defaultLine } = useEditor();
+  const { api, perms, readOnly, notify, edgesEditable, defaultLine, protocols } = useEditor();
   const canChange = !readOnly && perms.change_connection;
   const canDelete = !readOnly && perms.delete_connection;
   const canAddHop = !readOnly && perms.add_hop;
@@ -228,7 +228,7 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
             <div className="col-7">
               <label className="form-label small" htmlFor="nsc-edge-protocol">{t('Protocol')}</label>
               <select id="nsc-edge-protocol" className="form-select form-select-sm" value={form.protocol} onChange={(e) => setForm({ ...form, protocol: e.target.value })}>
-                {PROTOCOLS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {protocols.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
             <div className="col-5">
