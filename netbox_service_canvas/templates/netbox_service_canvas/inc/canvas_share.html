@@ -14,12 +14,25 @@
       <div class="alert alert-success py-2">
         <div class="mb-1">{% trans "New share image link (shown only now):" %}</div>
         <div class="input-group input-group-sm">
-          <input type="text" class="form-control font-monospace" id="nsc-share-url" value="{{ new_share_url }}" readonly>
+          <input type="text" class="form-control font-monospace" id="nsc-share-url" value="{{ new_share_url }}" data-base="{{ new_share_url }}" readonly>
+          <select class="form-select flex-grow-0 w-auto" id="nsc-share-width" aria-label="{% trans 'Image width' %}">
+            <option value="">{% trans "Original size" %}</option>
+            <option value="600">600 px</option>
+            <option value="900" selected>900 px</option>
+            <option value="1200">1200 px</option>
+          </select>
           <button type="button" class="btn btn-primary" id="nsc-share-copy"><i class="mdi mdi-content-copy"></i> {% trans "Copy" %}</button>
         </div>
-        <div class="form-text">{% trans "Confluence: Insert → Image → From the web. Jira: !link! in wiki markup. Add ?width=900 to set the size." %}</div>
+        <div class="form-text">{% trans "Confluence: Insert → Image → From the web. Jira: !link! in wiki markup." %}</div>
       </div>
       <script>
+        (function () {
+          var input = document.getElementById('nsc-share-url');
+          var width = document.getElementById('nsc-share-width');
+          var update = function () { input.value = input.dataset.base + (width.value ? '?width=' + width.value : ''); };
+          width.addEventListener('change', update);
+          update();
+        })();
         document.getElementById('nsc-share-copy').addEventListener('click', function () {
           var input = document.getElementById('nsc-share-url');
           var done = function () { this.innerHTML = '<i class="mdi mdi-check"></i> {% trans "Copied" %}'; }.bind(this);

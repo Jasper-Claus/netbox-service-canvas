@@ -437,6 +437,7 @@ class CanvasShareImageTest(TestCase):
         page = self.client.get(self.canvas.get_absolute_url())
         self.assertContains(page, self.image_url('c' * 32))
         self.assertContains(page, 'nsc-share-copy')
+        self.assertContains(page, 'id="nsc-share-width"')
         self.assertNotContains(self.client.get(self.canvas.get_absolute_url()), self.image_url('c' * 32))
 
     def test_width_parameter(self):
