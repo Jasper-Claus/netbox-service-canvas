@@ -1,7 +1,10 @@
-# 🗺️ NetBox Service Canvas
+# 🗺️ NetBox Canvas
 
 Ein NetBox-Plugin, das auf einer interaktiven Arbeitsfläche zeigt, welche Services wo laufen, wie sie miteinander
-kommunizieren und was ausfällt, wenn ein Host ausfällt.
+kommunizieren, von welchen Netzen, VIPs und Leitungen sie abhängen und was ausfällt, wenn ein Host ausfällt.
+
+<sub>Ein Fork von [NetBox Service Canvas](https://github.com/Jasper-Claus/netbox-service-canvas) von Jasper Claus
+(Apache-2.0, Version 0.5.1). Danke, Jasper! Details im englischen README unter „Where this comes from“.</sub>
 
 English version: [README.md](../README.md)
 
@@ -17,10 +20,10 @@ einem Ausfall betroffen ist.</sub>
 
 ## Installation
 
-Voraussetzungen: NetBox 4.5, 4.6 oder 4.7 und Python 3.12 oder neuer.
+Voraussetzungen: NetBox 4.7 (getestet mit 4.7.6) und Python 3.12 oder neuer.
 
 > [!WARNING]
-> Das Plugin erklärt sich mit NetBox 4.5 bis 4.7 kompatibel. Auf einer neueren Minor-Version (zum Beispiel 4.8) startet
+> Das Plugin erklärt sich mit NetBox 4.7 (ab 4.7.6) kompatibel. Auf einer neueren Minor-Version (zum Beispiel 4.8) startet
 > NetBox insgesamt nicht, solange das Plugin aktiviert ist. Vor einem NetBox-Upgrade unter
 > [Releases](https://github.com/sieteunoseis/netbox-canvas/releases) nach einer passenden Plugin-Version
 > sehen oder `netbox_service_canvas` vorher aus `PLUGINS` entfernen.
@@ -180,7 +183,7 @@ Eine ausführliche Anleitung mit Backup und Wiederherstellung steht in
 | Symptom | Ursache und Lösung |
 |---|---|
 | Der Editor bleibt bei „Lade Canvas…“ stehen. Die Browser-Konsole zeigt 404 für `canvas.js` oder „MIME type ("") blocked“. | Die Static-Dateien wurden nicht gesammelt. Die beiden `COPY`-Zeilen und die `collectstatic`-Zeile in `Dockerfile-Plugins` ergänzen (Schritt 2) und neu bauen. `collectstatic` von Hand (`docker compose exec -u root netbox /opt/netbox/netbox/manage.py collectstatic --no-input`) hilft nur, bis der Container neu erstellt wird, und bricht ab, wenn Dateien wie ein Logo in den Static-Ordner gemountet sind. Danach mit Strg+F5 neu laden. |
-| NetBox startet nicht: `ImproperlyConfigured … requires NetBox …` | Die NetBox-Version ist älter als 4.5 oder neuer als 4.7. Siehe Warnung oben. |
+| NetBox startet nicht: `ImproperlyConfigured … requires NetBox …` | Die NetBox-Version ist älter als 4.7.6 oder neuer als 4.7. Siehe Warnung oben. |
 | `ModuleNotFoundError: No module named 'netbox_service_canvas'` | Das Image wurde nicht neu gebaut, oder die Paketzeile fehlt in `plugin_requirements.txt`. |
 | 403 beim Speichern | Dem Benutzer fehlt eine Berechtigung. Der Editor nennt die fehlende. Siehe [Berechtigungen](#berechtigungen). |
 
@@ -304,8 +307,10 @@ Benutzer ohne Änderungsrecht sehen die Canvas im Modus „Nur Ansicht“.
 
 ## Warum es das gibt
 
-NetBox dokumentiert mein Homelab bis zu jedem Kabel und jeder IP, zeigt aber nicht, welcher Service auf welchem Host
-läuft und wer mit wem spricht. Dieses Plugin ergänzt diese Service-Ebene.
+Mit den Worten des ursprünglichen Autors, Jasper Claus: „NetBox dokumentiert mein Homelab bis zu jedem Kabel und
+jeder IP, zeigt aber nicht, welcher Service auf welchem Host läuft und wer mit wem spricht. Dieses Plugin ergänzt
+diese Service-Ebene." Dieser Fork bringt es ins Unternehmensnetz: die Netze, VIPs und Leitungen, von denen die
+Services abhängen.
 
 ## Was es nicht ist
 
@@ -320,14 +325,16 @@ läuft und wer mit wem spricht. Dieses Plugin ergänzt diese Service-Ebene.
 
 ## Mit KI gebaut
 
-Code, Tests und Dokumentation dieses Plugins hat eine KI geschrieben ([Claude](https://claude.ai) über Claude Code).
-Von mir kamen Idee und Anforderungen, Tests im Homelab und Feedback. Issues und Pull Requests sind willkommen.
+Code, Tests und Dokumentation des ursprünglichen Plugins hat eine KI geschrieben ([Claude](https://claude.ai) über
+Claude Code); Jasper Claus lieferte Idee, Anforderungen, Tests und Feedback. Die Erweiterungen dieses Forks entstanden
+genauso. Issues und Pull Requests sind willkommen.
 
-So bleibt es wartbar: Jede Änderung durchläuft in der CI die Django-Tests gegen NetBox 4.5, 4.6 und 4.7 und die
+So bleibt es wartbar: Jede Änderung durchläuft in der CI die Django-Tests gegen NetBox 4.7 und die
 Frontend-Tests, Abhängigkeiten werden über Dependabot aktualisiert, Sicherheitsmeldungen laufen über
 [SECURITY.md](../SECURITY.md), und jede Version steht im Changelog. Das Plugin nutzt nur NetBox' eigene Modelle,
 Berechtigungen und den Changelog und greift nicht in den NetBox-Core ein.
 
 ## Lizenz
 
-[Apache-2.0](../LICENSE). Nicht mit NetBox Labs verbunden. NetBox ist eine Marke von NetBox Labs, Inc.
+[Apache-2.0](../LICENSE), siehe [NOTICE](../NOTICE). Ursprüngliches Werk © Jasper Claus. Nicht mit NetBox Labs
+verbunden. NetBox ist eine Marke von NetBox Labs, Inc.

@@ -33,7 +33,7 @@ networks, VIPs and circuits they depend on, and what breaks if a host fails.
 Requirements: NetBox 4.7 (tested on 4.7.6) and Python 3.12 or newer.
 
 > [!WARNING]
-> The plugin declares support for NetBox 4.5 to 4.7. On a newer minor version (for example 4.8) the whole of NetBox
+> The plugin declares support for NetBox 4.7 (4.7.6 or newer). On a newer minor version (for example 4.8) the whole of NetBox
 > refuses to start while the plugin is enabled. Before upgrading NetBox, check the
 > [releases](https://github.com/sieteunoseis/netbox-canvas/releases) for a matching plugin version, or
 > remove `netbox_service_canvas` from `PLUGINS` first.
@@ -192,7 +192,7 @@ A German step-by-step guide with backup and restore is in
 | Symptom | Cause and fix |
 |---|---|
 | The editor stays at "Loading canvas…". The browser console shows a 404 for `canvas.js` or "MIME type ("") blocked". | The static files were not collected. Add the two `COPY` lines and the `collectstatic` line to `Dockerfile-Plugins` (step 2) and rebuild. Running `collectstatic` by hand (`docker compose exec -u root netbox /opt/netbox/netbox/manage.py collectstatic --no-input`) only helps until the container is recreated, and fails if files such as a logo are mounted into the static folder. Then reload with Ctrl+F5. |
-| NetBox does not start: `ImproperlyConfigured … requires NetBox …` | The NetBox version is older than 4.5 or newer than 4.7. See the warning above. |
+| NetBox does not start: `ImproperlyConfigured … requires NetBox …` | The NetBox version is older than 4.7.6 or newer than 4.7. See the warning above. |
 | `ModuleNotFoundError: No module named 'netbox_service_canvas'` | The image was not rebuilt, or the package line is missing from `plugin_requirements.txt`. |
 | 403 when saving | The user lacks a permission. The editor names the missing one. See [Permissions](#permissions). |
 
@@ -320,8 +320,9 @@ Users without change permission see the canvas in view-only mode.
 
 ## Why this exists
 
-NetBox documents my homelab down to every cable and IP, but it did not show which service runs on which host and who
-talks to whom. This plugin adds that service layer.
+In the words of the original author, Jasper Claus: "NetBox documents my homelab down to every cable and IP, but it
+did not show which service runs on which host and who talks to whom. This plugin adds that service layer." This fork
+takes it to an enterprise network: the networks, VIPs and circuits those services depend on.
 
 ## What this is not
 
@@ -336,12 +337,11 @@ talks to whom. This plugin adds that service layer.
 
 ## Built with AI
 
-The code, tests and documentation of this plugin were written by AI ([Claude](https://claude.ai) via Claude Code).
-I contributed the idea and requirements, tested it in my homelab and gave feedback. Issues and pull requests are
-welcome.
+The code, tests and documentation of the original plugin were written by AI ([Claude](https://claude.ai) via Claude
+Code), with Jasper Claus contributing the idea and requirements, testing and feedback. This fork's additions were
+written the same way. Issues and pull requests are welcome.
 
-How it is kept maintainable: every change runs the Django tests against NetBox 4.5, 4.6 and 4.7 and the frontend tests
-in CI, dependencies are updated through Dependabot, security reports go through
+How it is kept maintainable: every change runs the Django tests against NetBox 4.7 and the frontend tests in CI, dependencies are updated through Dependabot, security reports go through
 [SECURITY.md](https://github.com/sieteunoseis/netbox-canvas/blob/main/SECURITY.md), and every release is listed
 in the changelog. The plugin only uses NetBox's own models, permissions and change log, so it does not touch NetBox
 core.

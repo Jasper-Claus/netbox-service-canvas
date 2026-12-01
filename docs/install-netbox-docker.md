@@ -7,14 +7,14 @@ an, wie in der README unter „Noch keine Plugins installiert?“ beschrieben (o
 
 | | |
 |---|---|
-| NetBox | 4.5, 4.6 oder 4.7 |
+| NetBox | 4.7 (ab 4.7.6) |
 | Python-Paket | `netbox-canvas` ([PyPI](https://pypi.org/project/netbox-canvas/)) |
 | Django-App / `PLUGINS`-Eintrag | `netbox_service_canvas` |
 | URL-Präfix | `/plugins/service-canvas/`, API `/api/plugins/service-canvas/` |
 | Node.js im Container | nicht nötig, das Frontend liegt fertig gebaut im Paket |
 
 > [!WARNING]
-> Das Plugin erklärt sich mit NetBox 4.5 bis 4.7 kompatibel. Auf einer neueren Minor-Version (zum Beispiel 4.8) startet
+> Das Plugin erklärt sich mit NetBox 4.7 (ab 4.7.6) kompatibel. Auf einer neueren Minor-Version (zum Beispiel 4.8) startet
 > NetBox insgesamt nicht, solange das Plugin aktiviert ist. Vor einem NetBox-Upgrade unter
 > [Releases](https://github.com/sieteunoseis/netbox-canvas/releases) nach einer passenden Plugin-Version
 > sehen oder das Plugin vorher aus `PLUGINS` entfernen.
@@ -208,6 +208,6 @@ Core-Daten wie Devices, VMs und Services bleiben unangetastet. Das Plugin änder
 | `collectstatic` von Hand bricht mit `Device or resource busy` ab | Eine Datei ist in den Static-Ordner gemountet (zum Beispiel ein eigenes Logo). Die Lösung über `Dockerfile-Plugins` nutzen, oder vorübergehend `collectstatic --no-input --ignore "netbox_logo_*"`. |
 | Editor sieht nach einem Update alt aus | Browser-Cache: Strg+F5. |
 | `ModuleNotFoundError: netbox_service_canvas` | Image nicht neu gebaut, oder die Zeile fehlt in `plugin_requirements.txt`. |
-| `ImproperlyConfigured … requires NetBox …` | NetBox-Version ist älter als 4.5 oder neuer als 4.7 (siehe Warnung oben). |
+| `ImproperlyConfigured … requires NetBox …` | NetBox-Version ist älter als 4.7.6 oder neuer als 4.7 (siehe Warnung oben). |
 | 403 beim Speichern des Layouts | Rechte fehlen (siehe Schritt 6.2); der Editor zeigt die fehlende Berechtigung als Meldung an. |
 | Migration hängt in einem Branch | siehe „Hinweis zu netbox-branching“. |
