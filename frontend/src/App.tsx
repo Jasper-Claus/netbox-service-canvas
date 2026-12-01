@@ -6,6 +6,7 @@ import {
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   getViewportForBounds,
   useNodesInitialized,
   useNodesState,
@@ -13,8 +14,10 @@ import {
   type Connection,
   type Edge,
   type OnBeforeDelete,
+  type NodeChange,
   type OnNodeDrag,
 } from '@xyflow/react';
+import { alignRects, snapToGuides, type AlignMode, type Rect } from './align';
 import { toPng, toSvg } from 'html-to-image';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Api, ApiError } from './api';
@@ -162,6 +165,10 @@ function Editor({ config }: { config: EditorConfig }) {
   const notesEditable = !readOnly && perms.edit_notes;
   const [autosave, toggleAutosave] = useStoredFlag('nsc:autosave', true);
   const [snapToGrid, toggleSnap] = useStoredFlag('nsc:snap', true);
+  const [showGuides, toggleGuides] = useStoredFlag('nsc:guides', true);
+  const [guides, setGuides] = useState<{ vertical: number | null; horizontal: number | null }>({
+    vertical: null, horizontal: null,
+  });
   const [minimap, toggleMinimap] = useStoredFlag('nsc:minimap', true);
   const [showRunsOn, toggleRunsOn] = useStoredFlag('nsc:runs-on', true);
   const [showCables, toggleCables] = useStoredFlag('nsc:cables', true);
@@ -864,6 +871,55 @@ function Editor({ config }: { config: EditorConfig }) {
     }
   }, [config.canvas.name, getNodesBounds, notify]);
 
+  /** Rectangles of nodes in canvas coordinates (groups excluded: they are frames, not things to line up). */
+  const rectsOf = useCallback((list: CanvasNode[], byId: Map<string, CanvasNode>): Rect[] => list
+    .filter((n) => !isGroupNode(n))
+    .map((n) => ({ id: n.id, ...absolutePosition(n, byId), ...nodeSize(n) })), []);
+
+  /** While a single node is dragged: snap it to the edges/centres of the others and show guide lines. */
+  const handleNodesChange = useCallback((changes: NodeChange<CanvasNode>[]) => {
+    const moves = changes.filter((c) => c.type === 'position');
+    const drag = moves.length === 1 && moves[0].type === 'position' ? moves[0] : null;
+    if (showGuides && drag?.dragging && drag.position) {
+      const all = nodesRef.current;
+      const byId = new Map(all.map((n) => [n.id, n]));
+      const node = byId.get(drag.id);
+      if (node && !isGroupNode(node)) {
+        const parent = node.parentId ? byId.get(node.parentId) : undefined;
+        const offset = parent ? absolutePosition(parent, byId) : { x: 0, y: 0 };
+        const others = rectsOf(all.filter((n) => n.id !== node.id), byId);
+        const snapped = snapToGuides(
+          { id: node.id, x: drag.position.x + offset.x, y: drag.position.y + offset.y, ...nodeSize(node) }, others,
+        );
+        setGuides({ vertical: snapped.vertical, horizontal: snapped.horizontal });
+        changes = changes.map((c) => (c === drag
+          ? { ...drag, position: { x: snapped.x - offset.x, y: snapped.y - offset.y } }
+          : c));
+      }
+    } else if (moves.some((c) => c.type === 'position' && !c.dragging)) {
+      setGuides({ vertical: null, horizontal: null });
+    }
+    onNodesChange(changes);
+  }, [onNodesChange, rectsOf, showGuides]);
+
+  const selectionCount = useMemo(() => nodes.filter((n) => n.selected && !isGroupNode(n)).length, [nodes]);
+
+  /** Align or distribute the selected nodes (in canvas coordinates, grouped nodes keep their group). */
+  const alignSelection = useCallback((mode: AlignMode) => {
+    setNodes((ns) => {
+      const byId = new Map(ns.map((n) => [n.id, n]));
+      const moved = alignRects(rectsOf(ns.filter((n) => n.selected), byId), mode);
+      if (!moved.size) return ns;
+      return ns.map((n) => {
+        const target = moved.get(n.id);
+        if (!target) return n;
+        const parent = n.parentId ? byId.get(n.parentId) : undefined;
+        const offset = parent ? absolutePosition(parent, byId) : { x: 0, y: 0 };
+        return { ...n, position: { x: target.x - offset.x, y: target.y - offset.y } };
+      });
+    });
+  }, [rectsOf, setNodes]);
+
   const resetNodeSize = useCallback((key: string) => {
     setNodes((ns) => ns.map((n) => {
       if (n.id !== key || !isObjectNode(n)) return n;
@@ -937,6 +993,10 @@ function Editor({ config }: { config: EditorConfig }) {
           onSave={() => void save()}
           snap={snapToGrid}
           onToggleSnap={toggleSnap}
+          guides={showGuides}
+          onToggleGuides={toggleGuides}
+          selectionCount={selectionCount}
+          onAlign={alignSelection}
           minimap={minimap}
           onToggleMinimap={toggleMinimap}
           showRunsOn={showRunsOn}
@@ -990,7 +1050,7 @@ function Editor({ config }: { config: EditorConfig }) {
               edges={edges}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
-              onNodesChange={onNodesChange}
+              onNodesChange={handleNodesChange}
               onNodeDragStop={onNodeDragStop}
               onBeforeDelete={onBeforeDelete}
               onConnect={onConnect}
@@ -1028,6 +1088,16 @@ function Editor({ config }: { config: EditorConfig }) {
               preventScrolling={!preview}
             >
               <Background variant={BackgroundVariant.Dots} gap={grid * 2} size={1} />
+              {(guides.vertical !== null || guides.horizontal !== null) && (
+                <ViewportPortal>
+                  {guides.vertical !== null && (
+                    <div className="nsc-guide nsc-guide-v" style={{ transform: `translateX(${guides.vertical}px)` }} />
+                  )}
+                  {guides.horizontal !== null && (
+                    <div className="nsc-guide nsc-guide-h" style={{ transform: `translateY(${guides.horizontal}px)` }} />
+                  )}
+                </ViewportPortal>
+              )}
               <Controls showInteractive={false} />
               {minimap && !preview && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
             </ReactFlow>

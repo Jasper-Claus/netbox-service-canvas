@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import type { ObjectDescriptor } from '../types';
 import { CanvasSearch } from './CanvasSearch';
+import type { AlignMode } from '../align';
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
 interface Props {
@@ -14,6 +15,11 @@ interface Props {
   onToggleAutosave: () => void;
   onSave: () => void;
   snap: boolean;
+  guides: boolean;
+  onToggleGuides: () => void;
+  /** Number of selected objects and notes (align needs two, distribute three). */
+  selectionCount: number;
+  onAlign: (mode: AlignMode) => void;
   onToggleSnap: () => void;
   minimap: boolean;
   onToggleMinimap: () => void;
@@ -59,6 +65,17 @@ function ToggleButton({ active, onClick, icon, title }: { active: boolean; onCli
   );
 }
 
+const ALIGN_BUTTONS: Array<[AlignMode, string, string, number]> = [
+  ['left', 'mdi-align-horizontal-left', 'Align left edges', 2],
+  ['center', 'mdi-align-horizontal-center', 'Align centres (vertical line)', 2],
+  ['right', 'mdi-align-horizontal-right', 'Align right edges', 2],
+  ['top', 'mdi-align-vertical-top', 'Align top edges', 2],
+  ['middle', 'mdi-align-vertical-center', 'Align middles (horizontal line)', 2],
+  ['bottom', 'mdi-align-vertical-bottom', 'Align bottom edges', 2],
+  ['distribute-h', 'mdi-distribute-horizontal-center', 'Space evenly left to right', 3],
+  ['distribute-v', 'mdi-distribute-vertical-center', 'Space evenly top to bottom', 3],
+];
+
 export function Toolbar(p: Props) {
   const save = SAVE_LABELS[p.saveState];
   const layoutEditable = !p.readOnly && p.canEditLayout;
@@ -97,8 +114,26 @@ export function Toolbar(p: Props) {
         )}
       </div>
 
+      {layoutEditable && p.selectionCount >= 2 && (
+        <div className="btn-group" role="group" aria-label={t('Align selection')}>
+          {ALIGN_BUTTONS.map(([mode, icon, title, min]) => (
+            <button
+              key={mode}
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              onClick={() => p.onAlign(mode)}
+              disabled={p.busy || p.selectionCount < min}
+              title={t(title)}
+            >
+              <i className={`mdi ${icon}`} />
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="btn-group">
         <ToggleButton active={p.snap} onClick={p.onToggleSnap} icon="mdi-grid" title={t('Snap to grid')} />
+        <ToggleButton active={p.guides} onClick={p.onToggleGuides} icon="mdi-ruler-square" title={t('Alignment guides: snap to other nodes while dragging')} />
         <ToggleButton active={p.minimap} onClick={p.onToggleMinimap} icon="mdi-map-outline" title={t('Minimap')} />
         <ToggleButton active={p.showRunsOn} onClick={p.onToggleRunsOn} icon="mdi-link-variant" title={t('Show "runs on" edges')} />
         <ToggleButton active={p.showCables} onClick={p.onToggleCables} icon="mdi-ethernet-cable" title={t('Show cables (physical layer)')} />

@@ -59,6 +59,11 @@ impact analysis), and is linked to the most specific prefix on the canvas. For a
 connection from the VIP to each backend: if the VIP or its load balancer fails, the backends become unreachable.
 Circuits have no automatic lines; draw connections to them, or add them as a hop of a connection.
 
+**Lining up:** while you drag a node it snaps to the edges and centres of the other nodes and an orange guide line
+shows where (turn it off with the ruler icon next to the grid icon). Select several nodes (Ctrl/Shift-click or drag a
+box) to get the **align** buttons in the toolbar: left, centre, right, top, middle, bottom, and with three or more
+**space evenly** left to right or top to bottom. Grouped nodes stay in their group.
+
 In edit mode, drag the corners of a selected node to **resize** it; the size is saved with the layout. **Reset size**
 above the node goes back to the default size.
 

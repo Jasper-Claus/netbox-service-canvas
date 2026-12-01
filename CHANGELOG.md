@@ -16,6 +16,9 @@ switch packages and run `migrate`.
 - **Canvas preview** on the canvas detail page: the drawing is shown read-only (zoom with the buttons, pan by
   dragging; the mouse wheel keeps scrolling the page) with an *Open editor* button, so a canvas can be looked at
   without opening the editor.
+- **Lining nodes up**: *alignment guides* snap a dragged node to the edges and centres of the other nodes and show a
+  guide line (toggle in the toolbar, next to *Snap to grid*), and with two or more nodes selected the toolbar offers
+  *align* left/centre/right/top/middle/bottom and, from three, *space evenly* across or down.
 - **Resizable nodes**: in edit mode, drag the corners of a selected object to make it wider or taller (for long names
   or to line boxes up); the size is saved with the layout. *Reset size* in the node's toolbar goes back to the default.
 - Connection protocols **SIP** and **MGCP** (the editor suggests them for ports 5060/5061 and 2427/2727). The protocol

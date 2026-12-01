@@ -1148,3 +1148,24 @@
   height: 100%;
   overflow: hidden;
 }
+
+/* Alignment guides while dragging (drawn in canvas coordinates inside the viewport) */
+.nsc-root .nsc-guide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+.nsc-root .nsc-guide-v {
+  width: 0;
+  height: 200000px;
+  margin-top: -100000px;
+  border-left: 1px dashed #e8590c;
+}
+.nsc-root .nsc-guide-h {
+  height: 0;
+  width: 200000px;
+  margin-left: -100000px;
+  border-top: 1px dashed #e8590c;
+}
