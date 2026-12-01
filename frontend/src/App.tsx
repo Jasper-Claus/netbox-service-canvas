@@ -29,6 +29,7 @@ import { GroupNode } from './components/GroupNode';
 import { NewServiceModal } from './components/NewServiceModal';
 import { NodePanel } from './components/NodePanel';
 import { ReplaceModal } from './components/ReplaceModal';
+import { PreviewCard } from './components/PreviewCard';
 import { ImportModal } from './components/ImportModal';
 import { NoteNode } from './components/NoteNode';
 import { ObjectNode } from './components/ObjectNode';
@@ -1069,8 +1070,9 @@ function Editor({ config }: { config: EditorConfig }) {
                 }
               }}
               onNodeDoubleClick={(_, node) => {
-                // A link to another canvas opens it
-                if (isObjectNode(node) && node.data.desc?.type === 'canvas') window.location.href = node.data.desc.url;
+                // A link to another canvas opens it; in the preview any object opens its NetBox page
+                if (!isObjectNode(node) || !node.data.desc) return;
+                if (node.data.desc.type === 'canvas' || preview) window.location.href = node.data.desc.url;
               }}
               onNodeClick={(_, node) => {
                 if (isObjectNode(node)) {
@@ -1122,6 +1124,13 @@ function Editor({ config }: { config: EditorConfig }) {
               target={descriptorFor(selectedFlow.target)}
               onClose={() => setSelectedFlowId(null)}
               onChanged={() => void refreshGraph()}
+            />
+          )}
+          {preview && selectedNodeDesc && (
+            <PreviewCard
+              desc={selectedNodeDesc}
+              editorUrl={config.urls.editor ?? `${config.urls.canvas}editor/`}
+              onClose={() => setSelectedNodeKey(null)}
             />
           )}
           {!preview && !selectedFlow && selectedNodeDesc && (
