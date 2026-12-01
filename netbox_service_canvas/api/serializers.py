@@ -35,6 +35,7 @@ __all__ = (
     'CanvasSerializer',
     'ConnectionHopSerializer',
     'HopOrderSerializer',
+    'ReplaceObjectSerializer',
     'ServiceConnectionSerializer',
 )
 
@@ -257,3 +258,11 @@ class HopOrderSerializer(serializers.Serializer):
     Payload of POST /api/plugins/service-canvas/connections/<id>/reorder-hops/
     """
     hops = serializers.ListField(child=serializers.IntegerField(), allow_empty=True)
+
+
+class ReplaceObjectSerializer(serializers.Serializer):
+    old = serializers.CharField(help_text='Key of the object on the canvas, e.g. "dcim.device:1"')
+    new = serializers.CharField(help_text='Key of the replacement, e.g. "virtualization.virtualmachine:5"')
+    everywhere = serializers.BooleanField(
+        default=True, help_text='Replace on all canvases and move connections and hops to the new object',
+    )

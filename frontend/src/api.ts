@@ -1,4 +1,5 @@
 import type { EditorConfig, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
+import type { ReplaceResult } from './components/ReplaceModal';
 
 declare global {
   interface Window {
@@ -136,6 +137,10 @@ export class Api {
       'GET',
       this.canvasUrl('missing/', { include: include.join(',') || undefined }),
     );
+  }
+
+  replaceObject(old: string, replacement: string, everywhere: boolean) {
+    return request<ReplaceResult>('POST', this.canvasUrl('replace-object/'), { old, new: replacement, everywhere });
   }
 
   saveLayout(payload: LayoutPayload) {

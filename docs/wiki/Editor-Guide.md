@@ -59,6 +59,12 @@ impact analysis), and is linked to the most specific prefix on the canvas. For a
 connection from the VIP to each backend: if the VIP or its load balancer fails, the backends become unreachable.
 Circuits have no automatic lines; draw connections to them, or add them as a hop of a connection.
 
+**Replacing an object** (for example after an upgrade, when the new VM is a new NetBox object): select the node and
+click **Replace…** in the node panel, pick the new device, VM or other object. The node keeps its position, group and
+size. With **Everywhere** (default) the object is swapped on every canvas you can change, and its connections and hops
+move to the new object, so the lines stay. Services that ran on the old host are separate NetBox objects and are not
+moved.
+
 **Lining up:** while you drag a node it snaps to the edges and centres of the other nodes and an orange guide line
 shows where (turn it off with the ruler icon next to the grid icon). Select several nodes (Ctrl/Shift-click or drag a
 box) to get the **align** buttons in the toolbar: left, centre, right, top, middle, bottom, and with three or more

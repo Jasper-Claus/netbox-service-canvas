@@ -27,6 +27,8 @@ interface Props {
   onSelectObject: (key: string) => void;
   onToggleImpact: () => void;
   onNewService: () => void;
+  /** Replace the object behind the node (shown when the layout is editable). */
+  onReplace: () => void;
 }
 
 /** One-line explanation of each object type, shown in the panel. */
@@ -226,7 +228,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
 
 export function NodePanel({
   desc, flows, cables, describe, layoutEditable, impactActive, onClose, onChanged, onRemove, onSelectFlow,
-  onSelectObject, onToggleImpact, onNewService,
+  onSelectObject, onToggleImpact, onNewService, onReplace,
 }: Props) {
   const { perms, readOnly, netboxBase } = useEditor();
   const [tab, setTab] = useState<'info' | 'edit'>('info');
@@ -350,6 +352,11 @@ export function NodePanel({
               >
                 <i className="mdi mdi-lightning-bolt-outline" /> {impactActive ? t('Hide impact') : t('Impact analysis')}
               </button>
+              {layoutEditable && (
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={onReplace} title={t('Swap the NetBox object behind this node, e.g. after an upgrade')}>
+                  <i className="mdi mdi-swap-horizontal" /> {t('Replace…')}
+                </button>
+              )}
               {layoutEditable && (
                 <button type="button" className="btn btn-sm btn-outline-danger" onClick={onRemove} title={t('The object stays in NetBox')}>
                   <i className="mdi mdi-close-circle-outline" /> {t('Remove from this canvas')}

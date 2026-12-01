@@ -13,7 +13,7 @@ from rest_framework.routers import APIRootView
 from netbox.api.viewsets import NetBoxModelViewSet
 from netbox.plugins import get_plugin_config
 
-from .. import filtersets, graph
+from .. import filtersets, graph, replace
 from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 from . import serializers
 
@@ -362,6 +362,21 @@ class CanvasViewSet(NetBoxModelViewSet):
 
         canvas.refresh_from_db()
         return Response({**_layout_data(canvas), **writer.result})
+
+    @extend_schema(request=serializers.ReplaceObjectSerializer, responses={200: dict})
+    @action(detail=True, methods=['post'], url_path='replace-object', permission_classes=[ActionPermission])
+    def replace_object(self, request, pk=None):
+        """
+        Replace an object on this canvas by another one, keeping position, group and size:
+        {"old": "dcim.device:1", "new": "virtualization.virtualmachine:5", "everywhere": true}. With `everywhere`
+        (default) the object is replaced on every canvas you may change, and its connections and hops move to the new
+        object. Requires `change` permission on the canvas and its nodes (plus connections/hops for `everywhere`).
+        """
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'change'), pk=pk)
+        serializer = serializers.ReplaceObjectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        return Response(replace.replace_object(request.user, canvas, data['old'], data['new'], data['everywhere']))
 
     @extend_schema(responses={200: dict})
     @action(detail=True, methods=['get'], url_path='graph')

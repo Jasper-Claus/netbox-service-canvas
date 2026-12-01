@@ -16,6 +16,10 @@ switch packages and run `migrate`.
 - **Canvas preview** on the canvas detail page: the drawing is shown read-only (zoom with the buttons, pan by
   dragging; the mouse wheel keeps scrolling the page) with an *Open editor* button, so a canvas can be looked at
   without opening the editor.
+- **Replace an object** (node panel → *Replace…*), e.g. after a server or VM upgrade: the node keeps its position,
+  group and size and points at the new object. *Everywhere* (default) does this on every canvas you may change and
+  moves the old object's connections and hops to the new one, so the lines and their routing stay; otherwise only the
+  current canvas changes. API: `POST canvases/<id>/replace-object/` with `old`, `new` and `everywhere`.
 - **Lining nodes up**: *alignment guides* snap a dragged node to the edges and centres of the other nodes and show a
   guide line (toggle in the toolbar, next to *Snap to grid*), and with two or more nodes selected the toolbar offers
   *align* left/centre/right/top/middle/bottom and, from three, *space evenly* across or down.

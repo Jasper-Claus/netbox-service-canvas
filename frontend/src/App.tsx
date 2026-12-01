@@ -28,6 +28,7 @@ import { FlowEdge } from './components/FlowEdge';
 import { GroupNode } from './components/GroupNode';
 import { NewServiceModal } from './components/NewServiceModal';
 import { NodePanel } from './components/NodePanel';
+import { ReplaceModal } from './components/ReplaceModal';
 import { NoteNode } from './components/NoteNode';
 import { ObjectNode } from './components/ObjectNode';
 import { DRAG_MIME, Sidebar } from './components/Sidebar';
@@ -166,6 +167,7 @@ function Editor({ config }: { config: EditorConfig }) {
   const [autosave, toggleAutosave] = useStoredFlag('nsc:autosave', true);
   const [snapToGrid, toggleSnap] = useStoredFlag('nsc:snap', true);
   const [showGuides, toggleGuides] = useStoredFlag('nsc:guides', true);
+  const [replaceTarget, setReplaceTarget] = useState<ObjectDescriptor | null>(null);
   const [guides, setGuides] = useState<{ vertical: number | null; horizontal: number | null }>({
     vertical: null, horizontal: null,
   });
@@ -1133,6 +1135,10 @@ function Editor({ config }: { config: EditorConfig }) {
               onSelectObject={focusObject}
               onToggleImpact={() => setImpactRoot((r) => (r === selectedNodeDesc.key ? null : selectedNodeDesc.key))}
               onNewService={() => openNewService(selectedNodeDesc.key)}
+              onReplace={() => {
+                // Save first: the canvas is reloaded from NetBox after the replacement
+                void save().then(() => setReplaceTarget(selectedNodeDesc));
+              }}
             />
           )}
         </div>
@@ -1178,6 +1184,21 @@ function Editor({ config }: { config: EditorConfig }) {
             initialParent={newService.parent}
             onClose={() => setNewService(null)}
             onCreated={onServiceCreated}
+          />
+        )}
+        {replaceTarget && (
+          <ReplaceModal
+            desc={replaceTarget}
+            onClose={() => setReplaceTarget(null)}
+            onReplaced={(result) => {
+              setReplaceTarget(null);
+              setSelectedNodeKey(null);
+              if (impactRoot === replaceTarget.key) setImpactRoot(null);
+              notify(t('Replaced on {canvases} canvas(es); {connections} connection(s) and {hops} hop(s) moved.', {
+                canvases: result.canvases, connections: result.connections, hops: result.hops,
+              }), 'success');
+              void initialLoad();
+            }}
           />
         )}
         {newApplication && (

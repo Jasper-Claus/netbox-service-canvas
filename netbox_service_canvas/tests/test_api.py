@@ -846,3 +846,79 @@ class IPAddressCircuitGraphAPITest(APITestCase):
         self.circuit.delete()
         self.assertFalse(canvas.nodes.exists())
         self.assertFalse(ServiceConnection.objects.filter(target_id=self.circuit.pk).exists())
+
+
+class ReplaceObjectAPITest(APITestCase):
+    """Replace an object on canvases, keeping the node's place, and move its connections and hops."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.new_vm = VirtualMachine.objects.create(name='VM 1 (rebuilt)', cluster=cls.o['vm1'].cluster)
+        cls.group = None
+
+    def setUp(self):
+        super().setUp()
+        self.canvas = Canvas.objects.create(name='A')
+        self.group = CanvasGroup.objects.create(canvas=self.canvas, name='G', x=0, y=0, width=500, height=300)
+        self.node = CanvasNode.objects.create(canvas=self.canvas, object=self.o['vm1'], x=40, y=60, width=300,
+                                              height=100, group=self.group)
+        CanvasNode.objects.create(canvas=self.canvas, object=self.o['device1'], x=400, y=0)
+        self.other = Canvas.objects.create(name='B')
+        CanvasNode.objects.create(canvas=self.other, object=self.o['vm1'], x=0, y=0)
+        self.conn = create_connection(self.o['device1'], self.o['vm1'])
+        self.via = create_connection(self.o['device1'], self.o['device2'])
+        ConnectionHop.objects.create(connection=self.via, order=1, object=self.o['vm1'])
+        self.old = f"virtualization.virtualmachine:{self.o['vm1'].pk}"
+        self.new = f'virtualization.virtualmachine:{self.new_vm.pk}'
+
+    def grant(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
+            'netbox_service_canvas.view_canvasnode', 'netbox_service_canvas.change_canvasnode',
+            'netbox_service_canvas.view_serviceconnection', 'netbox_service_canvas.change_serviceconnection',
+            'netbox_service_canvas.view_connectionhop', 'netbox_service_canvas.change_connectionhop',
+            'virtualization.view_virtualmachine', 'dcim.view_device',
+        )
+
+    def post(self, **data):
+        url = reverse(f'{NAMESPACE}-api:canvas-replace-object', kwargs={'pk': self.canvas.pk})
+        return self.client.post(url, data, format='json', **self.header)
+
+    def test_everywhere(self):
+        self.grant()
+        response = self.post(old=self.old, new=self.new)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['canvases'], 2)
+        self.assertEqual(response.data['connections'], 1)
+        self.assertEqual(response.data['hops'], 1)
+        self.node.refresh_from_db()
+        self.assertEqual((self.node.object_id, self.node.x, self.node.y, self.node.width, self.node.group_id),
+                         (self.new_vm.pk, 40, 60, 300, self.group.pk))
+        self.assertTrue(self.other.nodes.filter(object_id=self.new_vm.pk).exists())
+        self.conn.refresh_from_db()
+        self.assertEqual(self.conn.target_id, self.new_vm.pk)
+        self.assertEqual(self.via.hops.get().object_id, self.new_vm.pk)
+
+    def test_this_canvas_only(self):
+        self.grant()
+        response = self.post(old=self.old, new=self.new, everywhere=False)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['canvases'], 1)
+        self.assertTrue(self.other.nodes.filter(object_id=self.o['vm1'].pk).exists())
+        self.conn.refresh_from_db()
+        self.assertEqual(self.conn.target_id, self.o['vm1'].pk)
+
+    def test_already_on_canvas(self):
+        self.grant()
+        response = self.post(old=self.old, new=f"dcim.device:{self.o['device1'].pk}")
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.node.refresh_from_db()
+        self.assertEqual(self.node.object_id, self.o['vm1'].pk)  # nothing changed
+
+    def test_requires_permission(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
+            'virtualization.view_virtualmachine',
+        )  # no change_canvasnode
+        self.assertHttpStatus(self.post(old=self.old, new=self.new), status.HTTP_403_FORBIDDEN)
