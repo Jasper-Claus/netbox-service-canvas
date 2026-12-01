@@ -60,6 +60,26 @@ def _color(value, default):
     return f'#{value}' if len(value) == 6 and all(c in '0123456789abcdefABCDEF' for c in value) else default
 
 
+def _wrap(text, width):
+    """Split a line of text into lines of at most `width` characters, at spaces where possible."""
+    words, lines, current = text.split(' '), [], ''
+    for word in words:
+        while len(word) > width:  # very long words are cut
+            if current:
+                lines.append(current)
+                current = ''
+            lines.append(word[:width])
+            word = word[width:]
+        candidate = f'{current} {word}' if current else word
+        if len(candidate) <= width:
+            current = candidate
+        else:
+            lines.append(current)
+            current = word
+    lines.append(current)
+    return lines
+
+
 def _icon(name, x, y, size, color):
     d = PATHS.get(name) or PATHS['mdi-shape-outline']
     k = size / 24
@@ -256,11 +276,16 @@ def canvas_svg(canvas, user):
 
     for n in notes:
         color = _color(n.color, '#ffe082')
-        text_lines = (n.text or '').strip().splitlines() or ['']
+        per_line = max(8, int((n.width - 20) / 6.6))
+        text_lines = []
+        for paragraph in (n.text or '').strip().splitlines() or ['']:
+            text_lines.extend(_wrap(paragraph, per_line))  # notes wrap like in the editor
         max_lines = max(1, int((n.height - 16) / 16))
+        if len(text_lines) > max_lines:
+            text_lines = text_lines[:max_lines - 1] + [text_lines[max_lines - 1].rstrip() + ' …']
         body = ''.join(
-            f'<tspan x="{n.x + 11:.0f}" dy="{0 if i == 0 else 16}">{_text(t, int((n.width - 20) / 6.6))}</tspan>'
-            for i, t in enumerate(text_lines[:max_lines])
+            f'<tspan x="{n.x + 11:.0f}" dy="{0 if i == 0 else 16}">{_text(t, per_line + 2)}</tspan>'
+            for i, t in enumerate(text_lines)
         )
         out.append(
             f'<rect x="{n.x:.0f}" y="{n.y:.0f}" width="{n.width:.0f}" height="{n.height:.0f}" rx="4" fill="{color}"/>'
