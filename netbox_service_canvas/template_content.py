@@ -1,7 +1,8 @@
 """
 Content injected into NetBox core pages (no core templates are modified):
 
-* Device / VirtualMachine / Service: button "Show on canvas" (dropdown of all canvases containing the object).
+* Every object type that can be placed on a canvas: button "Show on canvas" (dropdown of all canvases containing the
+  object).
   The "Connections" tab itself is registered in views.py via register_model_view().
 * Service: full-width panel listing its connections, with a shortcut to add a new one.
 """
@@ -13,11 +14,12 @@ from netbox.plugins import PluginTemplateExtension
 from netbox.ui import actions
 from netbox.ui.panels import ObjectsTablePanel
 
+from .constants import CANVAS_NODE_TYPES
 from .models import Canvas
 
 
 class ShowOnCanvasButton(PluginTemplateExtension):
-    models = ['dcim.device', 'virtualization.virtualmachine', 'ipam.service', 'netbox_service_canvas.application']
+    models = [f'{app}.{model}' for app, model in CANVAS_NODE_TYPES]
 
     def buttons(self):
         obj = self.context['object']

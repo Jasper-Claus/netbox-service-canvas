@@ -216,7 +216,7 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 
 - **Applications**: a new NetBox object for software made of one or more services, for example Grafana, with status,
   version, URL and one of 24 icons (database, web, DNS, backup, media, …).
-- **Connections** between services, devices, VMs and applications, with direction, protocol, port, a description of
+- **Connections** between services, devices, VMs, applications, IP addresses (e.g. load balancer VIPs) and circuits, with direction, protocol, port, a description of
   the data and status (active, planned, …).
 - **Proxy connections**: mark a connection as *Proxy* when the target is only reachable through the source, for
   example Traefik → Paperless. Proxy chains such as Traefik → Authelia → Grafana work too.
@@ -230,6 +230,13 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   and routers of what is already on the canvas. Groups, sticky notes, automatic layout, minimap and autosave.
 - **Bendable, colourable lines**: drag the + points of a selected line to route it around other nodes, and pick a
   colour and a shape (curved, straight or step) per line and canvas.
+- **Networks**: place prefixes and VLANs on the canvas. Devices and VMs with an IP address in a prefix, or an
+  interface in a VLAN, are linked to it automatically ("member of"), and a prefix is linked to its VLAN. Only the most
+  specific prefix on the canvas counts, so a /16 and a /24 do not both get a line. **Add missing** on a network pulls
+  in its members.
+- **VIPs and circuits**: place IP addresses (the sidebar lists those with the VIP role) and circuits on the canvas. A
+  VIP runs on the device or VM it is configured on and is linked to its prefix; draw a **Proxy** connection from the
+  VIP to its backends. Circuits are drawn as nodes or used as hops.
 - **Physical layer**: the cables documented in NetBox are drawn between devices, with the interface names as label.
   Paths through patch panels count as one link. Toggle it in the toolbar.
 - **Search** in the toolbar: find an object by name, host, IP or port and jump to it.
@@ -241,7 +248,8 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **Impact analysis** for any node, colour-coded on the canvas:
   - **fails with it** (red): services and VMs running on the failed host,
   - **affected** (orange): everything that depends on one of them, or whose connection runs through a failed hop,
-  - **unreachable** (yellow): everything behind a failed proxy, or behind a switch that was its only cable.
+  - **unreachable** (yellow): everything behind a failed proxy, behind a switch that was its only cable, or whose
+    networks on the canvas have all failed. A prefix fails with its VLAN; a failing member never takes a network down.
 - Everything comes from the documentation in NetBox. Nothing is pinged or measured, see
   [What this is not](#what-this-is-not).
 

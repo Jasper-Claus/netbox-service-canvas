@@ -94,6 +94,7 @@ export const CORE_ENDPOINTS: Record<string, string> = {
   'ipam.prefix': 'ipam/prefixes/',
   'ipam.ipaddress': 'ipam/ip-addresses/',
   'vpn.tunnel': 'vpn/tunnels/',
+  'circuits.circuit': 'circuits/circuits/',
 };
 
 /** This plugin's own list endpoints, relative to the plugin API root. */

@@ -1,7 +1,8 @@
 """
 Read-side helpers for the canvas editor: turn NetBox objects into compact node descriptors and derive the edges
 between them. Edges are never stored per canvas. They come from Service.parent ("runs on"), Application.services
-("part of"), ServiceConnection and the cables documented in NetBox (physical layer).
+("part of"), ServiceConnection, the cables documented in NetBox (physical layer) and, for Prefix and VLAN nodes, the
+IP addresses and interface VLANs of the devices/VMs ("member of").
 
 Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 """
@@ -10,9 +11,11 @@ from collections import defaultdict
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Q
 
+from circuits.models import Circuit
 from dcim.models import Device, Interface
-from ipam.models import Service
-from virtualization.models import VirtualMachine
+from ipam.choices import PrefixStatusChoices
+from ipam.models import VLAN, IPAddress, Prefix, Service
+from virtualization.models import VirtualMachine, VMInterface
 
 from .compat import service_ports
 from .constants import CANVAS_NODE_TYPES
@@ -23,15 +26,31 @@ MODELS = {
     'virtualization.virtualmachine': VirtualMachine,
     'ipam.service': Service,
     'netbox_service_canvas.application': Application,
+    'ipam.prefix': Prefix,
+    'ipam.vlan': VLAN,
+    'ipam.ipaddress': IPAddress,
+    'circuits.circuit': Circuit,
 }
 NODE_TYPE = {
     'dcim.device': 'device',
     'virtualization.virtualmachine': 'virtualmachine',
     'ipam.service': 'service',
     'netbox_service_canvas.application': 'application',
+    'ipam.prefix': 'prefix',
+    'ipam.vlan': 'vlan',
+    'ipam.ipaddress': 'ipaddress',
+    'circuits.circuit': 'circuit',
 }
 APPLICATION = 'netbox_service_canvas.application'
 SERVICE = 'ipam.service'
+PREFIX = 'ipam.prefix'
+VLAN_LABEL = 'ipam.vlan'
+DEVICE = 'dcim.device'
+VM = 'virtualization.virtualmachine'
+IP_LABEL = 'ipam.ipaddress'
+CIRCUIT = 'circuits.circuit'
+# Interface models an IP address can be assigned to, with the field pointing to their host
+INTERFACE_HOSTS = {'dcim.interface': (DEVICE, 'device_id'), 'virtualization.vminterface': (VM, 'virtual_machine_id')}
 
 
 def make_key(label, pk):
@@ -77,7 +96,7 @@ def describe(obj, label=None):
         'key': make_key(label, obj.pk),
         'type': NODE_TYPE[label],
         'id': obj.pk,
-        'name': obj.name or str(obj),
+        'name': getattr(obj, 'name', None) or str(obj),
         'url': obj.get_absolute_url(),
         'status': None,
         'primary_ip': None,
@@ -120,6 +139,45 @@ def describe(obj, label=None):
             'description': obj.description,
             'service_keys': [make_key(SERVICE, pk) for pk in sorted(service_ids)],
         }
+    elif label == PREFIX:
+        data['status'] = _status(obj)
+        data['name'] = str(obj.prefix)
+        data['subtitle'] = ' · '.join(str(x) for x in (obj.vrf, obj.vlan, obj.description) if x)
+        data['network'] = {
+            'vrf': str(obj.vrf) if obj.vrf_id else None,
+            'vlan_key': make_key(VLAN_LABEL, obj.vlan_id) if obj.vlan_id else None,
+            'vid': None,
+        }
+    elif label == VLAN_LABEL:
+        data['status'] = _status(obj)
+        data['subtitle'] = ' · '.join(
+            str(x) for x in (f'VLAN {obj.vid}', obj.group or obj.site, obj.description) if x
+        )
+        data['network'] = {'vrf': None, 'vlan_key': None, 'vid': obj.vid}
+    elif label == IP_LABEL:
+        data['status'] = _status(obj)
+        data['name'] = str(obj.address)
+        data['subtitle'] = ' · '.join(str(x) for x in (obj.dns_name, obj.description) if x)
+        iface = obj.assigned_object
+        host = None
+        if iface is not None and obj.assigned_object_type_id:
+            host_label, host_field = INTERFACE_HOSTS.get(ct_label(obj.assigned_object_type), (None, None))
+            if host_label:
+                host = make_key(host_label, getattr(iface, host_field))
+        # The device/VM the address is configured on ("runs on" and impact analysis, like a pinned VM)
+        data['host_key'] = host
+        data['ip'] = {
+            'role': obj.role or '',
+            'role_label': str(obj.get_role_display()) if obj.role else '',
+            'dns_name': obj.dns_name,
+            'vrf': str(obj.vrf) if obj.vrf_id else None,
+            'vrf_id': obj.vrf_id,
+            'interface': str(iface) if iface is not None else '',
+        }
+    elif label == CIRCUIT:
+        data['status'] = _status(obj)
+        data['name'] = obj.cid
+        data['subtitle'] = ' · '.join(str(x) for x in (obj.provider, obj.type, obj.description) if x)
     return data
 
 
@@ -140,6 +198,14 @@ def fetch_objects(user, keys_by_label):
             qs = qs.select_related('parent_object_type').prefetch_related('parent')
         elif label == APPLICATION:
             qs = qs.prefetch_related('services')
+        elif label == PREFIX:
+            qs = qs.select_related('vrf', 'vlan')
+        elif label == VLAN_LABEL:
+            qs = qs.select_related('site', 'group')
+        elif label == IP_LABEL:
+            qs = qs.select_related('vrf', 'assigned_object_type').prefetch_related('assigned_object')
+        elif label == CIRCUIT:
+            qs = qs.select_related('provider', 'type')
         for obj in qs:
             objects[make_key(label, obj.pk)] = obj
     return objects
@@ -257,6 +323,89 @@ def cable_links(user, device_pks):
     return sorted(links.values(), key=lambda link: link['id'])
 
 
+def _prefix_matches(prefix, address, vrf_id):
+    """The IP lies in the prefix (NetBox rule: same VRF; a global container prefix matches every VRF)."""
+    if address.ip not in prefix.prefix:
+        return False
+    if prefix.vrf_id is None and prefix.status == PrefixStatusChoices.STATUS_CONTAINER:
+        return True
+    return prefix.vrf_id == vrf_id
+
+
+def _host_ips(user, keys_by_label):
+    """(member key, IP address, VRF id) for every IP address on an interface of the given devices/VMs."""
+    result = []
+    for label, iface_model, host_field in ((DEVICE, Interface, 'device_id'), (VM, VMInterface, 'virtual_machine_id')):
+        pks = keys_by_label.get(label)
+        if not pks:
+            continue
+        hosts = dict(iface_model.objects.filter(**{f'{host_field}__in': pks}).values_list('pk', host_field))
+        if not hosts:
+            continue
+        ct = ContentType.objects.get_for_model(iface_model)
+        for address, vrf_id, iface_id in IPAddress.objects.restrict(user, 'view').filter(
+            assigned_object_type=ct, assigned_object_id__in=hosts,
+        ).values_list('address', 'vrf_id', 'assigned_object_id'):
+            result.append((make_key(label, hosts[iface_id]), address, vrf_id))
+    return result
+
+
+def _host_vlans(keys_by_label, vlan_pks):
+    """(member key, VLAN pk) for the given devices/VMs whose interfaces carry one of `vlan_pks` (untagged or tagged)."""
+    result = set()
+    for label, iface_model, host_field in ((DEVICE, Interface, 'device_id'), (VM, VMInterface, 'virtual_machine_id')):
+        pks = keys_by_label.get(label)
+        if not pks:
+            continue
+        ifaces = iface_model.objects.filter(**{f'{host_field}__in': pks})
+        for host, vlan in ifaces.filter(untagged_vlan_id__in=vlan_pks).values_list(host_field, 'untagged_vlan_id'):
+            result.add((make_key(label, host), vlan))
+        for host, vlan in ifaces.filter(tagged_vlans__in=vlan_pks).values_list(host_field, 'tagged_vlans'):
+            result.add((make_key(label, host), vlan))
+    return result
+
+
+def member_of_edges(user, keys_by_label, objects):
+    """
+    Edges from devices/VMs to the networks they are in, for the Prefix and VLAN nodes present:
+      * device/VM -> prefix: an IP address of one of its interfaces lies in the prefix (only the most specific prefix
+        present on the canvas counts, so a /16 and a /24 on the same canvas do not both get an edge)
+      * device/VM -> VLAN:   one of its interfaces carries the VLAN (untagged or tagged)
+      * prefix -> VLAN:      Prefix.vlan
+      * IP address -> prefix: the most specific prefix present that contains it (e.g. a VIP in its subnet)
+    `objects` maps keys to the fetched (permission-checked) objects.
+    """
+    prefix_keys = (make_key(PREFIX, pk) for pk in keys_by_label.get(PREFIX, ()))
+    prefixes = [objects[key] for key in prefix_keys if key in objects]
+    vlan_pks = {pk for pk in keys_by_label.get(VLAN_LABEL, ()) if make_key(VLAN_LABEL, pk) in objects}
+    ip_keys = (make_key(IP_LABEL, pk) for pk in keys_by_label.get(IP_LABEL, ()))
+    objects_ips = [objects[key] for key in ip_keys if key in objects]
+    edges = {}
+
+    def add(source, target):
+        edge_id = f'member_of:{source}:{target}'
+        edges[edge_id] = {'id': edge_id, 'source': source, 'target': target}
+
+    if prefixes:
+        for member, address, vrf_id in _host_ips(user, keys_by_label):
+            matches = [p for p in prefixes if _prefix_matches(p, address, vrf_id)]
+            if matches:
+                best = max(matches, key=lambda p: p.prefix.prefixlen)
+                add(member, make_key(PREFIX, best.pk))
+        for ip in objects_ips:
+            matches = [p for p in prefixes if _prefix_matches(p, ip.address, ip.vrf_id)]
+            if matches:
+                best = max(matches, key=lambda p: p.prefix.prefixlen)
+                add(make_key(IP_LABEL, ip.pk), make_key(PREFIX, best.pk))
+        for prefix in prefixes:
+            if prefix.vlan_id in vlan_pks:
+                add(make_key(PREFIX, prefix.pk), make_key(VLAN_LABEL, prefix.vlan_id))
+    if vlan_pks:
+        for member, vlan in _host_vlans(keys_by_label, vlan_pks):
+            add(member, make_key(VLAN_LABEL, vlan))
+    return sorted(edges.values(), key=lambda e: e['id'])
+
+
 def build_edges(user, node_keys, descriptors):
     """
     Derive edges between the given nodes:
@@ -264,6 +413,7 @@ def build_edges(user, node_keys, descriptors):
       * part_of: service -> application it belongs to (if both are present)
       * flow:    every ServiceConnection whose source and target are both present
       * cables:  physical links between devices (NetBox cables, also through patch panels)
+      * member_of: device/VM -> prefix/VLAN it is in, prefix -> its VLAN (only if networks are on the canvas)
     """
     present = set(node_keys)
     runs_on = []
@@ -295,7 +445,43 @@ def build_edges(user, node_keys, descriptors):
         link for link in cable_links(user, device_pks)
         if link['source'] in present and link['target'] in present
     ]
-    return {'runs_on': runs_on, 'part_of': part_of, 'flows': flows, 'cables': cables}
+    member_of = []
+    if keys_by_label.get(PREFIX) or keys_by_label.get(VLAN_LABEL):
+        networks = {label: keys_by_label[label] for label in (PREFIX, VLAN_LABEL, IP_LABEL) if keys_by_label.get(label)}
+        member_of = [
+            edge for edge in member_of_edges(user, keys_by_label, fetch_objects(user, networks))
+            if edge['source'] in present and edge['target'] in present
+        ]
+    return {'runs_on': runs_on, 'part_of': part_of, 'flows': flows, 'cables': cables, 'member_of': member_of}
+
+
+def _network_neighbours(user, keys_by_label):
+    """Keys of the members of the Prefix/VLAN nodes, the VLANs of the prefixes and the prefixes of the VLANs."""
+    found = set()
+    hosts = ((DEVICE, Interface, 'device_id'), (VM, VMInterface, 'virtual_machine_id'))
+    prefix_pks = keys_by_label.get(PREFIX)
+    if prefix_pks:
+        for prefix in Prefix.objects.restrict(user, 'view').filter(pk__in=prefix_pks):
+            if prefix.vlan_id:
+                found.add(make_key(VLAN_LABEL, prefix.vlan_id))
+            ips = IPAddress.objects.restrict(user, 'view').filter(address__net_host_contained=str(prefix.prefix))
+            if not (prefix.vrf_id is None and prefix.status == PrefixStatusChoices.STATUS_CONTAINER):
+                ips = ips.filter(vrf_id=prefix.vrf_id)
+            for label, iface_model, host_field in hosts:
+                ct = ContentType.objects.get_for_model(iface_model)
+                iface_ids = ips.filter(assigned_object_type=ct).values_list('assigned_object_id', flat=True)
+                for host in iface_model.objects.filter(pk__in=iface_ids).values_list(host_field, flat=True).distinct():
+                    found.add(make_key(label, host))
+    vlan_pks = keys_by_label.get(VLAN_LABEL)
+    if vlan_pks:
+        for pk in Prefix.objects.restrict(user, 'view').filter(vlan_id__in=vlan_pks).values_list('pk', flat=True):
+            found.add(make_key(PREFIX, pk))
+        for label, iface_model, host_field in hosts:
+            for host in iface_model.objects.filter(
+                Q(untagged_vlan_id__in=vlan_pks) | Q(tagged_vlans__in=vlan_pks)
+            ).values_list(host_field, flat=True).distinct():
+                found.add(make_key(label, host))
+    return found
 
 
 def missing_keys(user, node_keys):
@@ -307,10 +493,13 @@ def missing_keys(user, node_keys):
       * services of applications on the canvas, and applications of services on the canvas
       * the other endpoint of every connection touching an object on the canvas
       * devices cabled to devices on the canvas (switches, routers, …)
+      * devices/VMs in prefixes and VLANs on the canvas, the VLAN of a prefix and the prefixes of a VLAN
+      * the device/VM an IP address on the canvas is configured on
     """
     present = set(node_keys)
     keys_by_label = parse_keys(node_keys)
     found = set()
+    found.update(_network_neighbours(user, keys_by_label))
 
     for label in ('dcim.device', 'virtualization.virtualmachine'):
         pks = keys_by_label.get(label)
@@ -329,6 +518,16 @@ def missing_keys(user, node_keys):
             found.add(make_key('virtualization.virtualmachine', pk))
         for link in cable_links(user, device_pks):
             found.update((link['source'], link['target']))
+    ip_pks = keys_by_label.get(IP_LABEL)
+    if ip_pks:
+        for ip in IPAddress.objects.filter(pk__in=ip_pks).select_related('assigned_object_type').prefetch_related(
+            'assigned_object'
+        ):
+            host_label, host_field = INTERFACE_HOSTS.get(
+                ct_label(ip.assigned_object_type) if ip.assigned_object_type_id else '', (None, None)
+            )
+            if host_label and ip.assigned_object is not None:
+                found.add(make_key(host_label, getattr(ip.assigned_object, host_field)))
     vm_pks = keys_by_label.get('virtualization.virtualmachine')
     if vm_pks:
         for device_id in VirtualMachine.objects.filter(

@@ -102,6 +102,7 @@ export const HOP_TYPES = [
   { label: 'vpn.tunnel', title: 'Tunnel' },
   { label: 'dcim.device', title: 'Device' },
   { label: 'virtualization.virtualmachine', title: 'Virtual machine' },
+  { label: 'circuits.circuit', title: 'Circuit' },
 ];
 
 /** Guess an application protocol from a service port. */

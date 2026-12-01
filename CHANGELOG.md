@@ -11,6 +11,17 @@ All notable changes to this project are documented here. The format follows
   `edge_line_style` (`curved`, `straight` or `step`; default `curved`); a single line can choose its own shape in the
   connection panel next to the colour. The shape is stored with the line's bend points and colour in
   `Canvas.edge_styles` (`"line": "step"`), so no migration is needed. Bend points work with every shape.
+- **IP addresses and circuits** as canvas nodes, connection endpoints and (circuits) hops. The sidebar gets *VIPs* (IP
+  addresses with the VIP role) and *Circuits* tabs. An IP address "runs on" the device/VM it is configured on and is
+  linked to the most specific prefix on the canvas, so a VIP fails with its load balancer and a Proxy connection from
+  it makes its backends unreachable. "Show on canvas" appears on the pages of every object type a canvas can hold.
+  Migration `0005` only widens the allowed object types of nodes, connection endpoints and hops.
+- **Networks on the canvas** ([#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)): prefixes and VLANs can be placed like other objects. "Member of" lines to them are
+  derived from NetBox: devices/VMs with an IP address in the prefix (most specific prefix on the canvas only, VRF-aware
+  like NetBox), devices/VMs with an interface in the VLAN (untagged or tagged), and a prefix's VLAN. They are shown
+  with the "runs on" lines, take part in the impact analysis (members whose networks all failed become unreachable, a
+  prefix fails with its VLAN) and **Add missing** suggests the members of a network. Networks cannot be connection
+  endpoints. Migration `0004` only widens the allowed object types of canvas nodes.
 
 ## [0.5.1] – 2026-11-28
 

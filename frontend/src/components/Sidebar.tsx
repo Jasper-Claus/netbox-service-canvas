@@ -6,11 +6,16 @@ import { t } from '../i18n';
 
 export const DRAG_MIME = 'application/x-nsc-object-key';
 
-const TYPES: Array<{ label: string; title: string; icon: string }> = [
+/** `params`: extra list filters, e.g. only VIPs; `full`: load the full representation (for the second line). */
+const TYPES: Array<{ label: string; title: string; icon: string; params?: Record<string, string>; full?: boolean }> = [
   { label: 'dcim.device', title: 'Devices', icon: 'mdi-server' },
   { label: 'virtualization.virtualmachine', title: 'VMs', icon: 'mdi-monitor' },
-  { label: 'ipam.service', title: 'Services', icon: 'mdi-cog-outline' },
+  { label: 'ipam.service', title: 'Services', icon: 'mdi-cog-outline', full: true },
   { label: APPLICATION_LABEL, title: 'Apps', icon: 'mdi-apps' },
+  { label: 'ipam.prefix', title: 'Prefixes', icon: 'mdi-ip-network-outline' },
+  { label: 'ipam.vlan', title: 'VLANs', icon: 'mdi-lan' },
+  { label: 'ipam.ipaddress', title: 'VIPs', icon: 'mdi-scale-balance', params: { role: 'vip' }, full: true },
+  { label: 'circuits.circuit', title: 'Circuits', icon: 'mdi-transit-connection-variant' },
 ];
 
 /** NetBox pages for objects the editor cannot create itself (they need site, role, type …). */
@@ -36,6 +41,10 @@ type Result = BriefObject & {
   status?: { label?: string } | string;
   version?: string;
   description?: string;
+  vid?: number;
+  vrf?: { display?: string } | null;
+  dns_name?: string;
+  provider?: { display?: string } | null;
 };
 
 function secondLine(type: string, r: Result): string {
@@ -48,6 +57,18 @@ function secondLine(type: string, r: Result): string {
   if (type === APPLICATION_LABEL) {
     const status = typeof r.status === 'object' ? r.status?.label : r.status;
     return [r.version ? `v${r.version}` : '', status ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'ipam.vlan') {
+    return [r.vid !== undefined ? `VLAN ${r.vid}` : '', r.description ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'ipam.ipaddress') {
+    return [r.dns_name ?? '', r.description ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'circuits.circuit') {
+    return [r.provider?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'ipam.prefix') {
+    return [r.vrf?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');
   }
   return r.description ?? '';
 }
@@ -75,7 +96,8 @@ export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNo
     setLoading(true);
     const timer = window.setTimeout(() => {
       // Services are loaded in full representation to show their parent
-      api.search(type, q, 30, type === 'ipam.service' ? { brief: undefined } : {})
+      const spec = TYPES.find((ty) => ty.label === type);
+      api.search(type, q, 30, { ...(spec?.full ? { brief: undefined } : {}), ...(spec?.params ?? {}) })
         .then((data) => {
           if (cancelled) return;
           setResults(data.results as Result[]);
