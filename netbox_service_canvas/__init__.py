@@ -20,6 +20,8 @@ class ServiceCanvasConfig(PluginConfig):
         'edge_line_style': 'curved',
         # True: own sidebar menu "Service Canvas". False: items listed under NetBox's shared "Plugins" menu.
         'top_level_menu': True,
+        # Device node icons by role slug, e.g. {"core-switch": "mdi-switch"}; other roles are guessed
+        'role_icons': {},
     }
 
     def ready(self):

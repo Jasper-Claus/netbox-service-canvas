@@ -69,6 +69,10 @@ export interface ObjectDescriptor {
   application?: ApplicationInfo;
   network?: NetworkInfo;
   ip?: IpInfo;
+  /** Devices and VMs: icon from the device role / VM platform (plugin setting `role_icons` overrides). */
+  icon?: string;
+  /** Devices: manufacturer of the device type. */
+  manufacturer?: string;
   /** Links to other canvases: their detail page and how many nodes they hold. */
   canvas_link?: { detail_url: string; node_count: number | null };
   /** VMs and IP addresses: key of the device/VM they run on (VM pinned to a device, IP on an interface), if any. */

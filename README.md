@@ -156,6 +156,7 @@ PLUGINS_CONFIG = {
         "grid_size": 10,               # grid in pixels, default 10
         "edge_line_style": "curved",   # default shape of connection lines: "curved", "straight" or "step"
         "top_level_menu": True,        # False: list the items under NetBox's shared "Plugins" menu
+        "role_icons": {},              # device icons by role slug, e.g. {"core-switch": "mdi-switch"}
     },
 }
 ```

@@ -20,6 +20,7 @@ export const NODE_ICONS: Record<string, string> = {
 /** Icon of a node: the application's own icon, a load balancer for VIPs, otherwise the icon of its type. */
 export function nodeIcon(desc: ObjectDescriptor): string {
   if (desc.application?.icon) return desc.application.icon;
+  if (desc.icon) return desc.icon;
   if (desc.ip?.role === 'vip') return 'mdi-scale-balance';
   return NODE_ICONS[desc.type] || 'mdi-shape-outline';
 }

@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Device and VM icons**: device nodes show an icon for their role (router, switch, firewall, load balancer, voice
+  gateway, access point, wireless controller, hypervisor, …; UC application roles such as "UCCE Router" stay servers)
+  and the manufacturer in their subtitle; VMs show their platform (Windows, Ubuntu, Red Hat, Linux, …). New plugin
+  setting `role_icons` ({role slug: "mdi-…"}) sets the icon for any role. NetBox's icon set has no vendor logos.
+- More application icons: router, switch, firewall, load balancer, access point, voice/VoIP, phone, server, cloud
+  service, Windows, Linux, Kubernetes, Microsoft Teams, AWS, Azure.
+
 ## [0.6.0] – 2026-12-01
 
 First release of **NetBox Canvas** (`netbox-canvas` on PyPI), a fork of

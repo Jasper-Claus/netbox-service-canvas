@@ -54,6 +54,21 @@ export const APPLICATION_ICONS: Array<[string, string]> = [
   ['mdi-vpn', 'VPN'],
   ['mdi-printer', 'Printing'],
   ['mdi-cog-outline', 'Tool'],
+  ['mdi-router', 'Router'],
+  ['mdi-switch', 'Switch'],
+  ['mdi-wall-fire', 'Firewall'],
+  ['mdi-scale-balance', 'Load balancer'],
+  ['mdi-access-point', 'Access point'],
+  ['mdi-phone-voip', 'Voice / VoIP'],
+  ['mdi-deskphone', 'Phone'],
+  ['mdi-server-network', 'Server'],
+  ['mdi-cloud-outline', 'Cloud service'],
+  ['mdi-microsoft-windows', 'Windows'],
+  ['mdi-linux', 'Linux'],
+  ['mdi-kubernetes', 'Kubernetes'],
+  ['mdi-microsoft-teams', 'Microsoft Teams'],
+  ['mdi-aws', 'AWS'],
+  ['mdi-microsoft-azure', 'Azure'],
 ];
 
 /** Colors offered for connection lines (rrggbb). */

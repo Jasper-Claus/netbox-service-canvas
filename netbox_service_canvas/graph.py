@@ -19,6 +19,7 @@ from ipam.models import VLAN, IPAddress, Prefix, Service
 from virtualization.models import VirtualMachine, VMInterface
 
 from .compat import service_ports
+from .icons import device_icon, vm_icon
 from .constants import CANVAS_NODE_TYPES
 from .models import Application, Canvas, CanvasNode, ServiceConnection
 
@@ -109,11 +110,16 @@ def describe(obj, label=None):
     if label == 'dcim.device':
         data['status'] = _status(obj)
         data['primary_ip'] = _primary_ip(obj)
-        data['subtitle'] = str(obj.role) if obj.role_id else str(obj.device_type)
+        role = str(obj.role) if obj.role_id else str(obj.device_type)
+        manufacturer = obj.device_type.manufacturer.name if obj.device_type_id else ''
+        data['subtitle'] = ' · '.join(x for x in (manufacturer, role) if x)
+        data['icon'] = device_icon(obj)
+        data['manufacturer'] = manufacturer
     elif label == 'virtualization.virtualmachine':
         data['status'] = _status(obj)
         data['primary_ip'] = _primary_ip(obj)
         data['subtitle'] = str(obj.cluster) if obj.cluster_id else ''
+        data['icon'] = vm_icon(obj)
         # The device the VM is pinned to (optional in NetBox), used for "runs on" and impact analysis
         data['host_key'] = make_key('dcim.device', obj.device_id) if obj.device_id else None
     elif label == 'ipam.service':
@@ -203,9 +209,9 @@ def fetch_objects(user, keys_by_label):
             continue
         qs = MODELS[label].objects.restrict(user, 'view').filter(pk__in=pks)
         if label == 'dcim.device':
-            qs = qs.select_related('role', 'device_type', 'primary_ip4', 'primary_ip6')
+            qs = qs.select_related('role', 'device_type__manufacturer', 'platform', 'primary_ip4', 'primary_ip6')
         elif label == 'virtualization.virtualmachine':
-            qs = qs.select_related('cluster', 'primary_ip4', 'primary_ip6')
+            qs = qs.select_related('cluster', 'platform', 'primary_ip4', 'primary_ip6')
         elif label == 'ipam.service':
             qs = qs.select_related('parent_object_type').prefetch_related('parent')
         elif label == APPLICATION:
