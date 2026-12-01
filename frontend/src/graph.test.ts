@@ -555,7 +555,7 @@ describe('canvas links', () => {
       runs_on: [], part_of: [], flows: [],
       portals: [{
         id: 'portal:9', source: 'dcim.device:1', target: LINK, far_key: 'dcim.device:7', far_name: 'dcrsub05',
-        flow: { ...flow, id: 9, source: 'dcim.device:1', target: 'dcim.device:7', protocol: 'mgcp', protocol_label: 'MGCP', port: 2427 },
+        flow: { ...flow, id: 9, source: 'dcim.device:1', target: 'dcim.device:7', protocol: 'mgcp', protocol_label: 'MGCP', port: 2427, data_description: '' },
       }],
     };
     const [edge] = buildEdges(edges, new Set(['dcim.device:1', LINK]), { showRunsOn: false });
