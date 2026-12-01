@@ -15,6 +15,11 @@ All notable changes to this project are documented here. The format follows
   The image is drawn in the editor's light style (status edge, icons, type tags, details, line labels), with a
   placeholder image for revoked links.
 
+### Fixed
+- Nodes that were never resized grew with long text in the editor (every node counted as resized, because the
+  measured size was taken for a stored one), so the editor, exports and the share image disagreed. Nodes are 220 px
+  again unless resized, and a resize is saved.
+
 ### Changed
 - PNG and SVG exports always use the light theme (like the PDF); in dark mode they came out with mismatched colours.
 - **Redundancy groups** for connections: connections from the same source with the same group (e.g. a gateway's

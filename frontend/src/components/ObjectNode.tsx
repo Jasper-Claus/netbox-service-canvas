@@ -1,4 +1,4 @@
-import { Handle, NodeResizer, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, NodeToolbar, Position, useStore, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
 import type { ObjectNode as ObjectNodeType } from '../graph';
 import { useEditor } from '../context';
@@ -50,11 +50,16 @@ export function statusColorVar(color: string | null | undefined): string {
   return `var(--tblr-${color}, ${color})`;
 }
 
-function ObjectNodeComponent({ data, selected, width, height }: NodeProps<ObjectNodeType>) {
+function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) {
   const { readOnly, perms, removeNode, resetNodeSize } = useEditor();
   const desc = data.desc;
   const removable = !readOnly && perms.edit_layout;
-  const sized = !!(width && height);
+  // Only a size set by resizing counts (the node's own width/height); NodeProps also carries the measured size,
+  // which every node has, and treating that as "resized" let cards grow with their text.
+  const sized = useStore((s) => {
+    const node = s.nodeLookup.get(id);
+    return !!(node?.width && node?.height);
+  });
   const resizer = (
     <NodeResizer
       isVisible={removable && selected}
