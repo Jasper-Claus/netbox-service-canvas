@@ -466,3 +466,35 @@ class CanvasShareImageTest(TestCase):
         self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
         response = self.client.get(self.canvas.get_absolute_url())
         self.assertContains(response, 'Create image link')
+
+
+class CanvasTilesTest(TestCase):
+    """The canvas list shows tiles by default and the regular table with ?view=table."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.canvas = Canvas.objects.create(name='Tiles', description='Two devices')
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['device1'], x=0, y=0)
+
+    def test_tiles_and_table(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'dcim.view_device')
+        url = reverse('plugins:netbox_service_canvas:canvas_list')
+        tiles = self.client.get(url)
+        self.assertHttpStatus(tiles, 200)
+        thumb = reverse('plugins:netbox_service_canvas:canvas_thumbnail', kwargs={'pk': self.canvas.pk})
+        self.assertContains(tiles, thumb)
+        self.assertContains(tiles, 'nsc-canvas-tiles')
+        self.assertContains(tiles, '1 node')
+        table = self.client.get(url + '?view=table')
+        self.assertNotContains(table, 'nsc-canvas-tiles')
+        self.assertContains(table, 'Tiles')
+
+    def test_thumbnail_requires_view_permission(self):
+        thumb = reverse('plugins:netbox_service_canvas:canvas_thumbnail', kwargs={'pk': self.canvas.pk})
+        self.assertHttpStatus(self.client.get(thumb), 404)
+        self.add_permissions('netbox_service_canvas.view_canvas', 'dcim.view_device')
+        response = self.client.get(thumb + '?width=480')
+        self.assertHttpStatus(response, 200)
+        self.assertIn(b'width="480"', response.content[:300])
+        self.assertIn(b'Device 1', response.content)

@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Canvas tiles**: the canvas list shows tiles (picture of the canvas, name, description, site, node count, last update,
+  *Open editor* / *Details*), with a *Table* toggle for NetBox's regular table (bulk edit, export). The pictures come
+  from `canvases/<id>/thumbnail.svg` (same drawing as the share image, behind login, view permission).
 - **Share image link**: the canvas page has a *Share image* panel that creates a public link to an SVG of the canvas
   (`/plugins/service-canvas/share/<token>.svg`, no login) to embed in wiki or Jira pages; it is drawn from the saved
   layout on every request, so it is always current. Only the SHA-256 of the token is stored (migration `0009`), the

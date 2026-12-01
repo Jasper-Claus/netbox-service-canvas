@@ -250,10 +250,27 @@ class ApplicationServicesView(generic.ObjectChildrenView):
 
 @register_model_view(Canvas, 'list', path='', detail=False)
 class CanvasListView(generic.ObjectListView):
-    queryset = Canvas.objects.annotate(node_count=Count('nodes'))
+    queryset = Canvas.objects.select_related('site').annotate(node_count=Count('nodes'))
     filterset = filtersets.CanvasFilterSet
     filterset_form = forms.CanvasFilterForm
     table = tables.CanvasTable
+    template_name = 'netbox_service_canvas/canvas_list.html'
+
+
+class CanvasThumbnailView(ConditionalLoginRequiredMixin, View):
+    """Picture of a canvas for the tiles of the canvas list (same drawing as the share image, but behind login)."""
+
+    def get(self, request, pk):
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=pk)
+        svg = thumbnail.canvas_svg(canvas, request.user)
+        width = request.GET.get('width', '')
+        if width.isdigit() and 100 <= int(width) <= 4000:
+            svg = thumbnail.scale(svg, int(width))
+        response = HttpResponse(svg, content_type='image/svg+xml')
+        response['Cache-Control'] = 'private, max-age=60'
+        response['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
 
 
 @register_model_view(Canvas)
