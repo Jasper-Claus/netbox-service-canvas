@@ -414,6 +414,7 @@ class CanvasShareImageTest(TestCase):
         self.assertIn('Device 1', svg)
         self.assertIn('M 220,32 L 400,32', svg)  # the connection, drawn from the saved layout
         self.assertNotIn('<b>', svg)
+        self.assertRegex(svg.split('>', 1)[0], r'width="\d+" height="\d+" viewBox=')
         self.assertHttpStatus(self.client.get(self.image_url('y' * 32)), 404)
         self.client.force_login(self.user)
         self.client.post(self.share_url(), {'action': 'revoke'})

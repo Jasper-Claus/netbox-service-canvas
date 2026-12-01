@@ -79,7 +79,9 @@ def canvas_svg(canvas, user):
     vw, vh = max_x - min_x + 2 * PADDING, max_y - min_y + 2 * PADDING
 
     out = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vx:.0f} {vy:.0f} {vw:.0f} {vh:.0f}" '
+        # width/height: an <img> of an SVG without them is drawn at 300x150 by some browsers (e.g. in wiki pages)
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw:.0f}" height="{vh:.0f}" '
+        f'viewBox="{vx:.0f} {vy:.0f} {vw:.0f} {vh:.0f}" '
         f'font-family="Helvetica, Arial, sans-serif">',
         None,  # placeholder for the arrowhead markers, filled in once the line colours are known
         f'<rect x="{vx:.0f}" y="{vy:.0f}" width="{vw:.0f}" height="{vh:.0f}" fill="#ffffff"/>',
