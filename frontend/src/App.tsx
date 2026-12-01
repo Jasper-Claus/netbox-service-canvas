@@ -671,17 +671,20 @@ function Editor({ config }: { config: EditorConfig }) {
 
   const exportImage = useCallback(async (format: 'png' | 'svg') => {
     const element = wrapperRef.current?.querySelector<HTMLElement>('.react-flow__viewport');
+    const editor = wrapperRef.current?.closest<HTMLElement>('.nsc-editor');
     if (!element || !nodesRef.current.length) return;
     setBusy(true);
+    // Exports always use the light theme (like the PDF), so files look the same for everyone
+    editor?.classList.add('nsc-print-light');
     try {
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
       const bounds = getNodesBounds(nodesRef.current);
       const padding = 40;
       const width = Math.min(8000, Math.ceil(bounds.width + padding * 2));
       const height = Math.min(8000, Math.ceil(bounds.height + padding * 2));
       // padding as "px": a plain number would be read as a ratio of the image size
       const vp = getViewportForBounds(bounds, width, height, 0.1, 2, `${padding}px`);
-      const background = getComputedStyle(wrapperRef.current!).getPropertyValue('--nsc-bg').trim()
-        || (colorMode === 'dark' ? '#1a2234' : '#ffffff');
+      const background = '#ffffff';
       const options = {
         backgroundColor: background,
         width,
@@ -700,9 +703,10 @@ function Editor({ config }: { config: EditorConfig }) {
     } catch (e) {
       notify(t('Export failed: {error}', { error: (e as Error).message }), 'danger');
     } finally {
+      editor?.classList.remove('nsc-print-light');
       setBusy(false);
     }
-  }, [colorMode, config.canvas.name, getNodesBounds, notify]);
+  }, [config.canvas.name, getNodesBounds, notify]);
 
   /** Download the canvas as an Excalidraw scene, for whiteboarding a copy of it. */
   const exportExcalidraw = useCallback(() => {

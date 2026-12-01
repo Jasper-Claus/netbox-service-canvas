@@ -14,6 +14,6 @@ The toolbar offers three formats. Every export contains the **whole canvas**, wh
 Notes:
 
 - Switch to **View only** before exporting so the image has no edit controls.
-- PNG and SVG use NetBox's current light or dark theme. The PDF is always light.
+- PNG, SVG and PDF always use the light theme, so exported files look the same for everyone.
 - The PDF uses portrait or landscape, whichever fits the canvas better. Large canvases are scaled down to fit one
   page. For very large maps, split them into several canvases, for example one per site.

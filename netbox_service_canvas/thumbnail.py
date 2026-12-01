@@ -1,28 +1,47 @@
 """
-Server-side SVG thumbnail of a canvas: groups, notes and object boxes at their stored positions, and the lines between
-them (connections and the derived "runs on" / "member of" / cable lines). It is drawn from the saved layout, so it is
-always current and needs no browser rendering or stored image. Shown on the canvas detail page.
+Server-drawn SVG of a canvas for the share image link: groups, notes, object cards and lines in the editor's light
+style (status-coloured edge, icon, name, type tag, details; connection colours and labels). It is drawn from the saved
+layout on every request, so it is always current, and stays small (no fonts or styles embedded, icons as paths).
 """
+import re
 from xml.sax.saxutils import escape
 
 from . import graph
+from .mdi_paths import PATHS
 
 NODE_W = 220
-NODE_H = 64
+NODE_MIN_H = 56
 PADDING = 40
+FONT = "Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+MONO = "'JetBrains Mono', Menlo, Consolas, monospace"
 
-TYPE_FILLS = {
-    'device': '#d0ebff',
-    'virtualmachine': '#d3f9d8',
-    'service': '#fff3bf',
-    'application': '#eebefa',
-    'prefix': '#c3fae8',
-    'vlan': '#c3fae8',
-    'ipaddress': '#ffe8cc',
-    'circuit': '#ffe8cc',
+FG = '#1d273b'
+MUTED = '#667382'
+BORDER = '#dce1e7'
+CARD = '#ffffff'
+CARD_ALT = '#f6f8fb'
+STATUS_COLORS = {'active': '#2fb344', 'planned': '#17a2b8', 'disabled': '#9aa0ac'}
+DERIVED = {
+    'runs_on': {'color': '#9aa0ac', 'width': 1.5, 'dash': '4 4'},
+    'part_of': {'color': '#9c27b0', 'width': 2.5, 'dash': '1 5'},
+    'member_of': {'color': '#0d9488', 'width': 1.5, 'dash': None},
+    'cables': {'color': '#7c8aa0', 'width': 3, 'dash': None},
 }
-FLOW_COLORS = {'active': '#2f9e44', 'planned': '#1c7ed6', 'disabled': '#868e96'}
-DERIVED_COLORS = {'runs_on': '#868e96', 'part_of': '#9c27b0', 'member_of': '#0d9488', 'cables': '#7c8aa0'}
+TYPE_LABELS = {
+    'device': 'Device', 'virtualmachine': 'VM', 'service': 'Service', 'application': 'App', 'prefix': 'Prefix',
+    'vlan': 'VLAN', 'ipaddress': 'IP', 'circuit': 'Circuit', 'canvas': 'Canvas',
+}
+TYPE_ICONS = {
+    'device': 'mdi-server', 'virtualmachine': 'mdi-monitor', 'service': 'mdi-cog-outline', 'application': 'mdi-apps',
+    'prefix': 'mdi-ip-network-outline', 'vlan': 'mdi-lan', 'ipaddress': 'mdi-ip-outline',
+    'circuit': 'mdi-transit-connection-variant', 'canvas': 'mdi-open-in-app',
+}
+# NetBox ColorChoices names used by status choices (Tabler palette)
+NAMED_COLORS = {
+    'green': '#2fb344', 'red': '#d63939', 'blue': '#206bc4', 'cyan': '#17a2b8', 'teal': '#0ca678',
+    'orange': '#f76707', 'yellow': '#f59f00', 'purple': '#ae3ec9', 'gray': '#9aa0ac', 'grey': '#9aa0ac',
+    'black': '#1d273b', 'white': '#ffffff', 'indigo': '#4263eb', 'pink': '#d6336c',
+}
 
 
 def _attr(value):
@@ -34,14 +53,6 @@ def _text(value, limit):
     return escape(value if len(value) <= limit else value[: limit - 1] + '…')
 
 
-# NetBox ColorChoices names used by status choices
-NAMED_COLORS = {
-    'green': '#2fb344', 'red': '#d63939', 'blue': '#206bc4', 'cyan': '#17a2b8', 'teal': '#0ca678',
-    'orange': '#f76707', 'yellow': '#f59f00', 'purple': '#ae3ec9', 'gray': '#868e96', 'grey': '#868e96',
-    'black': '#1d273b', 'white': '#ffffff', 'indigo': '#4263eb', 'pink': '#d6336c',
-}
-
-
 def _color(value, default):
     value = (value or '').strip().lstrip('#')
     if value.lower() in NAMED_COLORS:
@@ -49,134 +60,213 @@ def _color(value, default):
     return f'#{value}' if len(value) == 6 and all(c in '0123456789abcdefABCDEF' for c in value) else default
 
 
+def _icon(name, x, y, size, color):
+    d = PATHS.get(name) or PATHS['mdi-shape-outline']
+    k = size / 24
+    return f'<path transform="translate({x:.1f},{y:.1f}) scale({k:.3f})" d="{d}" fill="{color}"/>'
+
+
+def _node_style(desc):
+    """(fill, status colour, corner radius, accent on top instead of the left edge, icon colour)"""
+    status = _color(((desc or {}).get('status') or {}).get('color'), STATUS_COLORS['disabled'])
+    kind = (desc or {}).get('type')
+    if kind == 'service':
+        return CARD_ALT, status, 14, False, status
+    if kind == 'application':
+        return '#faf3fb', status, 10, True, '#9c27b0'
+    if kind in ('prefix', 'vlan'):
+        return '#f0f9f8', '#0d9488', 6, True, '#0d9488'
+    if kind in ('ipaddress', 'circuit'):
+        return CARD, status, 14 if kind == 'circuit' else 6, False, '#e8590c'
+    return CARD, status, 6, False, status
+
+
+def _details(desc):
+    """Lines under the name, like the editor: ports, version, IP, subtitle."""
+    if not desc:
+        return [('deleted or no permission', False)]
+    lines = []
+    service = desc.get('service') or {}
+    if service.get('ports'):
+        ports = ', '.join(str(p) for p in service['ports'])
+        lines.append((service.get('ports_label') or f"{service.get('protocol_label', '')} {ports}", False))
+    app = desc.get('application') or {}
+    if app.get('version'):
+        lines.append((f"v{app['version']}", False))
+    if desc.get('primary_ip'):
+        lines.append((desc['primary_ip'], True))
+    if desc.get('subtitle') and not app:
+        lines.append((desc['subtitle'], False))
+    return lines[:3]
+
+
+def _node_icon(desc):
+    if not desc:
+        return 'mdi-help-circle-outline'
+    if (desc.get('ip') or {}).get('role') == 'vip':
+        return 'mdi-scale-balance'
+    return (desc.get('application') or {}).get('icon') or desc.get('icon') or TYPE_ICONS.get(
+        desc.get('type'), 'mdi-shape-outline')
+
+
 def canvas_svg(canvas, user):
-    """Return the thumbnail of `canvas` as an SVG document, restricted to the objects `user` may view."""
+    """
+    The canvas as an SVG document. `user` limits it to the objects that user may view; None means unrestricted
+    (the public share image of a canvas, which only ever shows that canvas's own objects).
+    """
     groups = {g.pk: g for g in canvas.groups.all()}
-    boxes = {}  # key -> (x, y, w, h)
     nodes = list(canvas.nodes.select_related('object_type'))
     keys = [f'{n.object_type.app_label}.{n.object_type.model}:{n.object_id}' for n in nodes]
     descriptors = graph.describe_keys(user, graph.parse_keys(keys))
 
+    boxes = {}
     for node, key in zip(nodes, keys):
         x, y = node.x, node.y
         group = groups.get(node.group_id)
         if group is not None:  # grouped node positions are relative to the group
             x, y = x + group.x, y + group.y
-        boxes[key] = (x, y, node.width or NODE_W, node.height or NODE_H)
+        lines = len(_details(descriptors.get(key)))
+        height = max(node.height or 0, NODE_MIN_H, 30 + 15 * max(lines, 1) + 8)
+        boxes[key] = (x, y, node.width or NODE_W, height)
     notes = list(canvas.notes.all())
 
-    rects = [(g.x, g.y, g.width, g.height) for g in groups.values()]
-    rects += list(boxes.values())
+    rects = [(g.x, g.y, g.width, g.height) for g in groups.values()] + list(boxes.values())
     rects += [(n.x, n.y, n.width, n.height) for n in notes]
-    if not rects:
-        min_x, min_y, max_x, max_y = 0, 0, 400, 200
-    else:
+    if rects:
         min_x = min(r[0] for r in rects)
         min_y = min(r[1] for r in rects)
         max_x = max(r[0] + r[2] for r in rects)
         max_y = max(r[1] + r[3] for r in rects)
+    else:
+        min_x, min_y, max_x, max_y = 0, 0, 400, 200
     vx, vy = min_x - PADDING, min_y - PADDING
     vw, vh = max_x - min_x + 2 * PADDING, max_y - min_y + 2 * PADDING
 
     out = [
         # width/height: an <img> of an SVG without them is drawn at 300x150 by some browsers (e.g. in wiki pages)
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw:.0f}" height="{vh:.0f}" '
-        f'viewBox="{vx:.0f} {vy:.0f} {vw:.0f} {vh:.0f}" '
-        f'font-family="Helvetica, Arial, sans-serif">',
-        None,  # placeholder for the arrowhead markers, filled in once the line colours are known
+        f'viewBox="{vx:.0f} {vy:.0f} {vw:.0f} {vh:.0f}" font-family="{_attr(FONT)}">',
+        None,  # arrowhead markers, filled in once the line colours are known
         f'<rect x="{vx:.0f}" y="{vy:.0f}" width="{vw:.0f}" height="{vh:.0f}" fill="#ffffff"/>',
     ]
+
     for g in groups.values():
-        color = _color(g.color, '#868e96')
+        color = _color(g.color, '#607d8b')
         out.append(
             f'<rect x="{g.x:.0f}" y="{g.y:.0f}" width="{g.width:.0f}" height="{g.height:.0f}" rx="10" '
-            f'fill="{color}" fill-opacity="0.06" stroke="{color}" stroke-dasharray="8 5" stroke-width="2"/>'
-        )
-        out.append(
-            f'<text x="{g.x + 12:.0f}" y="{g.y + 24:.0f}" font-size="16" font-weight="bold" fill="{color}">'
-            f'{_text(g.name, 40)}</text>'
+            f'fill="{color}" fill-opacity="0.08" stroke="{color}" stroke-width="2" stroke-dasharray="7 5"/>'
+            f'<text x="{g.x + 12:.0f}" y="{g.y + 22:.0f}" font-size="13.5" font-weight="600" fill="{color}">'
+            f'{_text(g.name, 60)}</text>'
         )
 
-    # Lines below the boxes: out on the right side of the source, in on the left side of the target
     visible = [k for k in keys if k in descriptors]
     edges = graph.build_edges(user, visible, descriptors) if visible else {}
     styles = canvas.edge_styles or {}
-
     markers = {}
+    labels = []
 
-    def line(source, target, color, dashed=False, arrow=False, points=()):
+    def line(source, target, color, width=2, dash=None, arrow=False, points=(), label=None, both=False):
         if source not in boxes or target not in boxes:
             return
         sx, sy, sw, sh = boxes[source]
         tx, ty, _tw, th = boxes[target]
-        path = [(sx + sw, sy + sh / 2), *[(p['x'], p['y']) for p in points], (tx, ty + th / 2)]
-        d = 'M ' + ' L '.join(f'{x:.0f},{y:.0f}' for x, y in path)
-        extra = ' stroke-dasharray="6 4"' if dashed else ''
+        pts = [(sx + sw, sy + sh / 2), *[(p['x'], p['y']) for p in points], (tx, ty + th / 2)]
+        d = 'M ' + ' L '.join(f'{x:.0f},{y:.0f}' for x, y in pts)
+        extra = f' stroke-dasharray="{dash}"' if dash else ''
         if arrow:
             marker = markers.setdefault(color, f'a{len(markers)}')
             extra += f' marker-end="url(#{marker})"'
-        out.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="2"{extra}/>')
+            if both:
+                extra += f' marker-start="url(#{marker})"'
+        out.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round"'
+                   f'{extra}/>')
+        if label:
+            (x1, y1), (x2, y2) = pts[len(pts) // 2 - 1], pts[len(pts) // 2]
+            labels.append(((x1 + x2) / 2, (y1 + y2) / 2, label))
 
-    for kind in ('cables', 'runs_on', 'part_of', 'member_of'):
+    for kind, spec in DERIVED.items():
         for edge in edges.get(kind, []):
-            line(edge['source'], edge['target'], DERIVED_COLORS[kind], dashed=kind != 'cables')
+            line(edge['source'], edge['target'], spec['color'], spec['width'], spec['dash'])
+
+    for flow in edges.get('flows', []):
+        style = styles.get(str(flow['id'])) or {}
+        color = _color(style.get('color'), STATUS_COLORS.get(flow['status'], STATUS_COLORS['active']))
+        dash = {'planned': '6 4', 'disabled': '2 4'}.get(flow['status'])
+        label = flow.get('protocol_label') or flow['protocol'].upper()
+        if flow.get('port'):
+            label += f" {flow['port']}"
+        if flow.get('data_description'):
+            label += f" · {flow['data_description']}"
+        line(flow['source'], flow['target'], color, 2, dash, True, style.get('points') or (), label,
+             both=flow.get('direction') == 'bi')
+
     # Connections to linked canvases: one line per object → link node, labelled with the far objects
-    labels = []
     portal_groups = {}
     for portal in edges.get('portals', []):
         portal_groups.setdefault((portal['source'], portal['target']), []).append(portal)
     for (source, target), group in portal_groups.items():
         status = 'active' if any(p['flow']['status'] == 'active' for p in group) else group[0]['flow']['status']
-        color = FLOW_COLORS.get(status, FLOW_COLORS['active'])
-        line(source, target, color, dashed=True, arrow=True)
-        if source in boxes and target in boxes:
-            sx, sy, sw, sh = boxes[source]
-            tx, ty, _tw, th = boxes[target]
-            x1, y1, x2, y2 = sx + sw, sy + sh / 2, tx, ty + th / 2
-            names = sorted({p['far_name'] for p in group})
-            if len(group) == 1:
-                flow = group[0]['flow']
-                port = f" {flow['port']}" if flow.get('port') else ''
-                text = f"↗ {names[0]} · {flow.get('protocol_label') or flow['protocol']}{port}"
-            else:
-                text = f"↗ {', '.join(names[:3])}{' …' if len(names) > 3 else ''} ({len(group)})"
-            labels.append((x1 + (x2 - x1) * 0.6, y1 + (y2 - y1) * 0.6 - 5, color, text))
-    for flow in edges.get('flows', []):
-        style = styles.get(str(flow['id'])) or {}
-        color = _color(style.get('color'), FLOW_COLORS.get(flow['status'], FLOW_COLORS['active']))
-        line(flow['source'], flow['target'], color, dashed=flow['status'] != 'active', arrow=True,
-             points=style.get('points') or ())
+        names = sorted({p['far_name'] for p in group})
+        if len(group) == 1:
+            flow = group[0]['flow']
+            port = f" {flow['port']}" if flow.get('port') else ''
+            text = f"↗ {names[0]} · {flow.get('protocol_label') or flow['protocol'].upper()}{port}"
+        else:
+            text = f"↗ {', '.join(names[:3])}{' …' if len(names) > 3 else ''} ({len(group)})"
+        line(source, target, STATUS_COLORS.get(status, STATUS_COLORS['active']), 2, '10 5', True, label=text)
 
-    for x, y, color, text in labels:
+    for x, y, text in labels:
         label = _text(text, 48)
-        # white halo first, then the text (paint-order is not supported everywhere)
-        out.append(f'<text x="{x:.0f}" y="{y:.0f}" font-size="11" text-anchor="middle" fill="#ffffff" '
-                   f'stroke="#ffffff" stroke-width="4">{label}</text>')
-        out.append(f'<text x="{x:.0f}" y="{y:.0f}" font-size="11" text-anchor="middle" fill="{color}">{label}</text>')
+        width = min(len(text), 48) * 6.1 + 10
+        out.append(
+            f'<rect x="{x - width / 2:.0f}" y="{y - 9:.0f}" width="{width:.0f}" height="17" rx="3" fill="#ffffff" '
+            f'fill-opacity="0.92"/>'
+            f'<text x="{x:.0f}" y="{y + 4:.0f}" font-size="11" text-anchor="middle" fill="{FG}">{label}</text>'
+        )
 
     for key, (x, y, w, h) in boxes.items():
         desc = descriptors.get(key)
-        fill = TYPE_FILLS.get(desc['type'], '#f1f3f5') if desc else '#f1f3f5'
-        status = (desc or {}).get('status') or {}
-        stroke = _color(status.get('color'), '#495057')
-        name = desc['name'] if desc else key
-        sub = (desc.get('primary_ip') or desc.get('subtitle') or '') if desc else ''
-        out.append(
-            f'<g><title>{_attr(name)}</title>'
-            f'<rect x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="{h:.0f}" rx="8" fill="{fill}" '
-            f'stroke="{stroke}" stroke-width="2"/>'
-            f'<text x="{x + 12:.0f}" y="{y + 26:.0f}" font-size="15" font-weight="bold" fill="#1d273b">'
-            f'{_text(name, 24)}</text>'
-            f'<text x="{x + 12:.0f}" y="{y + 46:.0f}" font-size="12" fill="#495057">{_text(sub, 28)}</text></g>'
-        )
+        fill, status, radius, top_accent, accent = _node_style(desc)
+        name = desc['name'] if desc else 'Not available'
+        ip_role = ((desc or {}).get('ip') or {}).get('role')
+        tag = 'VIP' if ip_role == 'vip' else TYPE_LABELS.get((desc or {}).get('type'), '')
+        parts = [f'<g><title>{_attr(name)}</title>',
+                 f'<rect x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="{h:.0f}" rx="{radius}" fill="{fill}" '
+                 f'stroke="{BORDER}"/>']
+        if top_accent:
+            parts.append(f'<path d="M {x + radius:.0f},{y + 1.5:.1f} H {x + w - radius:.0f}" stroke="{status}" '
+                         f'stroke-width="4" stroke-linecap="round"/>')
+        else:
+            inset = min(radius, 6)
+            parts.append(f'<path d="M {x + 1.5:.1f},{y + inset:.0f} V {y + h - inset:.0f}" stroke="{status}" '
+                         f'stroke-width="4" stroke-linecap="round"/>')
+        parts.append(_icon(_node_icon(desc), x + 11, y + 9, 16, accent))
+        name_room = int((w - 40 - 6 * len(tag)) / 7.4)
+        parts.append(f'<text x="{x + 32:.0f}" y="{y + 22:.0f}" font-size="13" font-weight="600" fill="{FG}">'
+                     f'{_text(name, max(8, name_room))}</text>')
+        if tag:
+            parts.append(f'<text x="{x + w - 8:.0f}" y="{y + 21:.0f}" font-size="10" text-anchor="end" '
+                         f'fill="{MUTED}">{_text(tag, 10)}</text>')
+        for i, (text, mono) in enumerate(_details(desc)):
+            family = f' font-family="{_attr(MONO)}"' if mono else ''
+            parts.append(f'<text x="{x + 12:.0f}" y="{y + 40 + i * 15:.0f}" font-size="11.5" fill="{MUTED}"'
+                         f'{family}>{_text(text, int((w - 20) / 6.3))}</text>')
+        parts.append('</g>')
+        out.append(''.join(parts))
+
     for n in notes:
-        color = _color(n.color, '#fff3bf')
-        first = (n.text or '').strip().splitlines()[0] if (n.text or '').strip() else ''
-        out.append(
-            f'<rect x="{n.x:.0f}" y="{n.y:.0f}" width="{n.width:.0f}" height="{n.height:.0f}" rx="4" fill="{color}" '
-            f'stroke="#e0c97f"/>'
-            f'<text x="{n.x + 10:.0f}" y="{n.y + 22:.0f}" font-size="13" fill="#5c4b00">{_text(first, 28)}</text>'
+        color = _color(n.color, '#ffe082')
+        text_lines = (n.text or '').strip().splitlines() or ['']
+        max_lines = max(1, int((n.height - 16) / 16))
+        body = ''.join(
+            f'<tspan x="{n.x + 11:.0f}" dy="{0 if i == 0 else 16}">{_text(t, int((n.width - 20) / 6.6))}</tspan>'
+            for i, t in enumerate(text_lines[:max_lines])
         )
+        out.append(
+            f'<rect x="{n.x:.0f}" y="{n.y:.0f}" width="{n.width:.0f}" height="{n.height:.0f}" rx="4" fill="{color}"/>'
+            f'<text x="{n.x + 11:.0f}" y="{n.y + 22:.0f}" font-size="13" fill="#2b2b2b">{body}</text>'
+        )
+
     out[1] = '<defs>' + ''.join(
         f'<marker id="{marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
         f'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{color}"/></marker>'
@@ -188,7 +278,6 @@ def canvas_svg(canvas, user):
 
 def scale(svg, width):
     """Set the displayed width of an SVG made by canvas_svg() (height follows, the drawing is scaled, not cropped)."""
-    import re
     match = re.match(r'<svg [^>]*width="(\d+)" height="(\d+)"', svg)
     if not match:
         return svg

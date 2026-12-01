@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows
   link is shown once in the panel with a *Copy* button; *Regenerate* replaces it, *Revoke* switches it off. Needs
   change permission on the canvas. `?width=900` sets the displayed size; links to other canvases are drawn with
   their connections ("↗ far object · protocol").
+  The image is drawn in the editor's light style (status edge, icons, type tags, details, line labels), with a
+  placeholder image for revoked links.
+
+### Changed
+- PNG and SVG exports always use the light theme (like the PDF); in dark mode they came out with mismatched colours.
 - **Redundancy groups** for connections: connections from the same source with the same group (e.g. a gateway's
   primary and backup MGCP call agents) are alternatives, so impact analysis marks the source only when all of them are
   broken; proxies to the same target with one group keep it reachable while one works. Disabled alternatives count as

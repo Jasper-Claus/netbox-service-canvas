@@ -412,7 +412,7 @@ class CanvasShareImageTest(TestCase):
         self.assertEqual(response['Cache-Control'], 'no-cache, max-age=0')
         svg = response.content.decode()
         self.assertIn('Device 1', svg)
-        self.assertIn('M 220,32 L 400,32', svg)  # the connection, drawn from the saved layout
+        self.assertIn('M 220,28 L 400,28', svg)  # the connection, drawn from the saved layout
         self.assertNotIn('<b>', svg)
         self.assertRegex(svg.split('>', 1)[0], r'width="\d+" height="\d+" viewBox=')
         missing = self.client.get(self.image_url('y' * 32))

@@ -61,3 +61,5 @@ extend-exclude = ["netbox_service_canvas/migrations"]
 [tool.ruff.lint.per-file-ignores]
 # Package __init__ files re-export their modules
 "__init__.py" = ["F403"]
+# Generated icon path data (one long string per icon)
+"netbox_service_canvas/mdi_paths.py" = ["E501"]
