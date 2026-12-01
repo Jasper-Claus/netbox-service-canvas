@@ -18,7 +18,7 @@ switch packages and run `migrate`.
   without opening the editor.
 - **Preview clicks**: on the canvas detail page, clicking an object shows a card with *View in NetBox* and *Show in
   editor* (opens the editor focused on it), or *Open canvas* / *Canvas details* for a link to another canvas;
-  double-click opens the object (or the linked canvas) directly.
+  double-click opens the object (or the linked canvas) directly. Long names and descriptions wrap (up to three lines) inside the card.
 - **YAML export and import**: *YAML* in the toolbar downloads the canvas as text (groups, nodes, notes, its
   connections with hops and line routing), objects named instead of numbered (`vm: ucce15pg1a`,
   `service: grafana@nas`, "name@qualifier" where a name is not unique), positions absolute. *Import* replaces the

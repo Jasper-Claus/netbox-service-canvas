@@ -18,10 +18,10 @@ export function PreviewCard({ desc, editorUrl, onClose }: Props) {
       <div className="card-body p-2">
         <div className="d-flex align-items-start gap-2">
           <i className={`mdi ${nodeIcon(desc)} fs-3`} />
-          <div className="flex-grow-1 min-w-0">
+          <div className="nsc-preview-card-text">
             <div className="small text-muted text-uppercase">{nodeTypeLabel(desc)}</div>
-            <div className="fw-bold text-truncate" title={desc.name}>{desc.name}</div>
-            {detail && <div className="small text-muted text-truncate" title={detail}>{detail}</div>}
+            <div className="fw-bold nsc-preview-card-name" title={desc.name}>{desc.name}</div>
+            {detail && <div className="small text-muted nsc-preview-card-detail" title={detail}>{detail}</div>}
           </div>
           <button type="button" className="btn-close" aria-label={t('Close')} onClick={onClose} />
         </div>
