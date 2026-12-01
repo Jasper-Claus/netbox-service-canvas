@@ -65,7 +65,7 @@ import {
 } from './graph';
 import { autoLayout } from './layout';
 import type { EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, ObjectDescriptor, Snapshot } from './types';
-import { downloadDataUrl, slugify } from './util';
+import { downloadDataUrl, inlineSvgPaint, slugify } from './util';
 import { locale, t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
@@ -658,7 +658,13 @@ function Editor({ config }: { config: EditorConfig }) {
         style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
         filter: (node: HTMLElement) => !node.classList?.contains('react-flow__resize-control'),
       };
-      const dataUrl = format === 'png' ? await toPng(element, { ...options, pixelRatio: 2 }) : await toSvg(element, options);
+      const restore = inlineSvgPaint(element);
+      let dataUrl: string;
+      try {
+        dataUrl = format === 'png' ? await toPng(element, { ...options, pixelRatio: 2 }) : await toSvg(element, options);
+      } finally {
+        restore();
+      }
       downloadDataUrl(dataUrl, `${slugify(config.canvas.name)}.${format}`);
     } catch (e) {
       notify(t('Export failed: {error}', { error: (e as Error).message }), 'danger');
@@ -752,15 +758,21 @@ function Editor({ config }: { config: EditorConfig }) {
       const imgW = Math.min(6000, Math.ceil(bounds.width + padding * 2));
       const imgH = Math.min(6000, Math.ceil(bounds.height + padding * 2));
       const vp = getViewportForBounds(bounds, imgW, imgH, 0.1, 2, `${padding}px`);
-      const dataUrl = await toPng(element, {
-        backgroundColor: '#ffffff',
-        width: imgW,
-        height: imgH,
-        // small diagrams are scaled up to the page width, so render them sharper
-        pixelRatio: Math.max(2, Math.min(4, 3000 / imgW)),
-        style: { width: `${imgW}px`, height: `${imgH}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
-        filter: (node: HTMLElement) => !node.classList?.contains('react-flow__resize-control'),
-      });
+      const restorePaint = inlineSvgPaint(element);
+      let dataUrl: string;
+      try {
+        dataUrl = await toPng(element, {
+          backgroundColor: '#ffffff',
+          width: imgW,
+          height: imgH,
+          // small diagrams are scaled up to the page width, so render them sharper
+          pixelRatio: Math.max(2, Math.min(4, 3000 / imgW)),
+          style: { width: `${imgW}px`, height: `${imgH}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
+          filter: (node: HTMLElement) => !node.classList?.contains('react-flow__resize-control'),
+        });
+      } finally {
+        restorePaint();
+      }
 
       const landscape = imgW >= imgH;
       const pdf = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
