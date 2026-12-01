@@ -11,6 +11,7 @@ from collections import defaultdict
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Q
 
+from circuits.models import Circuit
 from dcim.models import Device, Interface
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, IPAddress, Prefix, Service
@@ -27,6 +28,8 @@ MODELS = {
     'netbox_service_canvas.application': Application,
     'ipam.prefix': Prefix,
     'ipam.vlan': VLAN,
+    'ipam.ipaddress': IPAddress,
+    'circuits.circuit': Circuit,
 }
 NODE_TYPE = {
     'dcim.device': 'device',
@@ -35,6 +38,8 @@ NODE_TYPE = {
     'netbox_service_canvas.application': 'application',
     'ipam.prefix': 'prefix',
     'ipam.vlan': 'vlan',
+    'ipam.ipaddress': 'ipaddress',
+    'circuits.circuit': 'circuit',
 }
 APPLICATION = 'netbox_service_canvas.application'
 SERVICE = 'ipam.service'
@@ -42,6 +47,10 @@ PREFIX = 'ipam.prefix'
 VLAN_LABEL = 'ipam.vlan'
 DEVICE = 'dcim.device'
 VM = 'virtualization.virtualmachine'
+IP_LABEL = 'ipam.ipaddress'
+CIRCUIT = 'circuits.circuit'
+# Interface models an IP address can be assigned to, with the field pointing to their host
+INTERFACE_HOSTS = {'dcim.interface': (DEVICE, 'device_id'), 'virtualization.vminterface': (VM, 'virtual_machine_id')}
 
 
 def make_key(label, pk):
@@ -145,6 +154,30 @@ def describe(obj, label=None):
             str(x) for x in (f'VLAN {obj.vid}', obj.group or obj.site, obj.description) if x
         )
         data['network'] = {'vrf': None, 'vlan_key': None, 'vid': obj.vid}
+    elif label == IP_LABEL:
+        data['status'] = _status(obj)
+        data['name'] = str(obj.address)
+        data['subtitle'] = ' · '.join(str(x) for x in (obj.dns_name, obj.description) if x)
+        iface = obj.assigned_object
+        host = None
+        if iface is not None and obj.assigned_object_type_id:
+            host_label, host_field = INTERFACE_HOSTS.get(ct_label(obj.assigned_object_type), (None, None))
+            if host_label:
+                host = make_key(host_label, getattr(iface, host_field))
+        # The device/VM the address is configured on ("runs on" and impact analysis, like a pinned VM)
+        data['host_key'] = host
+        data['ip'] = {
+            'role': obj.role or '',
+            'role_label': str(obj.get_role_display()) if obj.role else '',
+            'dns_name': obj.dns_name,
+            'vrf': str(obj.vrf) if obj.vrf_id else None,
+            'vrf_id': obj.vrf_id,
+            'interface': str(iface) if iface is not None else '',
+        }
+    elif label == CIRCUIT:
+        data['status'] = _status(obj)
+        data['name'] = obj.cid
+        data['subtitle'] = ' · '.join(str(x) for x in (obj.provider, obj.type, obj.description) if x)
     return data
 
 
@@ -169,6 +202,10 @@ def fetch_objects(user, keys_by_label):
             qs = qs.select_related('vrf', 'vlan')
         elif label == VLAN_LABEL:
             qs = qs.select_related('site', 'group')
+        elif label == IP_LABEL:
+            qs = qs.select_related('vrf', 'assigned_object_type').prefetch_related('assigned_object')
+        elif label == CIRCUIT:
+            qs = qs.select_related('provider', 'type')
         for obj in qs:
             objects[make_key(label, obj.pk)] = obj
     return objects
@@ -335,11 +372,14 @@ def member_of_edges(user, keys_by_label, objects):
         present on the canvas counts, so a /16 and a /24 on the same canvas do not both get an edge)
       * device/VM -> VLAN:   one of its interfaces carries the VLAN (untagged or tagged)
       * prefix -> VLAN:      Prefix.vlan
+      * IP address -> prefix: the most specific prefix present that contains it (e.g. a VIP in its subnet)
     `objects` maps keys to the fetched (permission-checked) objects.
     """
     prefix_keys = (make_key(PREFIX, pk) for pk in keys_by_label.get(PREFIX, ()))
     prefixes = [objects[key] for key in prefix_keys if key in objects]
     vlan_pks = {pk for pk in keys_by_label.get(VLAN_LABEL, ()) if make_key(VLAN_LABEL, pk) in objects}
+    ip_keys = (make_key(IP_LABEL, pk) for pk in keys_by_label.get(IP_LABEL, ()))
+    objects_ips = [objects[key] for key in ip_keys if key in objects]
     edges = {}
 
     def add(source, target):
@@ -352,6 +392,11 @@ def member_of_edges(user, keys_by_label, objects):
             if matches:
                 best = max(matches, key=lambda p: p.prefix.prefixlen)
                 add(member, make_key(PREFIX, best.pk))
+        for ip in objects_ips:
+            matches = [p for p in prefixes if _prefix_matches(p, ip.address, ip.vrf_id)]
+            if matches:
+                best = max(matches, key=lambda p: p.prefix.prefixlen)
+                add(make_key(IP_LABEL, ip.pk), make_key(PREFIX, best.pk))
         for prefix in prefixes:
             if prefix.vlan_id in vlan_pks:
                 add(make_key(PREFIX, prefix.pk), make_key(VLAN_LABEL, prefix.vlan_id))
@@ -402,7 +447,7 @@ def build_edges(user, node_keys, descriptors):
     ]
     member_of = []
     if keys_by_label.get(PREFIX) or keys_by_label.get(VLAN_LABEL):
-        networks = {label: keys_by_label[label] for label in (PREFIX, VLAN_LABEL) if keys_by_label.get(label)}
+        networks = {label: keys_by_label[label] for label in (PREFIX, VLAN_LABEL, IP_LABEL) if keys_by_label.get(label)}
         member_of = [
             edge for edge in member_of_edges(user, keys_by_label, fetch_objects(user, networks))
             if edge['source'] in present and edge['target'] in present
@@ -449,6 +494,7 @@ def missing_keys(user, node_keys):
       * the other endpoint of every connection touching an object on the canvas
       * devices cabled to devices on the canvas (switches, routers, …)
       * devices/VMs in prefixes and VLANs on the canvas, the VLAN of a prefix and the prefixes of a VLAN
+      * the device/VM an IP address on the canvas is configured on
     """
     present = set(node_keys)
     keys_by_label = parse_keys(node_keys)
@@ -472,6 +518,16 @@ def missing_keys(user, node_keys):
             found.add(make_key('virtualization.virtualmachine', pk))
         for link in cable_links(user, device_pks):
             found.update((link['source'], link['target']))
+    ip_pks = keys_by_label.get(IP_LABEL)
+    if ip_pks:
+        for ip in IPAddress.objects.filter(pk__in=ip_pks).select_related('assigned_object_type').prefetch_related(
+            'assigned_object'
+        ):
+            host_label, host_field = INTERFACE_HOSTS.get(
+                ct_label(ip.assigned_object_type) if ip.assigned_object_type_id else '', (None, None)
+            )
+            if host_label and ip.assigned_object is not None:
+                found.add(make_key(host_label, getattr(ip.assigned_object, host_field)))
     vm_pks = keys_by_label.get('virtualization.virtualmachine')
     if vm_pks:
         for device_id in VirtualMachine.objects.filter(

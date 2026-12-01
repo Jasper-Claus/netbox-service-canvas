@@ -2,7 +2,7 @@ import { Handle, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
 import type { ObjectNode as ObjectNodeType } from '../graph';
 import { useEditor } from '../context';
-import { NETWORK_TYPES } from '../types';
+import { NETWORK_TYPES, type ObjectDescriptor } from '../types';
 import { t } from '../i18n';
 
 export const NODE_ICONS: Record<string, string> = {
@@ -12,7 +12,22 @@ export const NODE_ICONS: Record<string, string> = {
   application: 'mdi-apps',
   prefix: 'mdi-ip-network-outline',
   vlan: 'mdi-lan',
+  ipaddress: 'mdi-ip-outline',
+  circuit: 'mdi-transit-connection-variant',
 };
+
+/** Icon of a node: the application's own icon, a load balancer for VIPs, otherwise the icon of its type. */
+export function nodeIcon(desc: ObjectDescriptor): string {
+  if (desc.application?.icon) return desc.application.icon;
+  if (desc.ip?.role === 'vip') return 'mdi-scale-balance';
+  return NODE_ICONS[desc.type] || 'mdi-shape-outline';
+}
+
+/** Short type label of a node ("VIP" for IP addresses with the VIP role). */
+export function nodeTypeLabel(desc: ObjectDescriptor): string {
+  if (desc.ip?.role === 'vip') return 'VIP';
+  return NODE_TYPE_LABELS[desc.type] ?? desc.type;
+}
 
 export const NODE_TYPE_LABELS: Record<string, string> = {
   device: 'Device',
@@ -21,6 +36,8 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   application: 'App',
   prefix: 'Prefix',
   vlan: 'VLAN',
+  ipaddress: 'IP',
+  circuit: 'Circuit',
 };
 
 /** NetBox color names (ColorChoices) used by status choices, mapped to Tabler CSS variables. */
@@ -75,9 +92,9 @@ function ObjectNodeComponent({ data, selected }: NodeProps<ObjectNodeType>) {
       {toolbar}
       <Handle type="target" position={Position.Left} isConnectable={connectable} />
       <div className="nsc-node-head">
-        <i className={`mdi ${desc.application?.icon || NODE_ICONS[desc.type] || 'mdi-shape-outline'}`} />
+        <i className={`mdi ${nodeIcon(desc)}`} />
         <span className="nsc-node-name" title={desc.name}>{desc.name}</span>
-        <span className="nsc-node-type">{NODE_TYPE_LABELS[desc.type]}</span>
+        <span className="nsc-node-type">{nodeTypeLabel(desc)}</span>
       </div>
       <div className="nsc-node-sub">
         {ports && <span className="nsc-node-ports">{ports}</span>}

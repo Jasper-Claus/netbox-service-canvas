@@ -7,7 +7,8 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 
 ## Sidebar
 
-- Tabs for **Devices**, **VMs**, **Services**, **Apps**, **Prefixes** and **VLANs**, each with a search field.
+- Tabs for **Devices**, **VMs**, **Services**, **Apps**, **Prefixes**, **VLANs**, **VIPs** (IP addresses with the VIP
+  role) and **Circuits**, each with a search field.
 - Drag an entry onto the canvas, or click **+** next to it. Objects already on the canvas are marked.
 - **Create new** at the bottom:
   - **Device** and **VM** open the NetBox form in a new tab, because NetBox needs site, role and type. When you come
@@ -51,6 +52,12 @@ on the canvas, and in the same VRF; a global container prefix matches every VRF)
 interfaces carries it, untagged or tagged. A prefix assigned to a VLAN is linked to that VLAN. Put the networks on one
 side and the hosts on the other to get a bus-like picture. To model traffic *through* a network, add it as a hop of the
 connection instead.
+
+**IP addresses and circuits** are connection endpoints like hosts and services. An IP address runs on the device or
+VM whose interface it is configured on (a "runs on" line when both are on the canvas, and it fails with it in the
+impact analysis), and is linked to the most specific prefix on the canvas. For a load balancer, draw a **Proxy**
+connection from the VIP to each backend: if the VIP or its load balancer fails, the backends become unreachable.
+Circuits have no automatic lines; draw connections to them, or add them as a hop of a connection.
 
 Click a node to open the **node panel**:
 

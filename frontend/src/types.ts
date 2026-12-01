@@ -1,4 +1,5 @@
-export type ObjType = 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan';
+export type ObjType =
+  | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit';
 
 /** Object types that are networks: placed like other objects, linked by derived "member of" edges only. */
 export const NETWORK_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan']);
@@ -31,6 +32,17 @@ export interface ApplicationInfo {
   service_keys: string[];
 }
 
+/** IP addresses, e.g. a load balancer VIP. */
+export interface IpInfo {
+  role: string;
+  role_label: string;
+  dns_name: string;
+  vrf: string | null;
+  vrf_id: number | null;
+  /** Interface the address is configured on ("" if unassigned). */
+  interface: string;
+}
+
 /** Prefixes and VLANs. */
 export interface NetworkInfo {
   vrf: string | null;
@@ -53,7 +65,8 @@ export interface ObjectDescriptor {
   service?: ServiceInfo;
   application?: ApplicationInfo;
   network?: NetworkInfo;
-  /** VMs only: key of the device the VM is pinned to in NetBox, if any. */
+  ip?: IpInfo;
+  /** VMs and IP addresses: key of the device/VM they run on (VM pinned to a device, IP on an interface), if any. */
   host_key?: string | null;
 }
 

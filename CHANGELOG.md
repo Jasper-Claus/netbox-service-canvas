@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **IP addresses and circuits** as canvas nodes, connection endpoints and (circuits) hops. The sidebar gets *VIPs* (IP
+  addresses with the VIP role) and *Circuits* tabs. An IP address "runs on" the device/VM it is configured on and is
+  linked to the most specific prefix on the canvas, so a VIP fails with its load balancer and a Proxy connection from
+  it makes its backends unreachable. "Show on canvas" appears on the pages of every object type a canvas can hold.
+  Migration `0005` only widens the allowed object types of nodes, connection endpoints and hops.
 - **Networks on the canvas** ([#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)): prefixes and VLANs can be placed like other objects. "Member of" lines to them are
   derived from NetBox: devices/VMs with an IP address in the prefix (most specific prefix on the canvas only, VRF-aware
   like NetBox), devices/VMs with an interface in the VLAN (untagged or tagged), and a prefix's VLAN. They are shown

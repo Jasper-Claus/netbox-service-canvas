@@ -225,6 +225,9 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   Interface im VLAN werden automatisch damit verbunden („gehört zu“), ein Prefix mit seinem VLAN. Es zählt nur der
   spezifischste Prefix auf der Canvas, ein /16 und ein /24 bekommen also nicht beide eine Linie. **Fehlende ergänzen**
   holt bei einem Netz seine Mitglieder dazu.
+- **VIPs und Leitungen**: IP-Adressen (die Seitenleiste zeigt die mit der Rolle VIP) und Circuits auf die Canvas
+  legen. Eine VIP läuft auf dem Device oder der VM, auf der sie konfiguriert ist, und hängt an ihrem Prefix; von der VIP
+  eine **Proxy**-Verbindung zu den Backends ziehen. Circuits sind Knoten oder Hops.
 - **Kabel-Ebene**: die in NetBox dokumentierten Kabel werden zwischen Devices gezeichnet, mit den Interface-Namen als
   Beschriftung. Wege über Patchpanels zählen als eine Verbindung. In der Werkzeugleiste ein- und ausschaltbar.
 - **Suche** in der Werkzeugleiste: ein Objekt nach Name, Host, IP oder Port finden und hinspringen.

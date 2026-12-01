@@ -2,6 +2,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from rest_framework import status
 
+from circuits.models import Circuit, CircuitType, Provider
 from core.models import ObjectChange
 from dcim.models import Cable, Interface
 from ipam.choices import PrefixStatusChoices
@@ -740,3 +741,91 @@ class NetworkGraphAPITest(APITestCase):
         canvas = self.canvas_with(self.other)
         self.other.delete()
         self.assertFalse(canvas.nodes.exists())
+
+
+class IPAddressCircuitGraphAPITest(APITestCase):
+    """
+    IP addresses (e.g. load balancer VIPs) and circuits as nodes and connection endpoints.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.prefix = Prefix.objects.create(prefix='10.80.20.0/24')
+        cls.vmiface = VMInterface.objects.create(virtual_machine=cls.o['vm1'], name='eth0')
+        cls.vip = IPAddress.objects.create(
+            address='10.80.20.103/32', assigned_object=cls.vmiface, role='vip', dns_name='app.example.com',
+        )
+        provider = Provider.objects.create(name='Lumen', slug='lumen')
+        circuit_type = CircuitType.objects.create(name='PRI', slug='pri')
+        cls.circuit = Circuit.objects.create(cid='5035767960891', provider=provider, type=circuit_type)
+        cls.vm = f"virtualization.virtualmachine:{cls.o['vm1'].pk}"
+        cls.kvip = f'ipam.ipaddress:{cls.vip.pk}'
+        cls.kprefix = f'ipam.prefix:{cls.prefix.pk}'
+        cls.kcircuit = f'circuits.circuit:{cls.circuit.pk}'
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine',
+            'ipam.view_prefix', 'ipam.view_ipaddress', 'circuits.view_circuit',
+        )
+
+    def canvas_with(self, *objects):
+        canvas = Canvas.objects.create(name=f'Canvas {Canvas.objects.count() + 1}')
+        for obj in objects:
+            node = CanvasNode(canvas=canvas, object=obj, x=0, y=0)
+            node.full_clean()
+            node.save()
+        return canvas
+
+    def get(self, canvas, action):
+        url = reverse(f'{NAMESPACE}-api:canvas-{action}', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def test_vip_descriptor_and_edges(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['vm1'], self.vip, self.prefix), 'graph')
+        vip = data['objects'][self.kvip]
+        self.assertEqual(vip['type'], 'ipaddress')
+        self.assertEqual(vip['name'], '10.80.20.103/32')
+        self.assertEqual(vip['ip']['role'], 'vip')
+        self.assertEqual(vip['host_key'], self.vm)
+        self.assertIn({'id': f'runs_on:{self.kvip}', 'source': self.kvip, 'target': self.vm}, data['edges']['runs_on'])
+        member_of = {(e['source'], e['target']) for e in data['edges']['member_of']}
+        self.assertEqual(member_of, {(self.kvip, self.kprefix), (self.vm, self.kprefix)})
+
+    def test_vip_proxy_connection(self):
+        self.grant_view()
+        conn = create_connection(self.vip, self.o['grafana'], kind='proxy')
+        data = self.get(self.canvas_with(self.vip, self.o['grafana']), 'graph')
+        self.assertEqual([f['id'] for f in data['edges']['flows']], [conn.pk])
+        self.assertEqual(data['edges']['flows'][0]['source'], self.kvip)
+
+    def test_circuit_endpoint_and_hop(self):
+        self.grant_view()
+        conn = create_connection(self.o['device1'], self.circuit)
+        via = create_connection(self.o['device1'], self.o['device2'])
+        hop = ConnectionHop(connection=via, order=1, object=self.circuit)
+        hop.full_clean()
+        hop.save()
+        data = self.get(self.canvas_with(self.o['device1'], self.circuit), 'graph')
+        circuit = data['objects'][self.kcircuit]
+        self.assertEqual(circuit['type'], 'circuit')
+        self.assertEqual(circuit['name'], '5035767960891')
+        self.assertIn('Lumen', circuit['subtitle'])
+        self.assertEqual([f['id'] for f in data['edges']['flows']], [conn.pk])
+
+    def test_missing_adds_host_of_ip(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.vip), 'missing')
+        self.assertIn(self.vm, data['objects'])
+
+    def test_deleting_circuit_removes_node_and_connection(self):
+        canvas = self.canvas_with(self.circuit)
+        create_connection(self.o['device1'], self.circuit)
+        self.circuit.delete()
+        self.assertFalse(canvas.nodes.exists())
+        self.assertFalse(ServiceConnection.objects.filter(target_id=self.circuit.pk).exists())

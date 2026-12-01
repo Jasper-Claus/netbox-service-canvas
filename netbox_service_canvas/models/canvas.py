@@ -142,7 +142,7 @@ class CanvasGroup(ChangeLoggedModel):
 
 class CanvasNode(ChangeLoggedModel):
     """
-    The placement of a Device, VirtualMachine, Service, Application, Prefix or VLAN on a canvas.
+    The placement of a Device, VirtualMachine, Service, Application, IP address, Circuit, Prefix or VLAN on a canvas.
     """
     canvas = models.ForeignKey(
         to='netbox_service_canvas.Canvas',

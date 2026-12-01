@@ -113,6 +113,8 @@ export const LABEL_TO_TYPE: Record<string, ObjectDescriptor['type']> = {
   [APPLICATION_LABEL]: 'application',
   'ipam.prefix': 'prefix',
   'ipam.vlan': 'vlan',
+  'ipam.ipaddress': 'ipaddress',
+  'circuits.circuit': 'circuit',
 };
 
 /** Prefix and VLAN keys. */

@@ -6,7 +6,7 @@ import { flowLabel } from '../graph';
 import type { Cable, Flow, ObjectDescriptor } from '../types';
 import { parsePorts } from '../util';
 import { MultiObjectPicker } from './ObjectPicker';
-import { NODE_ICONS, NODE_TYPE_LABELS, statusColorVar } from './ObjectNode';
+import { nodeIcon, nodeTypeLabel, statusColorVar } from './ObjectNode';
 import { IconPicker } from './IconPicker';
 import { t } from '../i18n';
 
@@ -37,6 +37,8 @@ const TYPE_HINTS: Record<string, string> = {
   application: 'Software as a whole, made of one or more services.',
   prefix: 'IP network from NetBox. Devices and VMs with an IP address in it are linked automatically.',
   vlan: 'VLAN from NetBox. Devices and VMs with an interface in it are linked automatically.',
+  ipaddress: 'IP address from NetBox, e.g. a load balancer VIP. It runs on the device or VM it is configured on.',
+  circuit: 'Circuit from NetBox (provider, type and circuit ID). Draw connections to it or use it as a hop.',
 };
 
 function editUrl(desc: ObjectDescriptor): string {
@@ -261,9 +263,9 @@ export function NodePanel({
   return (
     <aside className="nsc-panel" aria-label={t('Details of {name}', { name: desc.name })}>
       <div className="nsc-panel-head nsc-node-panel-head" style={{ ['--nsc-status' as string]: statusColorVar(desc.status?.color) }}>
-        <span className="nsc-panel-icon"><i className={`mdi ${desc.application?.icon || NODE_ICONS[desc.type]}`} /></span>
+        <span className="nsc-panel-icon"><i className={`mdi ${nodeIcon(desc)}`} /></span>
         <div className="flex-grow-1 min-w-0">
-          <div className="small text-muted text-uppercase" title={t(TYPE_HINTS[desc.type])}>{NODE_TYPE_LABELS[desc.type]}</div>
+          <div className="small text-muted text-uppercase" title={t(TYPE_HINTS[desc.type])}>{nodeTypeLabel(desc)}</div>
           <h6 className="mb-0 text-truncate" title={desc.name}>{desc.name}</h6>
         </div>
         <button type="button" className="btn-close" aria-label={t('Close')} onClick={onClose} />
@@ -316,6 +318,10 @@ export function NodePanel({
                   <dd>{desc.application.service_keys.length}</dd>
                 </>
               )}
+              {desc.ip?.role_label && (<><dt>{t('Role')}</dt><dd>{desc.ip.role_label}</dd></>)}
+              {desc.ip?.dns_name && (<><dt>DNS</dt><dd className="text-truncate">{desc.ip.dns_name}</dd></>)}
+              {desc.ip?.interface && (<><dt>Interface</dt><dd className="text-truncate">{desc.ip.interface}</dd></>)}
+              {desc.ip?.vrf && (<><dt>VRF</dt><dd>{desc.ip.vrf}</dd></>)}
               {desc.network?.vid != null && (<><dt>VID</dt><dd>{desc.network.vid}</dd></>)}
               {desc.network?.vrf && (<><dt>VRF</dt><dd>{desc.network.vrf}</dd></>)}
               {desc.primary_ip && (<><dt>IP</dt><dd className="font-monospace">{desc.primary_ip}</dd></>)}

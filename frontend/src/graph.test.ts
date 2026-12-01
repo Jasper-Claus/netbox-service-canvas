@@ -22,6 +22,7 @@ import {
   type CanvasNode,
 } from './graph';
 import { runsOnPair } from './components/ConnectDialog';
+import { nodeIcon, nodeTypeLabel } from './components/ObjectNode';
 import { searchObjects } from './components/CanvasSearch';
 import { addHandles, bezierPoint, halfway, smoothPath } from './components/FlowEdge';
 import type { Flow, GraphResponse, ObjectDescriptor } from './types';
@@ -481,6 +482,46 @@ describe('networks', () => {
     expect(LABEL_TO_TYPE['ipam.vlan']).toBe('vlan');
     expect(isNetworkKey(P24)).toBe(true);
     expect(isNetworkKey(VM1)).toBe(false);
+  });
+});
+
+describe('VIPs and circuits', () => {
+  const VM = 'virtualization.virtualmachine:1';
+  const VIP = 'ipam.ipaddress:7';
+  const CIRCUIT = 'circuits.circuit:3';
+  const edges = {
+    runs_on: [{ id: `runs_on:${VIP}`, source: VIP, target: VM }],
+    part_of: [],
+    flows: [
+      // The VIP fronts the backend service (load balancer)
+      { ...flow, id: 1, source: VIP, target: 'ipam.service:2', kind: 'proxy' as const },
+      // A device reaches a site over the circuit
+      { ...flow, id: 2, source: 'dcim.device:5', target: 'dcim.device:6', hop_keys: [CIRCUIT] },
+    ],
+  };
+
+  it('keys IP addresses and circuits by their NetBox label', () => {
+    expect(LABEL_TO_TYPE['ipam.ipaddress']).toBe('ipaddress');
+    expect(LABEL_TO_TYPE['circuits.circuit']).toBe('circuit');
+  });
+
+  it('fails a VIP with its load balancer and makes the backends unreachable', () => {
+    const impact = computeImpact(VM, edges);
+    expect([...impact.direct]).toEqual([VIP]);
+    expect([...impact.unreachable]).toEqual(['ipam.service:2']);
+  });
+
+  it('breaks connections through a failed circuit', () => {
+    const impact = computeImpact(CIRCUIT, edges);
+    expect(impact.flows.has(2)).toBe(true);
+    expect(impact.indirect.has('dcim.device:5')).toBe(true);
+  });
+
+  it('labels VIPs as such', () => {
+    const vip = desc(VIP, 'ipaddress', { ip: { role: 'vip', role_label: 'VIP', dns_name: '', vrf: null, vrf_id: null, interface: '' } });
+    expect(nodeTypeLabel(vip)).toBe('VIP');
+    expect(nodeIcon(vip)).toBe('mdi-scale-balance');
+    expect(nodeTypeLabel(desc(CIRCUIT, 'circuit'))).toBe('Circuit');
   });
 });
 

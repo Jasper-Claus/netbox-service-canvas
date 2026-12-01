@@ -19,6 +19,8 @@ CONNECTION_ENDPOINT_TYPES = (
     ('dcim', 'device'),
     ('virtualization', 'virtualmachine'),
     ('netbox_service_canvas', 'application'),
+    ('ipam', 'ipaddress'),  # e.g. a load balancer VIP
+    ('circuits', 'circuit'),
 )
 CONNECTION_ENDPOINT_MODELS = _q(CONNECTION_ENDPOINT_TYPES)
 
@@ -34,6 +36,7 @@ HOP_OBJECT_TYPES = (
     ('vpn', 'tunnel'),
     ('dcim', 'device'),
     ('virtualization', 'virtualmachine'),
+    ('circuits', 'circuit'),
 )
 HOP_OBJECT_MODELS = _q(HOP_OBJECT_TYPES)
 

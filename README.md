@@ -213,7 +213,7 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 
 - **Applications**: a new NetBox object for software made of one or more services, for example Grafana, with status,
   version, URL and one of 24 icons (database, web, DNS, backup, media, …).
-- **Connections** between services, devices, VMs and applications, with direction, protocol, port, a description of
+- **Connections** between services, devices, VMs, applications, IP addresses (e.g. load balancer VIPs) and circuits, with direction, protocol, port, a description of
   the data and status (active, planned, …).
 - **Proxy connections**: mark a connection as *Proxy* when the target is only reachable through the source, for
   example Traefik → Paperless. Proxy chains such as Traefik → Authelia → Grafana work too.
@@ -231,6 +231,9 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   interface in a VLAN, are linked to it automatically ("member of"), and a prefix is linked to its VLAN. Only the most
   specific prefix on the canvas counts, so a /16 and a /24 do not both get a line. **Add missing** on a network pulls
   in its members.
+- **VIPs and circuits**: place IP addresses (the sidebar lists those with the VIP role) and circuits on the canvas. A
+  VIP runs on the device or VM it is configured on and is linked to its prefix; draw a **Proxy** connection from the
+  VIP to its backends. Circuits are drawn as nodes or used as hops.
 - **Physical layer**: the cables documented in NetBox are drawn between devices, with the interface names as label.
   Paths through patch panels count as one link. Toggle it in the toolbar.
 - **Search** in the toolbar: find an object by name, host, IP or port and jump to it.
