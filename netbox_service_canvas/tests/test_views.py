@@ -498,3 +498,6 @@ class CanvasTilesTest(TestCase):
         self.assertHttpStatus(response, 200)
         self.assertIn(b'width="480"', response.content[:300])
         self.assertIn(b'Device 1', response.content)
+        dark = self.client.get(thumb + '?theme=dark').content.decode()
+        self.assertIn('#151f2c', dark)  # dark background
+        self.assertNotIn('#151f2c', response.content.decode())

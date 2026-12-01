@@ -262,7 +262,8 @@ class CanvasThumbnailView(ConditionalLoginRequiredMixin, View):
 
     def get(self, request, pk):
         canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=pk)
-        svg = thumbnail.canvas_svg(canvas, request.user)
+        theme = 'dark' if request.GET.get('theme') == 'dark' else 'light'
+        svg = thumbnail.canvas_svg(canvas, request.user, theme)
         width = request.GET.get('width', '')
         if width.isdigit() and 100 <= int(width) <= 4000:
             svg = thumbnail.scale(svg, int(width))

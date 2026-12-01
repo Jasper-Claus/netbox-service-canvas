@@ -15,11 +15,17 @@ PADDING = 40
 FONT = "Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "'JetBrains Mono', Menlo, Consolas, monospace"
 
-FG = '#1d273b'
-MUTED = '#667382'
-BORDER = '#dce1e7'
-CARD = '#ffffff'
-CARD_ALT = '#f6f8fb'
+# Colours of NetBox's light and dark theme (Tabler), as used by the editor
+PALETTES = {
+    'light': {
+        'bg': '#ffffff', 'fg': '#1d273b', 'muted': '#667382', 'border': '#dce1e7', 'card': '#ffffff',
+        'card_alt': '#f6f8fb', 'app': '#faf3fb', 'net': '#f0f9f8', 'label_bg': '#ffffff', 'group_opacity': '0.08',
+    },
+    'dark': {
+        'bg': '#151f2c', 'fg': '#e6e7e9', 'muted': '#9aa0ac', 'border': '#2c3c56', 'card': '#1b2434',
+        'card_alt': '#202b3d', 'app': '#2a2438', 'net': '#16302f', 'label_bg': '#151f2c', 'group_opacity': '0.14',
+    },
+}
 STATUS_COLORS = {'active': '#2fb344', 'planned': '#17a2b8', 'disabled': '#9aa0ac'}
 DERIVED = {
     'runs_on': {'color': '#9aa0ac', 'width': 1.5, 'dash': '4 4'},
@@ -86,19 +92,19 @@ def _icon(name, x, y, size, color):
     return f'<path transform="translate({x:.1f},{y:.1f}) scale({k:.3f})" d="{d}" fill="{color}"/>'
 
 
-def _node_style(desc):
+def _node_style(desc, pal):
     """(fill, status colour, corner radius, accent on top instead of the left edge, icon colour)"""
     status = _color(((desc or {}).get('status') or {}).get('color'), STATUS_COLORS['disabled'])
     kind = (desc or {}).get('type')
     if kind == 'service':
-        return CARD_ALT, status, 14, False, status
+        return pal['card_alt'], status, 14, False, status
     if kind == 'application':
-        return '#faf3fb', status, 10, True, '#9c27b0'
+        return pal['app'], status, 10, True, '#9c27b0'
     if kind in ('prefix', 'vlan'):
-        return '#f0f9f8', '#0d9488', 6, True, '#0d9488'
+        return pal['net'], '#0d9488', 6, True, '#0d9488'
     if kind in ('ipaddress', 'circuit'):
-        return CARD, status, 14 if kind == 'circuit' else 6, False, '#e8590c'
-    return CARD, status, 6, False, status
+        return pal['card'], status, 14 if kind == 'circuit' else 6, False, '#e8590c'
+    return pal['card'], status, 6, False, status
 
 
 def _details(desc):
@@ -129,11 +135,12 @@ def _node_icon(desc):
         desc.get('type'), 'mdi-shape-outline')
 
 
-def canvas_svg(canvas, user):
+def canvas_svg(canvas, user, theme='light'):
     """
     The canvas as an SVG document. `user` limits it to the objects that user may view; None means unrestricted
-    (the public share image of a canvas, which only ever shows that canvas's own objects).
+    (the public share image of a canvas, which only ever shows that canvas's own objects). `theme`: "light" or "dark".
     """
+    pal = PALETTES.get(theme, PALETTES['light'])
     groups = {g.pk: g for g in canvas.groups.all()}
     nodes = list(canvas.nodes.select_related('object_type'))
     keys = [f'{n.object_type.app_label}.{n.object_type.model}:{n.object_id}' for n in nodes]
@@ -167,14 +174,15 @@ def canvas_svg(canvas, user):
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw:.0f}" height="{vh:.0f}" '
         f'viewBox="{vx:.0f} {vy:.0f} {vw:.0f} {vh:.0f}" font-family="{_attr(FONT)}">',
         None,  # arrowhead markers, filled in once the line colours are known
-        f'<rect x="{vx:.0f}" y="{vy:.0f}" width="{vw:.0f}" height="{vh:.0f}" fill="#ffffff"/>',
+        f'<rect x="{vx:.0f}" y="{vy:.0f}" width="{vw:.0f}" height="{vh:.0f}" fill="{pal['bg']}"/>',
     ]
 
     for g in groups.values():
         color = _color(g.color, '#607d8b')
         out.append(
             f'<rect x="{g.x:.0f}" y="{g.y:.0f}" width="{g.width:.0f}" height="{g.height:.0f}" rx="10" '
-            f'fill="{color}" fill-opacity="0.08" stroke="{color}" stroke-width="2" stroke-dasharray="7 5"/>'
+            f'fill="{color}" fill-opacity="{pal["group_opacity"]}" stroke="{color}" stroke-width="2" '
+            f'stroke-dasharray="7 5"/>'
             f'<text x="{g.x + 12:.0f}" y="{g.y + 22:.0f}" font-size="13.5" font-weight="600" fill="{color}">'
             f'{_text(g.name, 60)}</text>'
         )
@@ -239,20 +247,20 @@ def canvas_svg(canvas, user):
         label = _text(text, 48)
         width = min(len(text), 48) * 6.1 + 10
         out.append(
-            f'<rect x="{x - width / 2:.0f}" y="{y - 9:.0f}" width="{width:.0f}" height="17" rx="3" fill="#ffffff" '
-            f'fill-opacity="0.92"/>'
-            f'<text x="{x:.0f}" y="{y + 4:.0f}" font-size="11" text-anchor="middle" fill="{FG}">{label}</text>'
+            f'<rect x="{x - width / 2:.0f}" y="{y - 9:.0f}" width="{width:.0f}" height="17" rx="3" '
+            f'fill="{pal['label_bg']}" fill-opacity="0.92"/>'
+            f'<text x="{x:.0f}" y="{y + 4:.0f}" font-size="11" text-anchor="middle" fill="{pal['fg']}">{label}</text>'
         )
 
     for key, (x, y, w, h) in boxes.items():
         desc = descriptors.get(key)
-        fill, status, radius, top_accent, accent = _node_style(desc)
+        fill, status, radius, top_accent, accent = _node_style(desc, pal)
         name = desc['name'] if desc else 'Not available'
         ip_role = ((desc or {}).get('ip') or {}).get('role')
         tag = 'VIP' if ip_role == 'vip' else TYPE_LABELS.get((desc or {}).get('type'), '')
         parts = [f'<g><title>{_attr(name)}</title>',
                  f'<rect x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="{h:.0f}" rx="{radius}" fill="{fill}" '
-                 f'stroke="{BORDER}"/>']
+                 f'stroke="{pal['border']}"/>']
         if top_accent:
             parts.append(f'<path d="M {x + radius:.0f},{y + 1.5:.1f} H {x + w - radius:.0f}" stroke="{status}" '
                          f'stroke-width="4" stroke-linecap="round"/>')
@@ -262,14 +270,14 @@ def canvas_svg(canvas, user):
                          f'stroke-width="4" stroke-linecap="round"/>')
         parts.append(_icon(_node_icon(desc), x + 11, y + 9, 16, accent))
         name_room = int((w - 40 - 6 * len(tag)) / 7.4)
-        parts.append(f'<text x="{x + 32:.0f}" y="{y + 22:.0f}" font-size="13" font-weight="600" fill="{FG}">'
+        parts.append(f'<text x="{x + 32:.0f}" y="{y + 22:.0f}" font-size="13" font-weight="600" fill="{pal['fg']}">'
                      f'{_text(name, max(8, name_room))}</text>')
         if tag:
             parts.append(f'<text x="{x + w - 8:.0f}" y="{y + 21:.0f}" font-size="10" text-anchor="end" '
-                         f'fill="{MUTED}">{_text(tag, 10)}</text>')
+                         f'fill="{pal['muted']}">{_text(tag, 10)}</text>')
         for i, (text, mono) in enumerate(_details(desc)):
             family = f' font-family="{_attr(MONO)}"' if mono else ''
-            parts.append(f'<text x="{x + 12:.0f}" y="{y + 40 + i * 15:.0f}" font-size="11.5" fill="{MUTED}"'
+            parts.append(f'<text x="{x + 12:.0f}" y="{y + 40 + i * 15:.0f}" font-size="11.5" fill="{pal['muted']}"'
                          f'{family}>{_text(text, int((w - 20) / 6.3))}</text>')
         parts.append('</g>')
         out.append(''.join(parts))

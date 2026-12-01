@@ -17,6 +17,11 @@
 {% endblock extra_controls %}
 
 {% block content %}
+  <style>
+    /* Tile pictures follow the NetBox theme (light/dark); the hidden one is not loaded (loading="lazy") */
+    [data-bs-theme="dark"] .nsc-tile-light { display: none; }
+    :root:not([data-bs-theme="dark"]) .nsc-tile-dark { display: none; }
+  </style>
   {% if request.GET.view == 'table' %}
     {{ block.super }}
   {% else %}
@@ -29,10 +34,12 @@
           {% with canvas=row.record %}
             <div class="col-12 col-md-6 col-xl-4 col-xxl-3">
               <div class="card h-100">
-                <a href="{% url 'plugins:netbox_service_canvas:canvas_editor' pk=canvas.pk %}" class="d-block border-bottom bg-white rounded-top" title="{% trans 'Open editor' %}">
-                  <img src="{% url 'plugins:netbox_service_canvas:canvas_thumbnail' pk=canvas.pk %}?width=480&v={{ canvas.last_updated|date:'U' }}"
-                       alt="{{ canvas.name }}" loading="lazy" class="w-100 rounded-top"
-                       style="height: 200px; object-fit: contain; background: #fff;">
+                <a href="{% url 'plugins:netbox_service_canvas:canvas_editor' pk=canvas.pk %}" class="d-block border-bottom rounded-top" title="{% trans 'Open editor' %}">
+                  {% url 'plugins:netbox_service_canvas:canvas_thumbnail' pk=canvas.pk as thumb %}
+                  <img src="{{ thumb }}?width=480&v={{ canvas.last_updated|date:'U' }}" alt="{{ canvas.name }}" loading="lazy"
+                       class="w-100 rounded-top nsc-tile-light" style="height: 200px; object-fit: contain; background: #ffffff;">
+                  <img src="{{ thumb }}?width=480&theme=dark&v={{ canvas.last_updated|date:'U' }}" alt="{{ canvas.name }}" loading="lazy"
+                       class="w-100 rounded-top nsc-tile-dark" style="height: 200px; object-fit: contain; background: #151f2c;">
                 </a>
                 <div class="card-body d-flex flex-column">
                   <h3 class="card-title mb-1">
