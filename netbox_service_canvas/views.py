@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Case, CharField, Count, Q, Value, When
-from django.http import Http404, HttpResponse
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.translation import get_language, gettext_lazy as _
@@ -312,12 +312,24 @@ class CanvasShareImageView(View):
     Public, read-only SVG of a shared canvas (no login): only the canvas's own objects, drawn from the saved layout.
     """
 
+    # Shown instead of a broken-image icon where a revoked or regenerated link is still embedded
+    NOT_FOUND_SVG = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="60" viewBox="0 0 420 60" '
+        'font-family="Helvetica, Arial, sans-serif"><rect x="1" y="1" width="418" height="58" rx="6" fill="#f8f9fa" '
+        'stroke="#adb5bd" stroke-dasharray="6 4"/><text x="210" y="27" font-size="14" text-anchor="middle" '
+        'fill="#495057">NetBox Canvas: this image link is no longer valid</text><text x="210" y="45" font-size="11" '
+        'text-anchor="middle" fill="#868e96">It was revoked or regenerated. Ask for a new link.</text></svg>'
+    )
+
     def get(self, request, token):
-        if len(token) < 20:
-            raise Http404
-        canvas = Canvas.objects.filter(share_key=sharing.hash_token(token)).first()
+        canvas = None
+        if len(token) >= 20:
+            canvas = Canvas.objects.filter(share_key=sharing.hash_token(token)).first()
         if canvas is None:
-            raise Http404
+            response = HttpResponse(self.NOT_FOUND_SVG, content_type='image/svg+xml', status=404)
+            response['Cache-Control'] = 'no-cache, max-age=0'
+            response['X-Content-Type-Options'] = 'nosniff'
+            return response
         svg = thumbnail.canvas_svg(canvas, None)
         width = request.GET.get('width', '')
         if width.isdigit() and 100 <= int(width) <= 8000:
