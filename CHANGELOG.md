@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] – 2026-12-01
+
 ### Added
 - **Canvas tiles**: the canvas list shows tiles (picture of the canvas, name, description, site, node count, last update,
   *Open editor* / *Details*), with a *Table* toggle for NetBox's regular table (bulk edit, export). The pictures come
@@ -18,14 +20,6 @@ All notable changes to this project are documented here. The format follows
   their connections ("↗ far object · protocol").
   The image is drawn in the editor's light style (status edge, icons, type tags, details, line labels), with a
   placeholder image for revoked links.
-
-### Fixed
-- Nodes that were never resized grew with long text in the editor (every node counted as resized, because the
-  measured size was taken for a stored one), so the editor, exports and the share image disagreed. Nodes are 220 px
-  again unless resized, and a resize is saved.
-
-### Changed
-- PNG and SVG exports always use the light theme (like the PDF); in dark mode they came out with mismatched colours.
 - **Redundancy groups** for connections: connections from the same source with the same group (e.g. a gateway's
   primary and backup MGCP call agents) are alternatives, so impact analysis marks the source only when all of them are
   broken; proxies to the same target with one group keep it reachable while one works. Disabled alternatives count as
@@ -40,6 +34,14 @@ All notable changes to this project are documented here. The format follows
   setting `role_icons` ({role slug: "mdi-…"}) sets the icon for any role. NetBox's icon set has no vendor logos.
 - More application icons: router, switch, firewall, load balancer, access point, voice/VoIP, phone, server, cloud
   service, Windows, Linux, Kubernetes, Microsoft Teams, AWS, Azure.
+
+### Changed
+- PNG and SVG exports always use the light theme (like the PDF); in dark mode they came out with mismatched colours.
+
+### Fixed
+- Nodes that were never resized grew with long text in the editor (every node counted as resized, because the
+  measured size was taken for a stored one), so the editor, exports and the share image disagreed. Nodes are 220 px
+  again unless resized, and a resize is saved.
 
 ## [0.6.0] – 2026-12-01
 
@@ -236,7 +238,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/sieteunoseis/netbox-canvas/releases/tag/v0.6.0
 [0.5.1]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.4.0...v0.5.0
