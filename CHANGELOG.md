@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Networks on the canvas** ([#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)): prefixes and VLANs can be placed like other objects. "Member of" lines to them are
+  derived from NetBox: devices/VMs with an IP address in the prefix (most specific prefix on the canvas only, VRF-aware
+  like NetBox), devices/VMs with an interface in the VLAN (untagged or tagged), and a prefix's VLAN. They are shown
+  with the "runs on" lines, take part in the impact analysis (members whose networks all failed become unreachable, a
+  prefix fails with its VLAN) and **Add missing** suggests the members of a network. Networks cannot be connection
+  endpoints. Migration `0004` only widens the allowed object types of canvas nodes.
+
 ## [0.5.1] – 2026-11-28
 
 ### Fixed

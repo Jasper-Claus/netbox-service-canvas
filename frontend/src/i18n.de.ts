@@ -243,4 +243,8 @@ export const DE: Record<string, string> = {
   "Yellow": "Gelb",
   "Green": "Grün",
   "Gray": "Grau",
+  "Prefixes": "Prefixes",
+  "VLANs": "VLANs",
+  "IP network from NetBox. Devices and VMs with an IP address in it are linked automatically.": "IP-Netz aus NetBox. Devices und VMs mit einer IP-Adresse darin werden automatisch verbunden.",
+  "VLAN from NetBox. Devices and VMs with an interface in it are linked automatically.": "VLAN aus NetBox. Devices und VMs mit einem Interface darin werden automatisch verbunden.",
 };

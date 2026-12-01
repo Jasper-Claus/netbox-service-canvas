@@ -11,6 +11,7 @@ import type {
   GraphResponse,
   LayoutPayload,
   ObjectDescriptor,
+  MemberOf,
   PartOf,
   RunsOn,
   Cable,
@@ -63,6 +64,7 @@ export type FlowEdgeData =
   | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string }
   | { kind: 'runs_on'; runsOn: RunsOn }
   | { kind: 'part_of'; partOf: PartOf }
+  | { kind: 'member_of'; memberOf: MemberOf }
   | { kind: 'cable'; cable: Cable };
 export type CanvasEdge = Edge<FlowEdgeData>;
 
@@ -109,7 +111,14 @@ export const LABEL_TO_TYPE: Record<string, ObjectDescriptor['type']> = {
   'virtualization.virtualmachine': 'virtualmachine',
   'ipam.service': 'service',
   [APPLICATION_LABEL]: 'application',
+  'ipam.prefix': 'prefix',
+  'ipam.vlan': 'vlan',
 };
+
+/** Prefix and VLAN keys. */
+export function isNetworkKey(key: string): boolean {
+  return key.startsWith('ipam.prefix:') || key.startsWith('ipam.vlan:');
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Geometry
@@ -318,6 +327,21 @@ export function partOfEdge(p: PartOf): CanvasEdge {
   };
 }
 
+export function memberOfEdge(m: MemberOf): CanvasEdge {
+  return {
+    id: m.id,
+    source: m.source,
+    target: m.target,
+    type: 'straight',
+    className: 'nsc-edge-member-of',
+    style: { strokeWidth: 1.5 },
+    selectable: false,
+    focusable: false,
+    deletable: false,
+    data: { kind: 'member_of', memberOf: m },
+  };
+}
+
 /** Label of a cable edge: the interfaces at both ends, "+n" for further links between the same devices. */
 export function cableLabel(cable: Cable): string {
   if (!cable.interfaces.length) return '';
@@ -362,6 +386,9 @@ export function buildEdges(
     }
     for (const p of edges.part_of ?? []) {
       if (present.has(p.source) && present.has(p.target)) result.push(partOfEdge(p));
+    }
+    for (const m of edges.member_of ?? []) {
+      if (present.has(m.source) && present.has(m.target)) result.push(memberOfEdge(m));
     }
   }
   for (const f of edges.flows) {
@@ -604,6 +631,9 @@ export interface Impact {
  *      are unreachable as well.
  *   4. Cables: a device whose cables (on the canvas) all lead to failed or unreachable devices is unreachable, and so
  *      is everything running on it. Example: a switch fails, the servers only cabled to it become unreachable.
+ *   5. Networks: a prefix fails together with its VLAN. A device/VM whose networks (on the canvas) have all failed is
+ *      unreachable. A failing member never affects the network; connections passing through a failed network (hop)
+ *      break as in 2.
  */
 export function computeImpact(root: string, edges: GraphEdges): Impact {
   const direct = new Set<string>([root]);
@@ -622,6 +652,13 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
         changed = true;
       }
     }
+    // A prefix fails with its VLAN (a device/VM in a failed network is only unreachable, see below)
+    for (const m of edges.member_of ?? []) {
+      if (direct.has(m.target) && isNetworkKey(m.source) && !direct.has(m.source)) {
+        direct.add(m.source);
+        changed = true;
+      }
+    }
   }
 
   const failed = new Set(direct);
@@ -631,6 +668,12 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
     if (!cablePeers.has(c.target)) cablePeers.set(c.target, new Set());
     cablePeers.get(c.source)!.add(c.target);
     cablePeers.get(c.target)!.add(c.source);
+  }
+  const networksOf = new Map<string, Set<string>>();
+  for (const m of edges.member_of ?? []) {
+    if (isNetworkKey(m.source)) continue;
+    if (!networksOf.has(m.source)) networksOf.set(m.source, new Set());
+    networksOf.get(m.source)!.add(m.target);
   }
   const indirect = new Set<string>();
   const unreachable = new Set<string>();
@@ -672,6 +715,10 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
     for (const [device, peers] of cablePeers) {
       if (direct.has(device)) continue;
       if ([...peers].every((p) => direct.has(p) || unreachable.has(p)) && markUnreachable(device)) changed = true;
+    }
+    for (const [member, networks] of networksOf) {
+      if (direct.has(member)) continue;
+      if ([...networks].every((n) => direct.has(n)) && markUnreachable(member)) changed = true;
     }
     for (const r of edges.runs_on) {
       if (unreachable.has(r.target) && markUnreachable(r.source)) changed = true;

@@ -37,9 +37,16 @@ HOP_OBJECT_TYPES = (
 )
 HOP_OBJECT_MODELS = _q(HOP_OBJECT_TYPES)
 
+# Networks that can be placed on a canvas. They are not connection endpoints: their edges ("member of") are derived
+# from IP addresses, interface VLANs and Prefix.vlan.
+NETWORK_NODE_TYPES = (
+    ('ipam', 'prefix'),
+    ('ipam', 'vlan'),
+)
+
 # Objects that can be placed on a canvas
-CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES
-CANVAS_NODE_MODELS = CONNECTION_ENDPOINT_MODELS
+CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES + NETWORK_NODE_TYPES
+CANVAS_NODE_MODELS = _q(CANVAS_NODE_TYPES)
 
 PORT_MIN = 1
 PORT_MAX = 65535

@@ -54,6 +54,10 @@ the server that is only cabled to that switch is unreachable, and so are its VMs
 with a second cable to another switch stays reachable. A failing server never makes its switch unreachable as long as
 the switch has other cables.
 
+**Networks** (prefixes and VLANs on the canvas) work the same way. A device or VM whose networks on the canvas have all
+failed is marked as unreachable, and so is everything running on it. A prefix fails together with its VLAN. A failing
+member never affects the network. Connections that have the network as a hop break as described above.
+
 ## Limits
 
 - Only objects and lines on the **current canvas** are analysed. Click **Add missing** first for a complete picture.

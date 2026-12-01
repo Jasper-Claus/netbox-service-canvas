@@ -1,4 +1,7 @@
-export type ObjType = 'device' | 'virtualmachine' | 'service' | 'application';
+export type ObjType = 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan';
+
+/** Object types that are networks: placed like other objects, linked by derived "member of" edges only. */
+export const NETWORK_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan']);
 
 export interface Status {
   value: string;
@@ -28,6 +31,15 @@ export interface ApplicationInfo {
   service_keys: string[];
 }
 
+/** Prefixes and VLANs. */
+export interface NetworkInfo {
+  vrf: string | null;
+  /** Prefixes only: key of the VLAN the prefix is assigned to, if any. */
+  vlan_key: string | null;
+  /** VLANs only: the VLAN ID. */
+  vid: number | null;
+}
+
 /** Compact description of a NetBox object, as returned by the plugin's graph endpoint. */
 export interface ObjectDescriptor {
   key: string; // "<app_label>.<model>:<pk>"
@@ -40,6 +52,7 @@ export interface ObjectDescriptor {
   subtitle: string;
   service?: ServiceInfo;
   application?: ApplicationInfo;
+  network?: NetworkInfo;
   /** VMs only: key of the device the VM is pinned to in NetBox, if any. */
   host_key?: string | null;
 }
@@ -125,6 +138,13 @@ export interface PartOf {
   target: string; // application key
 }
 
+/** A device/VM in a prefix or VLAN (from its IP addresses or interface VLANs), or a prefix assigned to a VLAN. */
+export interface MemberOf {
+  id: string;
+  source: string; // device, VM or prefix key
+  target: string; // prefix or VLAN key
+}
+
 /** Physical link between two devices, from the cables documented in NetBox (merged per device pair). */
 export interface Cable {
   id: string;
@@ -144,6 +164,8 @@ export interface GraphEdges {
   part_of: PartOf[];
   flows: Flow[];
   cables?: Cable[];
+  /** Older backends do not send it. */
+  member_of?: MemberOf[];
 }
 
 export interface GraphResponse {

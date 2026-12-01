@@ -10,6 +10,8 @@ import {
   flowEdge,
   flowLabel,
   impactRole,
+  isNetworkKey,
+  LABEL_TO_TYPE,
   makeKey,
   parseKey,
   placeNew,
@@ -429,6 +431,56 @@ describe('impact analysis', () => {
     expect(hopFails.flows.has(1)).toBe(true);
     // A failing hop of a proxy connection makes its target unreachable
     expect([...computeImpact('dcim.device:4', viaHop).unreachable]).toEqual(['ipam.service:3']);
+  });
+});
+
+describe('networks', () => {
+  const VLAN = 'ipam.vlan:3';
+  const P24 = 'ipam.prefix:59';
+  const PRIV = 'ipam.prefix:4';
+  const VM1 = 'virtualization.virtualmachine:1';
+  const VM2 = 'virtualization.virtualmachine:2';
+  const edges = {
+    runs_on: [{ id: 'r1', source: 'ipam.service:1', target: VM1 }],
+    part_of: [],
+    flows: [{ ...flow, id: 1, source: 'ipam.service:2', target: 'ipam.service:9', hop_keys: [P24] }],
+    member_of: [
+      { id: 'm1', source: VM1, target: P24 },
+      { id: 'm2', source: VM2, target: P24 },
+      { id: 'm3', source: VM2, target: PRIV },
+      { id: 'm4', source: P24, target: VLAN },
+    ],
+  };
+
+  it('shows member-of edges with the structure edges', () => {
+    const present = new Set([VM1, P24, VLAN]);
+    const ids = (showRunsOn: boolean) => buildEdges(edges, present, { showRunsOn }).map((e) => e.id).sort();
+    expect(ids(true)).toEqual(['m1', 'm4']);
+    expect(ids(false)).toEqual([]);
+  });
+
+  it('makes members unreachable once all their networks failed', () => {
+    const impact = computeImpact(VLAN, edges);
+    expect([...impact.direct]).toEqual([P24]);
+    // VM1 is only in the /24 (and so is the service running on it); VM2 still has the private network
+    expect([...impact.unreachable].sort()).toEqual(['ipam.service:1', VM1].sort());
+    expect(impactRole(impact, VM2)).toBe('none');
+    // Connections through the network break
+    expect(impact.flows.has(1)).toBe(true);
+    expect(impact.indirect.has('ipam.service:2')).toBe(true);
+  });
+
+  it('does not let a failing member affect its network', () => {
+    const impact = computeImpact(VM1, edges);
+    expect(impactRole(impact, P24)).toBe('none');
+    expect(impactRole(impact, VLAN)).toBe('none');
+  });
+
+  it('keys prefixes and VLANs by their NetBox label', () => {
+    expect(LABEL_TO_TYPE['ipam.prefix']).toBe('prefix');
+    expect(LABEL_TO_TYPE['ipam.vlan']).toBe('vlan');
+    expect(isNetworkKey(P24)).toBe(true);
+    expect(isNetworkKey(VM1)).toBe(false);
   });
 });
 

@@ -7,7 +7,7 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 
 ## Sidebar
 
-- Tabs for **Devices**, **VMs**, **Services** and **Apps**, each with a search field.
+- Tabs for **Devices**, **VMs**, **Services**, **Apps**, **Prefixes** and **VLANs**, each with a search field.
 - Drag an entry onto the canvas, or click **+** next to it. Objects already on the canvas are marked.
 - **Create new** at the bottom:
   - **Device** and **VM** open the NetBox form in a new tab, because NetBox needs site, role and type. When you come
@@ -25,8 +25,8 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 | **Edit** / **View only** | Switch between edit mode and view mode (see below) |
 | **Group** | Add a group frame. Selected nodes go into it. |
 | **Auto layout** | Arrange everything from left to right. Groups stay together. |
-| **Add missing** | Add related objects that are not on the canvas yet: services of hosts, hosts of services, VMs of devices, connection peers, devices cabled to devices on the canvas (switches, routers) |
-| Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" lines, show or hide the cables (physical layer) |
+| **Add missing** | Add related objects that are not on the canvas yet: services of hosts, hosts of services, VMs of devices, connection peers, devices cabled to devices on the canvas (switches, routers), members of prefixes and VLANs on the canvas |
+| Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" and "member of" lines, show or hide the cables (physical layer) |
 | Fit / reload icons | Show the whole canvas, reload from NetBox |
 | **PNG**, **SVG**, **PDF (A4)** | Export, see [[Export]] |
 | Search field | Find an object on this canvas by name, host, IP or port. Enter or a click jumps to it and opens its panel; arrow keys move through the hits, Esc clears. |
@@ -44,6 +44,13 @@ Users without change permission on the canvas always see a grey **View only** ba
 A node is a NetBox object on the canvas: a device, VM, service or application. It shows icon, name and primary IP
 or protocol and ports (applications: version and URL). The colour shows the status of the host; services take the
 status of their host, because NetBox services have no status of their own.
+
+**Prefixes and VLANs** are networks. They have no connection dots: their lines ("member of") come from NetBox.
+A device or VM is linked to a prefix when one of its interfaces has an IP address in it (only the most specific prefix
+on the canvas, and in the same VRF; a global container prefix matches every VRF), and to a VLAN when one of its
+interfaces carries it, untagged or tagged. A prefix assigned to a VLAN is linked to that VLAN. Put the networks on one
+side and the hosts on the other to get a bus-like picture. To model traffic *through* a network, add it as a hop of the
+connection instead.
 
 Click a node to open the **node panel**:
 

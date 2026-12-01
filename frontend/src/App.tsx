@@ -64,6 +64,7 @@ import {
   type ObjectNode as ObjectNodeType,
 } from './graph';
 import { autoLayout } from './layout';
+import { NETWORK_TYPES } from './types';
 import type { EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, ObjectDescriptor, Snapshot } from './types';
 import { downloadDataUrl, slugify } from './util';
 import { locale, t } from './i18n';
@@ -580,9 +581,12 @@ function Editor({ config }: { config: EditorConfig }) {
     return node && isObjectNode(node) ? node.data.desc : null;
   }, []);
 
-  const isValidConnection = useCallback((c: Connection | Edge) => (
-    c.source !== c.target && !!descriptorFor(c.source) && !!descriptorFor(c.target)
-  ), [descriptorFor]);
+  const isValidConnection = useCallback((c: Connection | Edge) => {
+    const source = descriptorFor(c.source);
+    const target = descriptorFor(c.target);
+    return c.source !== c.target && !!source && !!target
+      && !NETWORK_TYPES.has(source.type) && !NETWORK_TYPES.has(target.type);
+  }, [descriptorFor]);
 
   const onConnect = useCallback((c: Connection) => {
     const source = descriptorFor(c.source);

@@ -4,10 +4,11 @@ from rest_framework import status
 
 from core.models import ObjectChange
 from dcim.models import Cable, Interface
-from ipam.models import VRF
+from ipam.choices import PrefixStatusChoices
+from ipam.models import VLAN, VRF, IPAddress, Prefix
 from users.models import ObjectPermission
 from utilities.testing import APITestCase, APIViewTestCases
-from virtualization.models import VirtualMachine
+from virtualization.models import VirtualMachine, VMInterface
 
 from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 from .utils import create_base_objects, create_connection, create_test_device
@@ -632,3 +633,110 @@ class VirtualMachineHostGraphAPITest(APITestCase):
         self.grant_view()
         data = self.get(self.canvas_with(self.o['vm1']), 'missing')
         self.assertEqual(set(data['objects']), {self.device, f"ipam.service:{self.o['prometheus'].pk}"})
+
+
+class NetworkGraphAPITest(APITestCase):
+    """
+    Prefix and VLAN nodes: descriptors, derived "member of" edges and "add missing".
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.vlan = VLAN.objects.create(vid=370, name='UC-Servers')
+        cls.p16 = Prefix.objects.create(prefix='10.150.0.0/16', status=PrefixStatusChoices.STATUS_CONTAINER)
+        cls.p24 = Prefix.objects.create(prefix='10.150.20.0/24', vlan=cls.vlan, description='UC')
+        cls.other = Prefix.objects.create(prefix='10.80.20.0/24')
+        cls.iface = Interface.objects.create(
+            device=cls.o['device1'], name='eth0', type='1000base-t', mode='access', untagged_vlan=cls.vlan,
+        )
+        cls.vmiface = VMInterface.objects.create(virtual_machine=cls.o['vm1'], name='eth0', mode='tagged')
+        cls.vmiface.tagged_vlans.add(cls.vlan)
+        IPAddress.objects.create(address='10.150.20.10/24', assigned_object=cls.iface)
+        IPAddress.objects.create(address='10.150.20.11/24', assigned_object=cls.vmiface)
+        cls.device = f"dcim.device:{cls.o['device1'].pk}"
+        cls.vm = f"virtualization.virtualmachine:{cls.o['vm1'].pk}"
+        cls.k16 = f'ipam.prefix:{cls.p16.pk}'
+        cls.k24 = f'ipam.prefix:{cls.p24.pk}'
+        cls.kvlan = f'ipam.vlan:{cls.vlan.pk}'
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine',
+            'ipam.view_prefix', 'ipam.view_vlan', 'ipam.view_ipaddress',
+        )
+
+    def canvas_with(self, *objects):
+        canvas = Canvas.objects.create(name=f'Canvas {Canvas.objects.count() + 1}')
+        for obj in objects:
+            node = CanvasNode(canvas=canvas, object=obj, x=0, y=0)
+            node.full_clean()
+            node.save()
+        return canvas
+
+    def get(self, canvas, action):
+        url = reverse(f'{NAMESPACE}-api:canvas-{action}', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def member_of(self, data):
+        return {(e['source'], e['target']) for e in data['edges']['member_of']}
+
+    def test_descriptors(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.p24, self.vlan), 'graph')
+        prefix = data['objects'][self.k24]
+        self.assertEqual(prefix['type'], 'prefix')
+        self.assertEqual(prefix['name'], '10.150.20.0/24')
+        self.assertEqual(prefix['network']['vlan_key'], self.kvlan)
+        vlan = data['objects'][self.kvlan]
+        self.assertEqual(vlan['type'], 'vlan')
+        self.assertEqual(vlan['network']['vid'], 370)
+        self.assertIn('VLAN 370', vlan['subtitle'])
+
+    def test_member_of_most_specific_prefix(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.o['vm1'], self.p16, self.p24), 'graph')
+        self.assertEqual(self.member_of(data), {(self.device, self.k24), (self.vm, self.k24)})
+
+    def test_member_of_container_prefix(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.p16), 'graph')
+        self.assertEqual(self.member_of(data), {(self.device, self.k16)})
+
+    def test_member_of_respects_vrf(self):
+        self.grant_view()
+        IPAddress.objects.filter(assigned_object_id=self.iface.pk).update(vrf=VRF.objects.create(name='Other'))
+        data = self.get(self.canvas_with(self.o['device1'], self.p24, self.p16), 'graph')
+        # Not in the global /24 any more, but a global container matches every VRF
+        self.assertEqual(self.member_of(data), {(self.device, self.k16)})
+
+    def test_member_of_vlan(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.o['vm1'], self.p24, self.vlan), 'graph')
+        self.assertEqual(self.member_of(data), {
+            (self.device, self.k24), (self.vm, self.k24),
+            (self.device, self.kvlan), (self.vm, self.kvlan), (self.k24, self.kvlan),
+        })
+
+    def test_no_member_of_without_networks(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.o['vm1']), 'graph')
+        self.assertEqual(data['edges']['member_of'], [])
+
+    def test_missing_members_of_prefix(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.p24), 'missing')
+        self.assertEqual(set(data['objects']), {self.device, self.vm, self.kvlan})
+
+    def test_missing_members_of_vlan(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.vlan), 'missing')
+        self.assertEqual(set(data['objects']), {self.device, self.vm, self.k24})
+
+    def test_deleting_prefix_removes_node(self):
+        canvas = self.canvas_with(self.other)
+        self.other.delete()
+        self.assertFalse(canvas.nodes.exists())

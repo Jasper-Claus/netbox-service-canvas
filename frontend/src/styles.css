@@ -428,7 +428,7 @@
 }
 .nsc-root .nsc-type-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.3rem;
 }
 .nsc-root .nsc-type-grid button {
@@ -789,6 +789,19 @@
 .nsc-root .nsc-node-sub a {
   color: var(--nsc-primary);
   text-decoration: none;
+}
+.nsc-root .nsc-edge-member-of .react-flow__edge-path {
+  stroke: #0d9488;
+  opacity: 0.75;
+}
+.nsc-root .nsc-node-prefix,
+.nsc-root .nsc-node-vlan {
+  border-top: 3px solid #0d9488;
+  background: color-mix(in srgb, #0d9488 6%, var(--nsc-card));
+}
+.nsc-root .nsc-node-prefix .nsc-node-head .mdi,
+.nsc-root .nsc-node-vlan .nsc-node-head .mdi {
+  color: #0d9488;
 }
 .nsc-root .nsc-edge-part-of .react-flow__edge-path {
   stroke: #9c27b0;

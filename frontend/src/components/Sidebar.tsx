@@ -11,6 +11,8 @@ const TYPES: Array<{ label: string; title: string; icon: string }> = [
   { label: 'virtualization.virtualmachine', title: 'VMs', icon: 'mdi-monitor' },
   { label: 'ipam.service', title: 'Services', icon: 'mdi-cog-outline' },
   { label: APPLICATION_LABEL, title: 'Apps', icon: 'mdi-apps' },
+  { label: 'ipam.prefix', title: 'Prefixes', icon: 'mdi-ip-network-outline' },
+  { label: 'ipam.vlan', title: 'VLANs', icon: 'mdi-lan' },
 ];
 
 /** NetBox pages for objects the editor cannot create itself (they need site, role, type …). */
@@ -36,6 +38,8 @@ type Result = BriefObject & {
   status?: { label?: string } | string;
   version?: string;
   description?: string;
+  vid?: number;
+  vrf?: { display?: string } | null;
 };
 
 function secondLine(type: string, r: Result): string {
@@ -48,6 +52,12 @@ function secondLine(type: string, r: Result): string {
   if (type === APPLICATION_LABEL) {
     const status = typeof r.status === 'object' ? r.status?.label : r.status;
     return [r.version ? `v${r.version}` : '', status ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'ipam.vlan') {
+    return [r.vid !== undefined ? `VLAN ${r.vid}` : '', r.description ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'ipam.prefix') {
+    return [r.vrf?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');
   }
   return r.description ?? '';
 }

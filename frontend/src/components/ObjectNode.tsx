@@ -2,6 +2,7 @@ import { Handle, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
 import type { ObjectNode as ObjectNodeType } from '../graph';
 import { useEditor } from '../context';
+import { NETWORK_TYPES } from '../types';
 import { t } from '../i18n';
 
 export const NODE_ICONS: Record<string, string> = {
@@ -9,6 +10,8 @@ export const NODE_ICONS: Record<string, string> = {
   virtualmachine: 'mdi-monitor',
   service: 'mdi-cog-outline',
   application: 'mdi-apps',
+  prefix: 'mdi-ip-network-outline',
+  vlan: 'mdi-lan',
 };
 
 export const NODE_TYPE_LABELS: Record<string, string> = {
@@ -16,6 +19,8 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   virtualmachine: 'VM',
   service: 'Service',
   application: 'App',
+  prefix: 'Prefix',
+  vlan: 'VLAN',
 };
 
 /** NetBox color names (ColorChoices) used by status choices, mapped to Tabler CSS variables. */
@@ -36,7 +41,9 @@ function ObjectNodeComponent({ data, selected }: NodeProps<ObjectNodeType>) {
       </button>
     </NodeToolbar>
   );
-  const connectable = !readOnly && (perms.add_connection || perms.change_service);
+  // Networks only get derived "member of" edges, no connections
+  const connectable = !readOnly && (perms.add_connection || perms.change_service)
+    && !(desc && NETWORK_TYPES.has(desc.type));
   const impactClass = data.impact ? ` nsc-impact-${data.impact}` : '';
 
   if (!desc) {

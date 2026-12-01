@@ -221,6 +221,10 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   Minimap und automatisches Speichern.
 - **Biegbare, farbige Linien**: die +-Punkte einer ausgewählten Linie ziehen, um sie um andere Knoten herumzuführen,
   und pro Linie und Canvas eine Farbe wählen.
+- **Netze**: Prefixes und VLANs auf die Canvas legen. Devices und VMs mit einer IP-Adresse im Prefix oder einem
+  Interface im VLAN werden automatisch damit verbunden („gehört zu“), ein Prefix mit seinem VLAN. Es zählt nur der
+  spezifischste Prefix auf der Canvas, ein /16 und ein /24 bekommen also nicht beide eine Linie. **Fehlende ergänzen**
+  holt bei einem Netz seine Mitglieder dazu.
 - **Kabel-Ebene**: die in NetBox dokumentierten Kabel werden zwischen Devices gezeichnet, mit den Interface-Namen als
   Beschriftung. Wege über Patchpanels zählen als eine Verbindung. In der Werkzeugleiste ein- und ausschaltbar.
 - **Suche** in der Werkzeugleiste: ein Objekt nach Name, Host, IP oder Port finden und hinspringen.
@@ -233,8 +237,9 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   - **fällt mit aus** (rot): Services und VMs auf dem ausgefallenen Host,
   - **abhängig betroffen** (orange): alles, was einen davon braucht oder dessen Verbindung über einen ausgefallenen
     Hop läuft,
-  - **nicht erreichbar** (gelb): alles hinter einem ausgefallenen Proxy oder hinter einem Switch, an dem es als
-    einziges Kabel hing.
+  - **nicht erreichbar** (gelb): alles hinter einem ausgefallenen Proxy, hinter einem Switch, an dem es als
+    einziges Kabel hing, oder dessen Netze auf der Canvas alle ausgefallen sind. Ein Prefix fällt mit seinem VLAN aus;
+    ein ausfallendes Mitglied reißt nie ein Netz mit.
 - Alles stammt aus der Dokumentation in NetBox. Nichts wird angepingt oder gemessen, siehe
   [Was es nicht ist](#was-es-nicht-ist).
 

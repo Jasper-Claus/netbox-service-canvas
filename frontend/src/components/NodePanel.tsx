@@ -35,6 +35,8 @@ const TYPE_HINTS: Record<string, string> = {
   virtualmachine: 'Virtual machine from NetBox.',
   service: 'A port/protocol on exactly one host (NetBox service).',
   application: 'Software as a whole, made of one or more services.',
+  prefix: 'IP network from NetBox. Devices and VMs with an IP address in it are linked automatically.',
+  vlan: 'VLAN from NetBox. Devices and VMs with an interface in it are linked automatically.',
 };
 
 function editUrl(desc: ObjectDescriptor): string {
@@ -314,6 +316,8 @@ export function NodePanel({
                   <dd>{desc.application.service_keys.length}</dd>
                 </>
               )}
+              {desc.network?.vid != null && (<><dt>VID</dt><dd>{desc.network.vid}</dd></>)}
+              {desc.network?.vrf && (<><dt>VRF</dt><dd>{desc.network.vrf}</dd></>)}
               {desc.primary_ip && (<><dt>IP</dt><dd className="font-monospace">{desc.primary_ip}</dd></>)}
               {desc.subtitle && !desc.service && !desc.application && (<><dt>Info</dt><dd>{desc.subtitle}</dd></>)}
             </dl>
