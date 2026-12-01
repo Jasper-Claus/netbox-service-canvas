@@ -311,6 +311,16 @@ class CanvasEditorViewTest(TestCase):
         with override_settings(PLUGINS_CONFIG={**settings.PLUGINS_CONFIG, 'netbox_service_canvas': plugin_config}):
             self.assertEqual(self.client.get(self.url()).context['editor_config']['edge_line_style'], 'curved')
 
+    def test_detail_page_preview(self):
+        self.add_permissions('netbox_service_canvas.view_canvas')
+        response = self.client.get(self.canvas.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        config = response.context['editor_config']
+        self.assertTrue(config['preview'])
+        self.assertEqual(config['urls']['editor'], self.url())
+        self.assertContains(response, 'id="nsc-preview-config"')
+        self.assertFalse(self.client.get(self.url()).context['editor_config']['preview'])
+
     def test_editor_protocols(self):
         self.add_permissions('netbox_service_canvas.view_canvas')
         protocols = self.client.get(self.url()).context['editor_config']['protocols']

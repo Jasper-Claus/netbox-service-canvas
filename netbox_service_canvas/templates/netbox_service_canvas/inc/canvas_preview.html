@@ -1,0 +1,15 @@
+{% extends "ui/panels/_base.html" %}
+{% load static i18n %}
+{% comment %}
+  Read-only preview of the canvas on its detail page: the editor bundle mounted in preview mode.
+{% endcomment %}
+
+{% block panel_content %}
+  <link rel="stylesheet" href="{% static 'netbox_service_canvas/dist/canvas.css' %}">
+  {{ editor_config|json_script:"nsc-preview-config" }}
+  <div id="nsc-canvas-root" class="nsc-root nsc-preview-root" data-config-id="nsc-preview-config">
+    <noscript>{% trans "The canvas preview requires JavaScript." %}</noscript>
+    <div class="nsc-loading text-muted p-4">{% trans "Loading canvas…" %}</div>
+  </div>
+  <script type="module" src="{% static 'netbox_service_canvas/dist/canvas.js' %}"></script>
+{% endblock panel_content %}

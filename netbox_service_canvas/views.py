@@ -9,7 +9,7 @@ from ipam.models import Service
 from ipam.tables import ServiceTable
 from netbox.plugins import get_plugin_config
 from netbox.ui import actions, layout
-from netbox.ui.panels import CommentsPanel, ObjectsTablePanel
+from netbox.ui.panels import CommentsPanel, ObjectsTablePanel, TemplatePanel
 from netbox.views import generic
 from utilities.views import ViewTab, register_model_view
 from virtualization.models import VirtualMachine
@@ -265,7 +265,13 @@ class CanvasView(generic.ObjectView):
             TagsPanel(),
             CommentsPanel(),
         ],
+        bottom_panels=[
+            TemplatePanel('netbox_service_canvas/inc/canvas_preview.html', title=_('Preview')),
+        ],
     )
+
+    def get_extra_context(self, request, instance):
+        return {'editor_config': editor_config(request, instance, preview=True)}
 
 
 @register_model_view(Canvas, 'add', detail=False)
@@ -409,54 +415,64 @@ class CanvasEditorView(generic.ObjectView):
     )
 
     def get_extra_context(self, request, instance):
-        user = request.user
-        can_change_canvas = Canvas.objects.restrict(user, 'change').filter(pk=instance.pk).exists()
+        return {'editor_config': editor_config(request, instance)}
 
-        def has(perm):
-            return user.has_perm(perm)
 
-        config = {
-            'canvas': {
-                'id': instance.pk,
-                'name': instance.name,
-                'site_id': instance.site_id,
-                'cluster_id': instance.cluster_id,
-            },
-            'urls': {
-                'api': reverse('api-root'),
-                'plugin_api': reverse('plugins-api:netbox_service_canvas-api:api-root'),
-                'canvas': instance.get_absolute_url(),
-            },
-            'grid_size': get_plugin_config('netbox_service_canvas', 'grid_size'),
-            'edge_line_style': _edge_line_style(),
-            # Connection protocols including FIELD_CHOICES extensions from the NetBox configuration
-            'protocols': [[value, str(label)] for value, label in ConnectionProtocolChoices],
-            # Active NetBox UI language (user preference); the editor ships English and German texts
-            'language': get_language() or 'en',
-            'perms': {
-                'change_canvas': can_change_canvas,
-                'edit_layout': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
-                    'add_canvasnode', 'change_canvasnode', 'delete_canvasnode',
-                )),
-                'edit_groups': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
-                    'add_canvasgroup', 'change_canvasgroup', 'delete_canvasgroup',
-                )),
-                'add_connection': has('netbox_service_canvas.add_serviceconnection'),
-                'change_connection': has('netbox_service_canvas.change_serviceconnection'),
-                'delete_connection': has('netbox_service_canvas.delete_serviceconnection'),
-                'add_hop': has('netbox_service_canvas.add_connectionhop'),
-                'change_hop': has('netbox_service_canvas.change_connectionhop'),
-                'delete_hop': has('netbox_service_canvas.delete_connectionhop'),
-                'add_service': has('ipam.add_service'),
-                'change_service': has('ipam.change_service'),
-                'add_device': has('dcim.add_device'),
-                'add_virtualmachine': has('virtualization.add_virtualmachine'),
-                'add_application': has('netbox_service_canvas.add_application'),
-                'change_application': has('netbox_service_canvas.change_application'),
-                'edit_notes': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
-                    'add_canvasnote', 'change_canvasnote', 'delete_canvasnote',
-                )),
-            },
-            'focus': request.GET.get('focus', ''),
-        }
-        return {'editor_config': config}
+def editor_config(request, instance, preview=False):
+    """
+    Configuration of the React editor (rendered with json_script). `preview` mounts it read-only, without toolbar,
+    sidebar and panels, for the preview on the canvas detail page.
+    """
+    user = request.user
+    can_change_canvas = Canvas.objects.restrict(user, 'change').filter(pk=instance.pk).exists()
+
+    def has(perm):
+        return user.has_perm(perm)
+
+    config = {
+        'canvas': {
+            'id': instance.pk,
+            'name': instance.name,
+            'site_id': instance.site_id,
+            'cluster_id': instance.cluster_id,
+        },
+        'urls': {
+            'api': reverse('api-root'),
+            'plugin_api': reverse('plugins-api:netbox_service_canvas-api:api-root'),
+            'canvas': instance.get_absolute_url(),
+        },
+        'grid_size': get_plugin_config('netbox_service_canvas', 'grid_size'),
+        'edge_line_style': _edge_line_style(),
+        # Connection protocols including FIELD_CHOICES extensions from the NetBox configuration
+        'protocols': [[value, str(label)] for value, label in ConnectionProtocolChoices],
+        # Active NetBox UI language (user preference); the editor ships English and German texts
+        'language': get_language() or 'en',
+        'perms': {
+            'change_canvas': can_change_canvas,
+            'edit_layout': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
+                'add_canvasnode', 'change_canvasnode', 'delete_canvasnode',
+            )),
+            'edit_groups': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
+                'add_canvasgroup', 'change_canvasgroup', 'delete_canvasgroup',
+            )),
+            'add_connection': has('netbox_service_canvas.add_serviceconnection'),
+            'change_connection': has('netbox_service_canvas.change_serviceconnection'),
+            'delete_connection': has('netbox_service_canvas.delete_serviceconnection'),
+            'add_hop': has('netbox_service_canvas.add_connectionhop'),
+            'change_hop': has('netbox_service_canvas.change_connectionhop'),
+            'delete_hop': has('netbox_service_canvas.delete_connectionhop'),
+            'add_service': has('ipam.add_service'),
+            'change_service': has('ipam.change_service'),
+            'add_device': has('dcim.add_device'),
+            'add_virtualmachine': has('virtualization.add_virtualmachine'),
+            'add_application': has('netbox_service_canvas.add_application'),
+            'change_application': has('netbox_service_canvas.change_application'),
+            'edit_notes': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
+                'add_canvasnote', 'change_canvasnote', 'delete_canvasnote',
+            )),
+        },
+        'focus': request.GET.get('focus', ''),
+    }
+    config['urls']['editor'] = reverse('plugins:netbox_service_canvas:canvas_editor', args=[instance.pk])
+    config['preview'] = preview
+    return config

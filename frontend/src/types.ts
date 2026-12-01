@@ -218,12 +218,14 @@ export interface Perms {
 
 export interface EditorConfig {
   canvas: { id: number; name: string; site_id: number | null; cluster_id: number | null };
-  urls: { api: string; plugin_api: string; canvas: string };
+  urls: { api: string; plugin_api: string; canvas: string; editor?: string };
   grid_size: number;
   /** Default shape of connection lines (plugin setting). Older configs may not have it. */
   edge_line_style?: LineShape;
   /** Connection protocols [value, label], including FIELD_CHOICES extensions. Older backends do not send it. */
   protocols?: Array<[string, string]>;
+  /** Read-only preview on the canvas detail page: no toolbar, sidebar or panels. */
+  preview?: boolean;
   perms: Perms;
   focus: string;
   /** NetBox UI language of the user, e.g. "en" or "de". Older configs may not have it. */

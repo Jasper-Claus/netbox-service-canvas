@@ -1131,3 +1131,13 @@
 .nsc-root .nsc-legend-line.cable {
   border-top: 3px solid #7c8aa0;
 }
+
+/* Read-only preview on the canvas detail page (inside a NetBox card) */
+.nsc-root.nsc-preview-root .nsc-editor {
+  height: 480px;
+  border: 0;
+  border-radius: 0;
+}
+.nsc-root.nsc-preview-root .nsc-legend .btn {
+  color: #fff;
+}

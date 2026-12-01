@@ -249,6 +249,7 @@ export const DE: Record<string, string> = {
   "Yellow": "Gelb",
   "Green": "Grün",
   "Gray": "Grau",
+  "Open editor": "Editor öffnen",
   "VIPs": "VIPs",
   "Circuits": "Leitungen",
   "Circuit": "Leitung",

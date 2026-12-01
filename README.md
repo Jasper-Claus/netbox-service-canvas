@@ -277,6 +277,7 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 
 ### Share it and stay in NetBox
 
+- **Preview** on the canvas page: the drawing read-only, one click to the editor.
 - **Export** as PNG, SVG, a printable A4 PDF with title, date and legend, or an **Excalidraw** scene to whiteboard
   a copy.
 - **Integrated into NetBox**: lists, filters, CSV import, global search, REST API, GraphQL and change log for all

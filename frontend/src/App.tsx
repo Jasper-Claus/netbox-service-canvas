@@ -156,7 +156,8 @@ function Editor({ config }: { config: EditorConfig }) {
   const [busy, setBusy] = useState(false);
 
   const [readOnlyPref, toggleReadOnly] = useStoredFlag(`${storagePrefix}readonly`, false);
-  const readOnly = !canEdit || readOnlyPref;
+  const preview = !!config.preview;
+  const readOnly = preview || !canEdit || readOnlyPref;
   const layoutEditable = !readOnly && canEditLayout;
   const notesEditable = !readOnly && perms.edit_notes;
   const [autosave, toggleAutosave] = useStoredFlag('nsc:autosave', true);
@@ -915,8 +916,8 @@ function Editor({ config }: { config: EditorConfig }) {
 
   return (
     <EditorContext.Provider value={contextValue}>
-      <div className={`nsc-editor${readOnly ? ' nsc-readonly' : ''}`} data-color-mode={colorMode}>
-        <Toolbar
+      <div className={`nsc-editor${readOnly ? ' nsc-readonly' : ''}${preview ? ' nsc-preview' : ''}`} data-color-mode={colorMode}>
+        {!preview && <Toolbar
           readOnly={readOnly}
           canEdit={canEdit}
           canEditLayout={canEditLayout}
@@ -955,9 +956,9 @@ function Editor({ config }: { config: EditorConfig }) {
           busy={busy || loading}
           searchObjects={searchable}
           onSearchPick={focusObject}
-        />
+        />}
         <div className="nsc-body">
-          {sidebar && (
+          {!preview && sidebar && (
             <Sidebar
               placed={placedKeys}
               onAdd={addAtCenter}
@@ -1014,13 +1015,16 @@ function Editor({ config }: { config: EditorConfig }) {
               minZoom={0.1}
               maxZoom={2.5}
               onlyRenderVisibleElements={nodes.length > 300}
+              // In the preview the mouse wheel scrolls the NetBox page, not the canvas
+              zoomOnScroll={!preview}
+              preventScrolling={!preview}
             >
               <Background variant={BackgroundVariant.Dots} gap={grid * 2} size={1} />
               <Controls showInteractive={false} />
-              {minimap && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
+              {minimap && !preview && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
             </ReactFlow>
           </div>
-          {selectedFlow && (
+          {!preview && selectedFlow && (
             <EdgePanel
               key={selectedFlow.id}
               flow={selectedFlow}
@@ -1032,7 +1036,7 @@ function Editor({ config }: { config: EditorConfig }) {
               onChanged={() => void refreshGraph()}
             />
           )}
-          {!selectedFlow && selectedNodeDesc && (
+          {!preview && !selectedFlow && selectedNodeDesc && (
             <NodePanel
               key={selectedNodeDesc.key}
               desc={selectedNodeDesc}
@@ -1070,7 +1074,13 @@ function Editor({ config }: { config: EditorConfig }) {
               <span><span className="nsc-legend-dot" style={{ background: '#f59f00' }} /> {t('unreachable (behind a failed proxy or switch)')}</span>
             </>
           )}
-          <span className="ms-auto">{t('Tip: click a node or connection to edit it')}</span>
+          {preview ? (
+            <a className="ms-auto btn btn-sm btn-primary" href={config.urls.editor ?? `${config.urls.canvas}editor/`}>
+              <i className="mdi mdi-pencil-ruler" /> {t('Open editor')}
+            </a>
+          ) : (
+            <span className="ms-auto">{t('Tip: click a node or connection to edit it')}</span>
+          )}
         </div>
         {pendingConnect && (
           <ConnectDialog

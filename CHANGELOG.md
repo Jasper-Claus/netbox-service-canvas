@@ -13,6 +13,9 @@ module (`netbox_service_canvas`), the URLs and the database tables are unchanged
 switch packages and run `migrate`.
 
 ### Added
+- **Canvas preview** on the canvas detail page: the drawing is shown read-only (zoom with the buttons, pan by
+  dragging; the mouse wheel keeps scrolling the page) with an *Open editor* button, so a canvas can be looked at
+  without opening the editor.
 - Connection protocols **SIP** and **MGCP** (the editor suggests them for ports 5060/5061 and 2427/2727). The protocol
   list is extensible with NetBox's `FIELD_CHOICES` (`netbox_service_canvas.ServiceConnection.protocol+`), and the
   editor now takes the list from the server, so added protocols appear there too.
