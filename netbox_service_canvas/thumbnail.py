@@ -120,11 +120,27 @@ def canvas_svg(canvas, user):
     for kind in ('cables', 'runs_on', 'part_of', 'member_of'):
         for edge in edges.get(kind, []):
             line(edge['source'], edge['target'], DERIVED_COLORS[kind], dashed=kind != 'cables')
+    labels = []
+    for portal in edges.get('portals', []):
+        flow = portal['flow']
+        color = FLOW_COLORS.get(flow['status'], FLOW_COLORS['active'])
+        line(portal['source'], portal['target'], color, dashed=True, arrow=True)
+        if portal['source'] in boxes and portal['target'] in boxes:
+            sx, sy, sw, sh = boxes[portal['source']]
+            tx, ty, _tw, th = boxes[portal['target']]
+            x1, y1, x2, y2 = sx + sw, sy + sh / 2, tx, ty + th / 2
+            port = f" {flow['port']}" if flow.get('port') else ''
+            text = f"↗ {portal['far_name']} · {flow.get('protocol_label') or flow['protocol']}{port}"
+            labels.append((x1 + (x2 - x1) * 0.7, y1 + (y2 - y1) * 0.7 - 4, color, text))
     for flow in edges.get('flows', []):
         style = styles.get(str(flow['id'])) or {}
         color = _color(style.get('color'), FLOW_COLORS.get(flow['status'], FLOW_COLORS['active']))
         line(flow['source'], flow['target'], color, dashed=flow['status'] != 'active', arrow=True,
              points=style.get('points') or ())
+
+    for x, y, color, text in labels:
+        out.append(f'<text x="{x:.0f}" y="{y:.0f}" font-size="11" text-anchor="middle" fill="{color}" '
+                   f'stroke="#ffffff" stroke-width="3" paint-order="stroke">{_text(text, 40)}</text>')
 
     for key, (x, y, w, h) in boxes.items():
         desc = descriptors.get(key)
@@ -156,3 +172,14 @@ def canvas_svg(canvas, user):
     ) + '</defs>'
     out.append('</svg>')
     return '\n'.join(out)
+
+
+def scale(svg, width):
+    """Set the displayed width of an SVG made by canvas_svg() (height follows, the drawing is scaled, not cropped)."""
+    import re
+    match = re.match(r'<svg [^>]*width="(\d+)" height="(\d+)"', svg)
+    if not match:
+        return svg
+    old_w, old_h = int(match.group(1)), int(match.group(2))
+    height = round(old_h * width / old_w) if old_w else old_h
+    return svg.replace(f'width="{old_w}" height="{old_h}"', f'width="{width}" height="{height}"', 1)

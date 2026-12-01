@@ -428,6 +428,30 @@ class CanvasShareImageTest(TestCase):
         self.assertHttpStatus(self.client.get(self.image_url('a' * 32)), 404)
         self.assertHttpStatus(self.client.get(self.image_url('b' * 32)), 200)
 
+    def test_link_shown_once_with_copy_button(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        self.create('c' * 32)
+        page = self.client.get(self.canvas.get_absolute_url())
+        self.assertContains(page, self.image_url('c' * 32))
+        self.assertContains(page, 'nsc-share-copy')
+        self.assertNotContains(self.client.get(self.canvas.get_absolute_url()), self.image_url('c' * 32))
+
+    def test_width_parameter(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        self.create('d' * 32)
+        svg = self.client.get(self.image_url('d' * 32) + '?width=500').content.decode()
+        self.assertRegex(svg.split('>', 1)[0], r'width="500" height="\d+"')
+
+    def test_portal_lines_in_image(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        other = Canvas.objects.create(name='Far side')
+        CanvasNode.objects.create(canvas=other, object=self.o['vm1'], x=0, y=0)
+        CanvasNode.objects.create(canvas=self.canvas, object=other, x=800, y=200)
+        create_connection(self.o['device2'], self.o['vm1'])
+        self.create('e' * 32)
+        svg = self.client.get(self.image_url('e' * 32)).content.decode()
+        self.assertIn('↗ VM 1', svg)
+
     def test_requires_change_permission(self):
         self.add_permissions('netbox_service_canvas.view_canvas')
         self.assertHttpStatus(self.create(), 404)

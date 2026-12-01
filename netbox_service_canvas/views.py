@@ -4,7 +4,6 @@ from django.db.models import Case, CharField, Count, Q, Value, When
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils.html import format_html
 from django.utils.translation import get_language, gettext_lazy as _
 from django.views import View
 
@@ -278,7 +277,11 @@ class CanvasView(generic.ObjectView):
 
     def get_extra_context(self, request, instance):
         can_change = Canvas.objects.restrict(request.user, 'change').filter(pk=instance.pk).exists()
-        return {'editor_config': editor_config(request, instance, preview=True), 'can_share': can_change}
+        return {
+            'editor_config': editor_config(request, instance, preview=True),
+            'can_share': can_change,
+            'new_share_url': request.session.pop(f'nsc_share_url_{instance.pk}', None),
+        }
 
 
 @register_model_view(Canvas, 'share', path='share')
@@ -294,12 +297,9 @@ class CanvasShareView(ConditionalLoginRequiredMixin, View):
             canvas.share_key = key
             canvas.save()
             url = request.build_absolute_uri(reverse('plugins:netbox_service_canvas:canvas_share_image', args=[token]))
-            messages.success(request, format_html(
-                '{} <code class="user-select-all">{}</code><br>{}',
-                _('Share image link (shown only now, copy it):'), url,
-                _('Confluence: Insert → Image → From the web. Jira: !link! in wiki markup. Anyone with the link sees '
-                  'this canvas (names, IPs, connections).'),
-            ))
+            # Shown once in the Share image panel (with a copy button), then gone: only the hash is stored
+            request.session[f'nsc_share_url_{canvas.pk}'] = url
+            messages.success(request, _('Share image link created. Copy it from the Share image panel below.'))
         elif action == 'revoke' and canvas.share_key:
             canvas.share_key = ''
             canvas.save()
@@ -318,7 +318,11 @@ class CanvasShareImageView(View):
         canvas = Canvas.objects.filter(share_key=sharing.hash_token(token)).first()
         if canvas is None:
             raise Http404
-        response = HttpResponse(thumbnail.canvas_svg(canvas, None), content_type='image/svg+xml')
+        svg = thumbnail.canvas_svg(canvas, None)
+        width = request.GET.get('width', '')
+        if width.isdigit() and 100 <= int(width) <= 8000:
+            svg = thumbnail.scale(svg, int(width))
+        response = HttpResponse(svg, content_type='image/svg+xml')
         response['Cache-Control'] = 'no-cache, max-age=0'
         response['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
         response['X-Content-Type-Options'] = 'nosniff'

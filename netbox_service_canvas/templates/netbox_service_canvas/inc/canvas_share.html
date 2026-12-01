@@ -10,6 +10,27 @@
       <p class="mb-2"><span class="badge text-bg-secondary">{% trans "Not shared" %}</span>
         {% trans "Create a link to an SVG image of this canvas for wiki or Jira pages. It needs no login and always shows the current layout." %}</p>
     {% endif %}
+    {% if new_share_url %}
+      <div class="alert alert-success py-2">
+        <div class="mb-1">{% trans "New share image link (shown only now):" %}</div>
+        <div class="input-group input-group-sm">
+          <input type="text" class="form-control font-monospace" id="nsc-share-url" value="{{ new_share_url }}" readonly>
+          <button type="button" class="btn btn-primary" id="nsc-share-copy"><i class="mdi mdi-content-copy"></i> {% trans "Copy" %}</button>
+        </div>
+        <div class="form-text">{% trans "Confluence: Insert → Image → From the web. Jira: !link! in wiki markup. Add ?width=900 to set the size." %}</div>
+      </div>
+      <script>
+        document.getElementById('nsc-share-copy').addEventListener('click', function () {
+          var input = document.getElementById('nsc-share-url');
+          var done = function () { this.innerHTML = '<i class="mdi mdi-check"></i> {% trans "Copied" %}'; }.bind(this);
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(input.value).then(done);
+          } else {
+            input.select(); document.execCommand('copy'); done();
+          }
+        });
+      </script>
+    {% endif %}
     {% if can_share %}
       <form method="post" action="{% url 'plugins:netbox_service_canvas:canvas_share' pk=object.pk %}" class="d-inline">
         {% csrf_token %}

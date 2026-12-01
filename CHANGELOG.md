@@ -9,7 +9,9 @@ All notable changes to this project are documented here. The format follows
 - **Share image link**: the canvas page has a *Share image* panel that creates a public link to an SVG of the canvas
   (`/plugins/service-canvas/share/<token>.svg`, no login) to embed in wiki or Jira pages; it is drawn from the saved
   layout on every request, so it is always current. Only the SHA-256 of the token is stored (migration `0009`), the
-  link is shown once; *Regenerate* replaces it, *Revoke* switches it off. Needs change permission on the canvas.
+  link is shown once in the panel with a *Copy* button; *Regenerate* replaces it, *Revoke* switches it off. Needs
+  change permission on the canvas. `?width=900` sets the displayed size; links to other canvases are drawn with
+  their connections ("↗ far object · protocol").
 - **Redundancy groups** for connections: connections from the same source with the same group (e.g. a gateway's
   primary and backup MGCP call agents) are alternatives, so impact analysis marks the source only when all of them are
   broken; proxies to the same target with one group keep it reachable while one works. Disabled alternatives count as
