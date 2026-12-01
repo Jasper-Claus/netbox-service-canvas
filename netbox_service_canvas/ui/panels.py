@@ -12,6 +12,7 @@ class ServiceConnectionPanel(panels.ObjectAttributesPanel):
     data_description = attrs.TextAttr('data_description', label=_('Data'))
     status = attrs.ChoiceAttr('status', label=_('Status'))
     kind = attrs.ChoiceAttr('kind', label=_('Kind'))
+    redundancy_group = attrs.TextAttr('redundancy_group', label=_('Redundancy group'))
     description = attrs.TextAttr('description', label=_('Description'))
 
 

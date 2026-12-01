@@ -130,6 +130,11 @@ export interface Flow {
   hop_count: number | null;
   /** Kind for the impact analysis; older backends do not send it ("uses"). */
   kind?: ConnectionKind;
+  /**
+   * Connections from the same source with the same group are alternatives: the source only depends on all of them
+   * failing (for proxies: a target behind several proxies of one group stays reachable while one works).
+   */
+  redundancy_group?: string;
   /** Keys of the objects the connection passes through (hops). */
   hop_keys?: string[];
   url: string;

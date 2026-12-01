@@ -75,7 +75,7 @@ class ServiceConnectionImportForm(PrimaryModelImportForm):
         model = ServiceConnection
         fields = (
             'source_type', 'source_id', 'target_type', 'target_id', 'direction', 'protocol', 'port',
-            'data_description', 'status', 'kind', 'description', 'owner', 'comments', 'tags',
+            'data_description', 'status', 'kind', 'redundancy_group', 'description', 'owner', 'comments', 'tags',
         )
 
     def clean_direction(self):

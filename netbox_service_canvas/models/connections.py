@@ -103,10 +103,20 @@ class ServiceConnection(PrimaryModel):
         default=ConnectionKindChoices.KIND_USES,
         help_text=_('Proxy: the target is only reachable through the source (reverse proxy, load balancer, gateway)'),
     )
+    redundancy_group = models.CharField(
+        verbose_name=_('redundancy group'),
+        max_length=50,
+        blank=True,
+        help_text=_(
+            'Connections from the same source with the same group are alternatives (e.g. primary and backup call '
+            'agents): the source is only affected when all of them are broken. For proxy connections, targets reached '
+            'through several proxies of one group stay reachable while one of them works.'
+        ),
+    )
 
     clone_fields = (
         'source_type', 'source_id', 'target_type', 'direction', 'protocol', 'port', 'data_description', 'status',
-        'kind',
+        'kind', 'redundancy_group',
     )
 
     class Meta:

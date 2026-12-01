@@ -385,6 +385,8 @@ function Editor({ config }: { config: EditorConfig }) {
         const down = (k: string) => failed.has(k) || impact.unreachable.has(k);
         const hit = e.data?.kind === 'flow'
           ? impact.flows.has(e.data.flow.id)
+          : e.data?.kind === 'portal'
+            ? impact.flows.has(e.data.portal.flow.id)
           : e.data?.kind === 'cable'
             ? down(e.source) && down(e.target)
             : failed.has(e.source) && failed.has(e.target);
@@ -1124,6 +1126,10 @@ function Editor({ config }: { config: EditorConfig }) {
               target={descriptorFor(selectedFlow.target)}
               onClose={() => setSelectedFlowId(null)}
               onChanged={() => void refreshGraph()}
+              groupSuggestions={[...new Set([...graphEdges.flows, ...(graphEdges.portals ?? []).map((p) => p.flow)]
+                .filter((f) => (selectedFlow.kind === 'proxy' ? f.target === selectedFlow.target : f.source === selectedFlow.source))
+                .map((f) => f.redundancy_group ?? '')
+                .filter(Boolean))]}
             />
           )}
           {preview && selectedNodeDesc && (

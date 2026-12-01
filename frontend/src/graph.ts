@@ -674,7 +674,34 @@ export interface Impact {
  *      break as in 2.
  */
 export function computeImpact(root: string, edges: GraphEdges): Impact {
-  const direct = new Set<string>([root]);
+  // Links to other canvases: their connections count too, with the far object standing behind the link node.
+  // Analysing a link node means "everything on that canvas that connects here fails".
+  const linkFars = new Map<string, Set<string>>();
+  for (const p of edges.portals ?? []) {
+    const link = p.target !== p.flow.target ? p.target : p.source;
+    if (!linkFars.has(link)) linkFars.set(link, new Set());
+    linkFars.get(link)!.add(p.far_key);
+  }
+  const flowIds = new Set(edges.flows.map((f) => f.id));
+  const allFlows = [...edges.flows];
+  for (const p of edges.portals ?? []) {
+    if (!flowIds.has(p.flow.id)) {
+      flowIds.add(p.flow.id);
+      allFlows.push(p.flow);
+    }
+  }
+  const groupKey = (f: Flow) => (f.redundancy_group
+    ? `${f.kind === 'proxy' ? `p|${f.target}` : `u|${f.source}`}|${f.redundancy_group}`
+    : null);
+  const groups = new Map<string, Flow[]>();
+  for (const f of allFlows) {
+    const key = groupKey(f);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(f);
+  }
+
+  const direct = new Set<string>([root, ...(linkFars.get(root) ?? [])]);
   let changed = true;
   while (changed) {
     changed = false;
@@ -721,24 +748,34 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
     unreachable.add(key);
     return true;
   };
+  const hopFailed = (f: Flow) => (f.hop_keys ?? []).some((k) => failed.has(k));
+  // A proxy is down when its source is failed or unreachable; a "uses" connection when its target failed
+  const proxyDown = (f: Flow) => f.status === 'disabled' || failed.has(f.source) || unreachable.has(f.source) || hopFailed(f);
+  const usesDown = (f: Flow) => f.status === 'disabled' || failed.has(f.target) || hopFailed(f);
   changed = true;
   while (changed) {
     changed = false;
-    for (const f of edges.flows) {
+    for (const f of allFlows) {
       if (f.status === 'disabled') continue;
-      const hopFailed = (f.hop_keys ?? []).some((k) => failed.has(k));
+      const group = groupKey(f);
       if (f.kind === 'proxy') {
-        if (failed.has(f.source) || unreachable.has(f.source) || hopFailed) {
-          flows.add(f.id);
-          if (markUnreachable(f.target)) changed = true;
-        }
+        if (!proxyDown(f)) continue;
+        flows.add(f.id);
+        // Behind redundant proxies the target stays reachable while one of them works
+        if (group && !groups.get(group)!.every(proxyDown)) continue;
+        if (markUnreachable(f.target)) changed = true;
         continue;
       }
       const dependents: string[] = [];
-      if (failed.has(f.target) || hopFailed) dependents.push(f.source);
-      if (f.direction === 'bi' && (failed.has(f.source) || hopFailed)) dependents.push(f.target);
-      for (const dependent of dependents) {
+      if (usesDown(f)) {
         flows.add(f.id);
+        if (!group || groups.get(group)!.every(usesDown)) dependents.push(f.source);
+      }
+      if (f.direction === 'bi' && (failed.has(f.source) || hopFailed(f))) {
+        flows.add(f.id);
+        dependents.push(f.target);
+      }
+      for (const dependent of dependents) {
         if (!failed.has(dependent)) {
           failed.add(dependent);
           indirect.add(dependent);
@@ -762,6 +799,13 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
       if (unreachable.has(r.target) && markUnreachable(r.source)) changed = true;
     }
   }
+  // Link nodes show what happens behind them: affected if a far object fails or depends on a failure
+  for (const [link, fars] of linkFars) {
+    if (link === root) continue;
+    if ([...fars].some((k) => failed.has(k))) indirect.add(link);
+    else if ([...fars].some((k) => unreachable.has(k))) unreachable.add(link);
+  }
+  for (const far of linkFars.get(root) ?? []) direct.delete(far);
   direct.delete(root);
   return { root, direct, indirect, unreachable, flows };
 }

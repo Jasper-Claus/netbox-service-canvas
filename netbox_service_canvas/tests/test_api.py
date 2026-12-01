@@ -1083,3 +1083,32 @@ class CanvasYamlAPITest(APITestCase):
     def test_requires_permission(self):
         self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
         self.assertHttpStatus(self.do_import(self.canvas, self.export()), status.HTTP_403_FORBIDDEN)
+
+
+class RedundancyGroupAPITest(APITestCase):
+    """The redundancy group is stored, exposed by the API and sent with the canvas graph."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+
+    def test_round_trip(self):
+        self.add_permissions(
+            'netbox_service_canvas.add_serviceconnection', 'netbox_service_canvas.view_serviceconnection',
+            'netbox_service_canvas.view_canvas', 'dcim.view_device',
+        )
+        url = reverse(f'{NAMESPACE}-api:serviceconnection-list')
+        data = {
+            'source_type': 'dcim.device', 'source_id': self.o['device1'].pk,
+            'target_type': 'dcim.device', 'target_id': self.o['device2'].pk,
+            'protocol': 'tcp', 'port': 2427, 'redundancy_group': 'MGCP call agents',
+        }
+        response = self.client.post(url, data, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['redundancy_group'], 'MGCP call agents')
+        canvas = Canvas.objects.create(name='R')
+        for device in (self.o['device1'], self.o['device2']):
+            CanvasNode.objects.create(canvas=canvas, object=device, x=0, y=0)
+        graph_url = reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': canvas.pk})
+        flows = self.client.get(graph_url, **self.header).data['edges']['flows']
+        self.assertEqual(flows[0]['redundancy_group'], 'MGCP call agents')

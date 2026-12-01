@@ -91,7 +91,7 @@ class ServiceConnectionForm(GenericObjectFormMixin, PrimaryModelForm):
         FieldSet('source_type', 'source', name=_('Source')),
         FieldSet('target_type', 'target', name=_('Target')),
         FieldSet(
-            'direction', 'status', 'kind',
+            'direction', 'status', 'kind', 'redundancy_group',
             InlineFields('protocol', 'port', label=_('Protocol / Port')),
             'data_description', 'description', 'tags',
             name=_('Connection'),
@@ -102,7 +102,7 @@ class ServiceConnectionForm(GenericObjectFormMixin, PrimaryModelForm):
         model = ServiceConnection
         fields = (
             'source_type', 'target_type', 'direction', 'protocol', 'port', 'data_description', 'status',
-            'kind', 'description', 'owner', 'comments', 'tags',
+            'kind', 'redundancy_group', 'description', 'owner', 'comments', 'tags',
         )
 
     def __init__(self, *args, **kwargs):

@@ -33,6 +33,8 @@ interface Props {
   onClose: () => void;
   /** Reload the graph after the connection was changed or deleted. */
   onChanged: () => void;
+  /** Redundancy groups already used by connections from the same source (proxies: to the same target). */
+  groupSuggestions?: string[];
 }
 
 const HOP_TYPE_TITLE: Record<string, string> = Object.fromEntries(HOP_TYPES.map((ty) => [ty.label, ty.title]));
@@ -76,7 +78,9 @@ function SortableHop({ hop, canMove, canDelete, onDelete }: {
   );
 }
 
-export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged }: Props) {
+export function EdgePanel({
+  flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged, groupSuggestions = [],
+}: Props) {
   const { api, perms, readOnly, notify, edgesEditable, defaultLine, protocols } = useEditor();
   const canChange = !readOnly && perms.change_connection;
   const canDelete = !readOnly && perms.delete_connection;
@@ -90,6 +94,7 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
     direction: flow.direction as string,
     status: flow.status as string,
     kind: (flow.kind ?? 'uses') as string,
+    redundancy_group: flow.redundancy_group ?? '',
     data_description: flow.data_description,
     description: flow.description,
   });
@@ -108,6 +113,7 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
       direction: flow.direction,
       status: flow.status,
       kind: flow.kind ?? 'uses',
+      redundancy_group: flow.redundancy_group ?? '',
       data_description: flow.data_description,
       description: flow.description,
     });
@@ -134,7 +140,8 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
   const portValid = portNumber === null || (Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535);
   const dirty = form.protocol !== flow.protocol || (portNumber ?? null) !== (flow.port ?? null)
     || form.direction !== flow.direction || form.status !== flow.status || form.kind !== (flow.kind ?? 'uses')
-    || form.data_description !== flow.data_description || form.description !== flow.description;
+    || form.data_description !== flow.data_description || form.description !== flow.description
+    || form.redundancy_group !== (flow.redundancy_group ?? '');
 
   const save = async () => {
     setBusy(true);
@@ -266,6 +273,26 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
                 {t('If {source} fails, {target} counts as unreachable.', { source: source?.name ?? '?', target: target?.name ?? '?' })}
               </div>
             )}
+          </div>
+          <div className="mb-2">
+            <label className="form-label small" htmlFor="nsc-edge-group">{t('Redundancy group')}</label>
+            <input
+              id="nsc-edge-group"
+              className="form-control form-control-sm"
+              maxLength={50}
+              list="nsc-edge-group-list"
+              placeholder={t('e.g. MGCP call agents')}
+              value={form.redundancy_group}
+              onChange={(e) => setForm({ ...form, redundancy_group: e.target.value })}
+            />
+            <datalist id="nsc-edge-group-list">
+              {groupSuggestions.map((g) => <option key={g} value={g} />)}
+            </datalist>
+            <div className="form-text small">
+              {form.kind === 'proxy'
+                ? t('Proxies to {target} with the same group back each other up: it stays reachable while one works.', { target: target?.name ?? '?' })
+                : t('Connections from {source} with the same group back each other up: it is only affected when all of them fail.', { source: source?.name ?? '?' })}
+            </div>
           </div>
           <div className="mb-2">
             <label className="form-label small" htmlFor="nsc-edge-data">{t('Data')}</label>

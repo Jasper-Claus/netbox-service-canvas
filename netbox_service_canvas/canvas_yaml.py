@@ -44,7 +44,9 @@ KINDS = {
 LABELS = {kind: label for label, kind in KINDS.items()}
 # Their names already carry the host ("grafana@nas", "eth0@server1")
 HOST_QUALIFIED = ('ipam.service', 'dcim.interface', 'virtualization.vminterface')
-CONNECTION_FIELDS = ('protocol', 'port', 'direction', 'kind', 'status', 'data_description', 'description')
+CONNECTION_FIELDS = (
+    'protocol', 'port', 'direction', 'kind', 'status', 'redundancy_group', 'data_description', 'description',
+)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

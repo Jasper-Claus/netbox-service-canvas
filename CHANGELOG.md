@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Redundancy groups** for connections: connections from the same source with the same group (e.g. a gateway's
+  primary and backup MGCP call agents) are alternatives, so impact analysis marks the source only when all of them are
+  broken; proxies to the same target with one group keep it reachable while one works. Disabled alternatives count as
+  unavailable. Field in the connection panel (with suggestions), forms, bulk edit/import, API and YAML export.
+  Migration `0008` adds the column.
+- **Canvas links in impact analysis**: connections through a link to another canvas count, with the far object
+  behind the link node. Analysing a link node means "what if everything on that canvas that connects here fails";
+  a link node is marked when something on the far side is affected.
 - **Device and VM icons**: device nodes show an icon for their role (router, switch, firewall, load balancer, voice
   gateway, access point, wireless controller, hypervisor, …; UC application roles such as "UCCE Router" stay servers)
   and the manufacturer in their subtitle; VMs show their platform (Windows, Ubuntu, Red Hat, Linux, …). New plugin

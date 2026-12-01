@@ -566,6 +566,54 @@ describe('canvas links', () => {
   });
 });
 
+describe('redundancy and links in impact', () => {
+  const GW = 'dcim.device:1';
+  const [A, B, C] = ['virtualization.virtualmachine:7', 'virtualization.virtualmachine:8', 'virtualization.virtualmachine:9'];
+  const mgcp = (id: number, target: string, group = 'MGCP') => ({ ...flow, id, source: GW, target, redundancy_group: group });
+
+  it('only affects the source when every connection of a group is broken', () => {
+    const edges = { runs_on: [], part_of: [], flows: [mgcp(1, A), mgcp(2, B), mgcp(3, C)] };
+    const one = computeImpact(A, edges);
+    expect(one.indirect.has(GW)).toBe(false);
+    expect(one.flows.has(1)).toBe(true); // the broken line is still shown
+    // Without the group, one failing call agent affects the gateway
+    const ungrouped = { ...edges, flows: edges.flows.map((f) => ({ ...f, redundancy_group: '' })) };
+    expect(computeImpact(A, ungrouped).indirect.has(GW)).toBe(true);
+  });
+
+  it('counts disabled alternatives as unavailable', () => {
+    const edges = { runs_on: [], part_of: [], flows: [mgcp(1, A), { ...mgcp(2, B), status: 'disabled' as const }] };
+    expect(computeImpact(A, edges).indirect.has(GW)).toBe(true);
+  });
+
+  it('keeps a target behind redundant proxies reachable while one works', () => {
+    const [VIP1, VIP2, APP] = ['ipam.ipaddress:1', 'ipam.ipaddress:2', 'virtualization.virtualmachine:5'];
+    const proxied = (id: number, src: string) => ({ ...flow, id, source: src, target: APP, kind: 'proxy' as const, redundancy_group: 'VIP' });
+    const edges = { runs_on: [], part_of: [], flows: [proxied(1, VIP1), proxied(2, VIP2)] };
+    expect(computeImpact(VIP1, edges).unreachable.has(APP)).toBe(false);
+    const both = { ...edges, runs_on: [{ id: 'r1', source: VIP1, target: 'dcim.device:3' }, { id: 'r2', source: VIP2, target: 'dcim.device:3' }] };
+    expect(computeImpact('dcim.device:3', both).unreachable.has(APP)).toBe(true);
+  });
+
+  it('analyses a linked canvas and marks link nodes', () => {
+    const LINK = 'netbox_service_canvas.canvas:2';
+    const portal = (id: number, far: string) => ({
+      id: `portal:${id}`, source: GW, target: LINK, far_key: far, far_name: far, flow: mgcp(id, far, ''),
+    });
+    const edges = { runs_on: [], part_of: [], flows: [], portals: [portal(1, A)] };
+    // "Everything on the linked canvas fails"
+    const linkDown = computeImpact(LINK, edges);
+    expect(linkDown.indirect.has(GW)).toBe(true);
+    expect(linkDown.flows.has(1)).toBe(true);
+    expect(impactRole(linkDown, LINK)).toBe('root');
+    // A gateway failure makes nothing on the far side fail (it only uses them), so the link stays unaffected
+    expect(impactRole(computeImpact(GW, edges), LINK)).toBe('none');
+    // But a far object that depends on something here marks the link node
+    const reverse = { ...edges, portals: [{ ...portal(2, A), flow: { ...flow, id: 2, source: A, target: GW } }] };
+    expect(impactRole(computeImpact(GW, reverse), LINK)).toBe('indirect');
+  });
+});
+
 describe('protocol guess', () => {
   it('knows the voice signalling ports', () => {
     expect(guessProtocol(5060, 'udp')).toBe('sip');

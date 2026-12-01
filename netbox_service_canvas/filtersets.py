@@ -84,7 +84,7 @@ class ServiceConnectionFilterSet(PrimaryModelFilterSet):
     class Meta:
         model = ServiceConnection
         fields = (
-            'id', 'source_id', 'target_id', 'port', 'data_description', 'description',
+            'id', 'source_id', 'target_id', 'port', 'data_description', 'redundancy_group', 'description',
         )
 
     def search(self, queryset, name, value):

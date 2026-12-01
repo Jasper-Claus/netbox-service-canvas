@@ -261,6 +261,7 @@ def connection_data(conn):
         'status_label': str(conn.get_status_display()),
         'kind': conn.kind,
         'data_description': conn.data_description,
+        'redundancy_group': conn.redundancy_group,
         'description': conn.description,
         'hop_count': getattr(conn, 'hop_count', None),
         # Objects the connection passes through; if one of them fails, the connection breaks (impact analysis)

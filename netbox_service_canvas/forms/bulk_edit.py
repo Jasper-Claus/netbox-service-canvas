@@ -60,12 +60,18 @@ class ServiceConnectionBulkEditForm(PrimaryModelBulkEditForm):
         choices=add_blank_choice(ConnectionKindChoices),
         required=False,
     )
+    redundancy_group = forms.CharField(
+        label=_('Redundancy group'),
+        max_length=50,
+        required=False,
+    )
 
     model = ServiceConnection
     fieldsets = (
-        FieldSet('direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'description'),
+        FieldSet('direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'redundancy_group',
+                 'description'),
     )
-    nullable_fields = ('port', 'data_description', 'description', 'comments')
+    nullable_fields = ('port', 'data_description', 'redundancy_group', 'description', 'comments')
 
 
 class ConnectionHopBulkEditForm(NetBoxModelBulkEditForm):

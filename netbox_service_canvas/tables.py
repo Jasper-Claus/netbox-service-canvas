@@ -68,7 +68,8 @@ class ServiceConnectionTable(PrimaryModelTable):
         model = ServiceConnection
         fields = (
             'pk', 'id', 'source_type', 'source', 'direction', 'target_type', 'target', 'protocol', 'port',
-            'data_description', 'status', 'kind', 'hop_count', 'description', 'comments', 'tags', 'created',
+            'data_description', 'status', 'kind', 'redundancy_group', 'hop_count', 'description', 'comments', 'tags',
+            'created',
             'last_updated',
         )
         default_columns = (

@@ -79,8 +79,8 @@ class ServiceConnectionSerializer(PrimaryModelSerializer):
         model = ServiceConnection
         fields = (
             'id', 'url', 'display_url', 'display', 'source_type', 'source_id', 'source', 'target_type', 'target_id',
-            'target', 'direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'hop_count', 'description',
-            'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+            'target', 'direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'redundancy_group',
+            'hop_count', 'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'direction', 'protocol', 'port', 'status', 'description')
 
