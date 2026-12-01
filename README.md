@@ -200,7 +200,8 @@ A German step-by-step guide with backup and restore is in
 5. Click a node or a connection to edit it. Set the connection's kind to **Proxy** if the target is only reachable
    through the source, for example a service behind Traefik.
 6. Click **Impact analysis** in the node panel to see what breaks if the node fails.
-7. Find anything with the search field in the toolbar, and export the canvas as PNG, SVG or an A4 PDF.
+7. Find anything with the search field in the toolbar, and export the canvas as PNG, SVG, an A4 PDF or an
+   Excalidraw scene.
 
 Relationships are stored as normal NetBox data, the canvas only stores the layout. The same object can appear on
 several canvases. If an object is deleted in NetBox, it disappears from every canvas.
@@ -244,7 +245,8 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 
 ### Share it and stay in NetBox
 
-- **Export** as PNG, SVG or a printable A4 PDF with title, date and legend.
+- **Export** as PNG, SVG, a printable A4 PDF with title, date and legend, or an **Excalidraw** scene to whiteboard
+  a copy.
 - **Integrated into NetBox**: lists, filters, CSV import, global search, REST API, GraphQL and change log for all
   objects. Device, VM, service and application pages get a *Connections* tab and a *Show on canvas* button.
 - **Follows NetBox**: permissions, light and dark theme, English or German depending on the NetBox language.

@@ -243,4 +243,5 @@ export const DE: Record<string, string> = {
   "Yellow": "Gelb",
   "Green": "Grün",
   "Gray": "Grau",
+  "Export as Excalidraw scene, to whiteboard a copy": "Als Excalidraw-Szene exportieren, um eine Kopie am Whiteboard zu bearbeiten",
 };

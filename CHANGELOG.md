@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Excalidraw export**: the toolbar's *Excalidraw* button downloads the canvas as a `.excalidraw` scene to open at
+  excalidraw.com (or any Excalidraw whiteboard): objects become boxes with name, type, IP and status colour, groups
+  dashed frames, notes sticky boxes, and connections arrows bound to the boxes, with their label, bend points and
+  colour. Each object links back to its NetBox page. It is a copy; changes on the whiteboard do not go back to NetBox.
+
 ## [0.5.1] – 2026-11-28
 
 ### Fixed
