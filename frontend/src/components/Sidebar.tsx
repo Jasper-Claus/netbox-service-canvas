@@ -16,6 +16,7 @@ const TYPES: Array<{ label: string; title: string; icon: string; params?: Record
   { label: 'ipam.vlan', title: 'VLANs', icon: 'mdi-lan' },
   { label: 'ipam.ipaddress', title: 'VIPs', icon: 'mdi-scale-balance', params: { role: 'vip' }, full: true },
   { label: 'circuits.circuit', title: 'Circuits', icon: 'mdi-transit-connection-variant' },
+  { label: 'netbox_service_canvas.canvas', title: 'Canvases', icon: 'mdi-open-in-app' },
 ];
 
 /** NetBox pages for objects the editor cannot create itself (they need site, role, type …). */
@@ -152,7 +153,7 @@ export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNo
       <div className="nsc-sidebar-list">
         {error && <div className="text-danger small p-2">{error}</div>}
         {!error && !loading && results.length === 0 && <div className="text-muted small p-3 text-center">{t('No results')}</div>}
-        {results.map((r) => {
+        {results.filter((r) => !(type === 'netbox_service_canvas.canvas' && r.id === api.canvasId)).map((r) => {
           const key = makeKey(type, r.id);
           const isPlaced = placed.has(key);
           const draggable = canEdit && !isPlaced;

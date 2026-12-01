@@ -10,6 +10,7 @@ from collections import defaultdict
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Q
+from django.urls import reverse
 
 from circuits.models import Circuit
 from dcim.models import Device, Interface
@@ -19,7 +20,7 @@ from virtualization.models import VirtualMachine, VMInterface
 
 from .compat import service_ports
 from .constants import CANVAS_NODE_TYPES
-from .models import Application, ServiceConnection
+from .models import Application, Canvas, CanvasNode, ServiceConnection
 
 MODELS = {
     'dcim.device': Device,
@@ -30,6 +31,7 @@ MODELS = {
     'ipam.vlan': VLAN,
     'ipam.ipaddress': IPAddress,
     'circuits.circuit': Circuit,
+    'netbox_service_canvas.canvas': Canvas,
 }
 NODE_TYPE = {
     'dcim.device': 'device',
@@ -40,6 +42,7 @@ NODE_TYPE = {
     'ipam.vlan': 'vlan',
     'ipam.ipaddress': 'ipaddress',
     'circuits.circuit': 'circuit',
+    'netbox_service_canvas.canvas': 'canvas',
 }
 APPLICATION = 'netbox_service_canvas.application'
 SERVICE = 'ipam.service'
@@ -49,6 +52,7 @@ DEVICE = 'dcim.device'
 VM = 'virtualization.virtualmachine'
 IP_LABEL = 'ipam.ipaddress'
 CIRCUIT = 'circuits.circuit'
+CANVAS_LABEL = 'netbox_service_canvas.canvas'
 # Interface models an IP address can be assigned to, with the field pointing to their host
 INTERFACE_HOSTS = {'dcim.interface': (DEVICE, 'device_id'), 'virtualization.vminterface': (VM, 'virtual_machine_id')}
 
@@ -178,6 +182,14 @@ def describe(obj, label=None):
         data['status'] = _status(obj)
         data['name'] = obj.cid
         data['subtitle'] = ' · '.join(str(x) for x in (obj.provider, obj.type, obj.description) if x)
+    elif label == CANVAS_LABEL:
+        # A link to another canvas: "open" goes to its editor
+        data['url'] = reverse('plugins:netbox_service_canvas:canvas_editor', args=[obj.pk])
+        data['subtitle'] = obj.description or (str(obj.site) if obj.site_id else '')
+        data['canvas_link'] = {
+            'detail_url': obj.get_absolute_url(),
+            'node_count': getattr(obj, 'node_count', None),
+        }
     return data
 
 
@@ -206,6 +218,8 @@ def fetch_objects(user, keys_by_label):
             qs = qs.select_related('vrf', 'assigned_object_type').prefetch_related('assigned_object')
         elif label == CIRCUIT:
             qs = qs.select_related('provider', 'type')
+        elif label == CANVAS_LABEL:
+            qs = qs.select_related('site').annotate(node_count=Count('nodes'))
         for obj in qs:
             objects[make_key(label, obj.pk)] = obj
     return objects
@@ -406,6 +420,53 @@ def member_of_edges(user, keys_by_label, objects):
     return sorted(edges.values(), key=lambda e: e['id'])
 
 
+def portal_edges(user, keys_by_label, present):
+    """
+    Connections from an object on this canvas to an object that is only on a linked canvas (a canvas placed here as a
+    node). They are drawn to the canvas node ("portal"), with the far object's name. The first linked canvas that
+    holds the far object wins.
+    """
+    link_ids = keys_by_label.get(CANVAS_LABEL)
+    local = {label: pks for label, pks in keys_by_label.items() if label != CANVAS_LABEL and pks}
+    if not link_ids or not local:
+        return []
+    remote = {}
+    rows = CanvasNode.objects.filter(canvas_id__in=link_ids).order_by('canvas_id', 'pk').values_list(
+        'canvas_id', 'object_type__app_label', 'object_type__model', 'object_id',
+    )
+    for canvas_id, app, model, object_id in rows:
+        key = make_key(f'{app}.{model}', object_id)
+        if key not in present and key not in remote and f'{app}.{model}' != CANVAS_LABEL:
+            remote[key] = make_key(CANVAS_LABEL, canvas_id)
+    if not remote:
+        return []
+    remote_by_label = parse_keys(remote)
+    qs = ServiceConnection.objects.restrict(user, 'view').filter(
+        (_endpoint_filter(local, 'source') & _endpoint_filter(remote_by_label, 'target'))
+        | (_endpoint_filter(remote_by_label, 'source') & _endpoint_filter(local, 'target'))
+    ).select_related('source_type', 'target_type').prefetch_related('hops__object_type').annotate(
+        hop_count=Count('hops'),
+    )
+    flows = [connection_data(conn) for conn in qs]
+    far_keys = {f['target'] if f['target'] in remote else f['source'] for f in flows}
+    names = {key: desc['name'] for key, desc in describe_keys(user, parse_keys(far_keys)).items()}
+    edges = []
+    for flow in flows:
+        side = 'target' if flow['target'] in remote else 'source'
+        far = flow[side]
+        if far not in names:  # far object not visible to the user
+            continue
+        edges.append({
+            'id': f"portal:{flow['id']}",
+            'source': remote[far] if side == 'source' else flow['source'],
+            'target': remote[far] if side == 'target' else flow['target'],
+            'far_key': far,
+            'far_name': names[far],
+            'flow': flow,
+        })
+    return sorted(edges, key=lambda e: e['id'])
+
+
 def build_edges(user, node_keys, descriptors):
     """
     Derive edges between the given nodes:
@@ -452,7 +513,11 @@ def build_edges(user, node_keys, descriptors):
             edge for edge in member_of_edges(user, keys_by_label, fetch_objects(user, networks))
             if edge['source'] in present and edge['target'] in present
         ]
-    return {'runs_on': runs_on, 'part_of': part_of, 'flows': flows, 'cables': cables, 'member_of': member_of}
+    portals = portal_edges(user, keys_by_label, present)
+    return {
+        'runs_on': runs_on, 'part_of': part_of, 'flows': flows, 'cables': cables, 'member_of': member_of,
+        'portals': portals,
+    }
 
 
 def _network_neighbours(user, keys_by_label):

@@ -229,7 +229,7 @@ export const TYPE_FILLS: Record<string, string> = {
 
 const TYPE_LABELS: Record<string, string> = {
   device: 'Device', virtualmachine: 'VM', service: 'Service', application: 'App',
-  prefix: 'Prefix', vlan: 'VLAN', ipaddress: 'IP', circuit: 'Circuit',
+  prefix: 'Prefix', vlan: 'VLAN', ipaddress: 'IP', circuit: 'Circuit', canvas: 'Canvas',
 };
 
 /** Colours of the derived lines (the canvas draws them with CSS classes). */

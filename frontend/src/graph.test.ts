@@ -548,6 +548,24 @@ describe('networks', () => {
   });
 });
 
+describe('canvas links', () => {
+  it('draws connections to objects on a linked canvas to the canvas node', () => {
+    const LINK = 'netbox_service_canvas.canvas:2';
+    const edges = {
+      runs_on: [], part_of: [], flows: [],
+      portals: [{
+        id: 'portal:9', source: 'dcim.device:1', target: LINK, far_key: 'dcim.device:7', far_name: 'dcrsub05',
+        flow: { ...flow, id: 9, source: 'dcim.device:1', target: 'dcim.device:7', protocol: 'mgcp', protocol_label: 'MGCP', port: 2427 },
+      }],
+    };
+    const [edge] = buildEdges(edges, new Set(['dcim.device:1', LINK]), { showRunsOn: false });
+    expect(edge.target).toBe(LINK);
+    expect(edge.label).toBe('↗ dcrsub05 · MGCP 2427');
+    expect(buildEdges(edges, new Set(['dcim.device:1']), { showRunsOn: true })).toEqual([]);
+    expect(LABEL_TO_TYPE['netbox_service_canvas.canvas']).toBe('canvas');
+  });
+});
+
 describe('protocol guess', () => {
   it('knows the voice signalling ports', () => {
     expect(guessProtocol(5060, 'udp')).toBe('sip');

@@ -59,6 +59,10 @@ impact analysis), and is linked to the most specific prefix on the canvas. For a
 connection from the VIP to each backend: if the VIP or its load balancer fails, the backends become unreachable.
 Circuits have no automatic lines; draw connections to them, or add them as a hop of a connection.
 
+**Linking canvases:** drag another canvas from the sidebar's **Canvases** tab onto this one. It becomes a link node;
+double-click it to open that canvas. A connection from an object on this canvas to an object that is only on the
+linked canvas is drawn to the link node, dashed, labelled with the far object's name and the protocol.
+
 **Replacing an object** (for example after an upgrade, when the new VM is a new NetBox object): select the node and
 click **Replace…** in the node panel, pick the new device, VM or other object. The node keeps its position, group and
 size. With **Everywhere** (default) the object is swapped on every canvas you can change, and its connections and hops

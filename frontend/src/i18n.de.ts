@@ -249,6 +249,8 @@ export const DE: Record<string, string> = {
   "Yellow": "Gelb",
   "Green": "Grün",
   "Gray": "Grau",
+  "Canvases": "Canvases",
+  "Link to another canvas. Double-click to open it. Connections to objects that are only on that canvas are drawn to this node.": "Verweis auf eine andere Canvas. Doppelklick öffnet sie. Verbindungen zu Objekten, die nur auf jener Canvas liegen, werden zu diesem Knoten gezeichnet.",
   "Replace {name}": "{name} ersetzen",
   "For example after an upgrade or rebuild: the node keeps its position, group and size, only the NetBox object behind it changes.": "Zum Beispiel nach einem Upgrade oder Neuaufbau: Der Knoten behält Position, Gruppe und Größe, nur das NetBox-Objekt dahinter wechselt.",
   "Replace": "Ersetzen",

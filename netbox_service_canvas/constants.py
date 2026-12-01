@@ -47,8 +47,14 @@ NETWORK_NODE_TYPES = (
     ('ipam', 'vlan'),
 )
 
+# Other canvases, placed as "portal" nodes: click to open; connections to objects that are only on the linked canvas are
+# drawn to the portal (derived, never stored)
+CANVAS_LINK_TYPES = (
+    ('netbox_service_canvas', 'canvas'),
+)
+
 # Objects that can be placed on a canvas
-CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES + NETWORK_NODE_TYPES
+CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES + NETWORK_NODE_TYPES + CANVAS_LINK_TYPES
 CANVAS_NODE_MODELS = _q(CANVAS_NODE_TYPES)
 
 # Shapes of connection lines in the editor (stored per connection in Canvas.edge_styles; default from the

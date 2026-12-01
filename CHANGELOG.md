@@ -16,6 +16,10 @@ switch packages and run `migrate`.
 - **Canvas preview** on the canvas detail page: the drawing is shown read-only (zoom with the buttons, pan by
   dragging; the mouse wheel keeps scrolling the page) with an *Open editor* button, so a canvas can be looked at
   without opening the editor.
+- **Canvas links**: place another canvas on a canvas (sidebar tab *Canvases*); double-click it to open that canvas.
+  Connections from objects here to objects that are only on the linked canvas are drawn to the link node, dashed and
+  labelled "↗ far object · protocol port", so e.g. Side A → Side B traffic shows on both sides without duplicating
+  objects. Migration `0007` only widens the allowed node types.
 - **Replace an object** (node panel → *Replace…*), e.g. after a server or VM upgrade: the node keeps its position,
   group and size and points at the new object. *Everywhere* (default) does this on every canvas you may change and
   moves the old object's connections and hops to the new one, so the lines and their routing stay; otherwise only the

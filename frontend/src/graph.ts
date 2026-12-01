@@ -13,6 +13,7 @@ import type {
   ObjectDescriptor,
   MemberOf,
   PartOf,
+  Portal,
   RunsOn,
   Cable,
   SnapGroup,
@@ -65,6 +66,7 @@ export type FlowEdgeData =
   | { kind: 'runs_on'; runsOn: RunsOn }
   | { kind: 'part_of'; partOf: PartOf }
   | { kind: 'member_of'; memberOf: MemberOf }
+  | { kind: 'portal'; portal: Portal }
   | { kind: 'cable'; cable: Cable };
 export type CanvasEdge = Edge<FlowEdgeData>;
 
@@ -115,6 +117,7 @@ export const LABEL_TO_TYPE: Record<string, ObjectDescriptor['type']> = {
   'ipam.vlan': 'vlan',
   'ipam.ipaddress': 'ipaddress',
   'circuits.circuit': 'circuit',
+  'netbox_service_canvas.canvas': 'canvas',
 };
 
 /** Prefix and VLAN keys. */
@@ -346,6 +349,29 @@ export function memberOfEdge(m: MemberOf): CanvasEdge {
   };
 }
 
+/** A connection to an object on a linked canvas, drawn to the canvas node: "↗ far name · protocol port". */
+export function portalEdge(p: Portal): CanvasEdge {
+  const color = STATUS_COLORS[p.flow.status] ?? STATUS_COLORS.active;
+  const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 };
+  return {
+    id: p.id,
+    source: p.source,
+    target: p.target,
+    type: 'straight',
+    className: 'nsc-edge-portal',
+    label: `↗ ${p.far_name} · ${flowLabel(p.flow)}`,
+    labelBgPadding: [4, 2] as [number, number],
+    labelBgBorderRadius: 3,
+    style: { stroke: color, strokeWidth: 2, strokeDasharray: '10 5' },
+    markerEnd: marker,
+    markerStart: p.flow.direction === 'bi' ? marker : undefined,
+    selectable: false,
+    focusable: false,
+    deletable: false,
+    data: { kind: 'portal', portal: p },
+  };
+}
+
 /** Label of a cable edge: the interfaces at both ends, "+n" for further links between the same devices. */
 export function cableLabel(cable: Cable): string {
   if (!cable.interfaces.length) return '';
@@ -397,6 +423,9 @@ export function buildEdges(
   }
   for (const f of edges.flows) {
     if (present.has(f.source) && present.has(f.target)) result.push(flowEdge(f, styles[String(f.id)]));
+  }
+  for (const p of edges.portals ?? []) {
+    if (present.has(p.source) && present.has(p.target)) result.push(portalEdge(p));
   }
   return result;
 }

@@ -101,6 +101,7 @@ export const CORE_ENDPOINTS: Record<string, string> = {
 /** This plugin's own list endpoints, relative to the plugin API root. */
 export const PLUGIN_ENDPOINTS: Record<string, string> = {
   'netbox_service_canvas.application': 'applications/',
+  'netbox_service_canvas.canvas': 'canvases/',
 };
 
 export interface ApplicationData {
@@ -116,7 +117,7 @@ export interface ApplicationData {
 export class Api {
   private root: string;
   private plugin: string;
-  private canvasId: number;
+  readonly canvasId: number;
 
   constructor(config: EditorConfig) {
     this.root = config.urls.api;

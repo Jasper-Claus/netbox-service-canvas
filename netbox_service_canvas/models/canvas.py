@@ -203,6 +203,11 @@ class CanvasNode(ChangeLoggedModel):
         super().clean()
         if self.group_id and self.canvas_id and self.group.canvas_id != self.canvas_id:
             raise ValidationError({'group': _('The group belongs to a different canvas.')})
+        if (
+            self.canvas_id and self.object_id == self.canvas_id and self.object_type_id
+            and self.object_type.app_label == 'netbox_service_canvas' and self.object_type.model == 'canvas'
+        ):
+            raise ValidationError({'object_id': _('A canvas cannot link to itself.')})
 
 
 class CanvasNote(ChangeLoggedModel):

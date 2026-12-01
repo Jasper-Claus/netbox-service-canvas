@@ -2,7 +2,7 @@ import { Handle, NodeResizer, NodeToolbar, Position, type NodeProps } from '@xyf
 import { memo } from 'react';
 import type { ObjectNode as ObjectNodeType } from '../graph';
 import { useEditor } from '../context';
-import { NETWORK_TYPES, type ObjectDescriptor } from '../types';
+import { NO_CONNECTION_TYPES, type ObjectDescriptor } from '../types';
 import { t } from '../i18n';
 
 export const NODE_ICONS: Record<string, string> = {
@@ -14,6 +14,7 @@ export const NODE_ICONS: Record<string, string> = {
   vlan: 'mdi-lan',
   ipaddress: 'mdi-ip-outline',
   circuit: 'mdi-transit-connection-variant',
+  canvas: 'mdi-open-in-app',
 };
 
 /** Icon of a node: the application's own icon, a load balancer for VIPs, otherwise the icon of its type. */
@@ -38,6 +39,7 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   vlan: 'VLAN',
   ipaddress: 'IP',
   circuit: 'Circuit',
+  canvas: 'Canvas',
 };
 
 /** NetBox color names (ColorChoices) used by status choices, mapped to Tabler CSS variables. */
@@ -74,7 +76,7 @@ function ObjectNodeComponent({ data, selected, width, height }: NodeProps<Object
   );
   // Networks only get derived "member of" edges, no connections
   const connectable = !readOnly && (perms.add_connection || perms.change_service)
-    && !(desc && NETWORK_TYPES.has(desc.type));
+    && !(desc && NO_CONNECTION_TYPES.has(desc.type));
   const impactClass = data.impact ? ` nsc-impact-${data.impact}` : '';
 
   if (!desc) {

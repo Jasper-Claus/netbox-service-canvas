@@ -1,4 +1,5 @@
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.urls import reverse
 from rest_framework import status
 
@@ -922,3 +923,65 @@ class ReplaceObjectAPITest(APITestCase):
             'virtualization.view_virtualmachine',
         )  # no change_canvasnode
         self.assertHttpStatus(self.post(old=self.old, new=self.new), status.HTTP_403_FORBIDDEN)
+
+
+class CanvasLinkGraphAPITest(APITestCase):
+    """Canvases placed on other canvases: descriptor, self-link check and portal lines."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.side_a = Canvas.objects.create(name='Side A')
+        cls.side_b = Canvas.objects.create(name='Side B', description='DCW')
+        CanvasNode.objects.create(canvas=cls.side_a, object=cls.o['device1'], x=0, y=0)
+        CanvasNode.objects.create(canvas=cls.side_a, object=cls.side_b, x=400, y=0)
+        CanvasNode.objects.create(canvas=cls.side_b, object=cls.o['device2'], x=0, y=0)
+        cls.conn = create_connection(cls.o['device1'], cls.o['device2'])
+        cls.d1 = f"dcim.device:{cls.o['device1'].pk}"
+        cls.d2 = f"dcim.device:{cls.o['device2'].pk}"
+        cls.kb = f'netbox_service_canvas.canvas:{cls.side_b.pk}'
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection', 'dcim.view_device',
+        )
+
+    def get(self, canvas):
+        url = reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def test_link_descriptor(self):
+        self.grant_view()
+        link = self.get(self.side_a)['objects'][self.kb]
+        self.assertEqual(link['type'], 'canvas')
+        self.assertEqual(link['name'], 'Side B')
+        self.assertEqual(link['subtitle'], 'DCW')
+        self.assertEqual(link['url'], reverse('plugins:netbox_service_canvas:canvas_editor', args=[self.side_b.pk]))
+        self.assertEqual(link['canvas_link']['node_count'], 1)
+
+    def test_portal_line(self):
+        self.grant_view()
+        data = self.get(self.side_a)
+        self.assertEqual(data['edges']['flows'], [])  # device2 is not on side A
+        portal = data['edges']['portals'][0]
+        self.assertEqual((portal['source'], portal['target']), (self.d1, self.kb))
+        self.assertEqual((portal['far_key'], portal['far_name']), (self.d2, 'Device 2'))
+        self.assertEqual(portal['flow']['id'], self.conn.pk)
+
+    def test_no_portal_when_far_object_is_here(self):
+        self.grant_view()
+        CanvasNode.objects.create(canvas=self.side_a, object=self.o['device2'], x=0, y=200)
+        data = self.get(self.side_a)
+        self.assertEqual(data['edges']['portals'], [])
+        self.assertEqual(len(data['edges']['flows']), 1)
+
+    def test_no_portal_without_permission_on_far_object(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection')
+        self.assertEqual(self.get(self.side_a)['edges']['portals'], [])
+
+    def test_cannot_link_to_itself(self):
+        node = CanvasNode(canvas=self.side_b, object=self.side_b, x=0, y=0)
+        with self.assertRaises(DjangoValidationError):
+            node.full_clean()

@@ -72,7 +72,7 @@ import { LINE_SHAPES, PROTOCOLS } from './choices';
 import type {
   EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
 } from './types';
-import { NETWORK_TYPES } from './types';
+import { NO_CONNECTION_TYPES } from './types';
 import { downloadDataUrl, inlineSvgPaint, slugify } from './util';
 import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
@@ -607,7 +607,7 @@ function Editor({ config }: { config: EditorConfig }) {
     const source = descriptorFor(c.source);
     const target = descriptorFor(c.target);
     return c.source !== c.target && !!source && !!target
-      && !NETWORK_TYPES.has(source.type) && !NETWORK_TYPES.has(target.type);
+      && !NO_CONNECTION_TYPES.has(source.type) && !NO_CONNECTION_TYPES.has(target.type);
   }, [descriptorFor]);
 
   const onConnect = useCallback((c: Connection) => {
@@ -1063,6 +1063,10 @@ function Editor({ config }: { config: EditorConfig }) {
                   setSelectedFlowId(edge.data.flow.id);
                   setSelectedNodeKey(null);
                 }
+              }}
+              onNodeDoubleClick={(_, node) => {
+                // A link to another canvas opens it
+                if (isObjectNode(node) && node.data.desc?.type === 'canvas') window.location.href = node.data.desc.url;
               }}
               onNodeClick={(_, node) => {
                 if (isObjectNode(node)) {

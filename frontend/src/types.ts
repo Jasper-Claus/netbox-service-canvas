@@ -1,8 +1,11 @@
 export type ObjType =
-  | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit';
+  | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit' | 'canvas';
 
 /** Object types that are networks: placed like other objects, linked by derived "member of" edges only. */
 export const NETWORK_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan']);
+
+/** Node types that cannot be connection endpoints: networks and links to other canvases. */
+export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan', 'canvas']);
 
 export interface Status {
   value: string;
@@ -66,6 +69,8 @@ export interface ObjectDescriptor {
   application?: ApplicationInfo;
   network?: NetworkInfo;
   ip?: IpInfo;
+  /** Links to other canvases: their detail page and how many nodes they hold. */
+  canvas_link?: { detail_url: string; node_count: number | null };
   /** VMs and IP addresses: key of the device/VM they run on (VM pinned to a device, IP on an interface), if any. */
   host_key?: string | null;
 }
@@ -163,6 +168,18 @@ export interface MemberOf {
   target: string; // prefix or VLAN key
 }
 
+/**
+ * A connection whose far end is only on a linked canvas: drawn between the near object and the canvas node ("portal").
+ */
+export interface Portal {
+  id: string;
+  source: string;
+  target: string;
+  far_key: string;
+  far_name: string;
+  flow: Flow;
+}
+
 /** Physical link between two devices, from the cables documented in NetBox (merged per device pair). */
 export interface Cable {
   id: string;
@@ -184,6 +201,8 @@ export interface GraphEdges {
   cables?: Cable[];
   /** Older backends do not send it. */
   member_of?: MemberOf[];
+  /** Older backends do not send it. */
+  portals?: Portal[];
 }
 
 export interface GraphResponse {
