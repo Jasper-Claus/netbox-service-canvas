@@ -79,7 +79,7 @@ import type {
   CanvasFooter, EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
 } from './types';
 import { NO_CONNECTION_TYPES } from './types';
-import { downloadDataUrl, inlineSvgPaint, slugify } from './util';
+import { downloadDataUrl, inlineSvgPaint, safeHref, slugify } from './util';
 import { toDrawio } from './drawio';
 import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
@@ -1293,7 +1293,7 @@ function Editor({ config }: { config: EditorConfig }) {
             </>
           )}
           {preview ? (
-            <a className="ms-auto btn btn-sm btn-primary" href={config.urls.editor ?? `${config.urls.canvas}editor/`}>
+            <a className="ms-auto btn btn-sm btn-primary" href={safeHref(config.urls.editor ?? `${config.urls.canvas}editor/`)}>
               <i className="mdi mdi-pencil-ruler" /> {t('Open editor')}
             </a>
           ) : (

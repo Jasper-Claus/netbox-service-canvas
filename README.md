@@ -144,16 +144,22 @@ Check as in step 5 above.
 
 ### Configuration (optional)
 
-The plugin works without any settings. If you want a different grid, add this to `PLUGINS_CONFIG` (next to your
-existing entries):
+The plugin works without any settings. To change them, add this to `PLUGINS_CONFIG` (next to your existing
+entries) and keep only what you need:
 
 ```python
 PLUGINS_CONFIG = {
     "netbox_service_canvas": {
-        "grid_size": 10,   # grid in pixels, default 10
+        "grid_size": 10,               # grid in pixels, default 10
+        "edge_line_style": "curved",   # default line shape: "curved", "straight" or "step"
+        "top_level_menu": True,        # False: list the items under NetBox's shared "Plugins" menu
+        "role_icons": {},              # icons for device roles, e.g. {"core-switch": "mdi-switch"}
     },
 }
 ```
+
+More connection protocols can be added with NetBox's `FIELD_CHOICES`
+(`netbox_service_canvas.ServiceConnection.protocol+`); they also show up in the editor.
 
 ### Update
 
@@ -200,7 +206,8 @@ A German step-by-step guide with backup and restore is in
 5. Click a node or a connection to edit it. Set the connection's kind to **Proxy** if the target is only reachable
    through the source, for example a service behind Traefik.
 6. Click **Impact analysis** in the node panel to see what breaks if the node fails.
-7. Find anything with the search field in the toolbar, and export the canvas as PNG, SVG or an A4 PDF.
+7. Find anything with the search field in the toolbar. The **File** menu exports the canvas (PNG, SVG, A4 PDF,
+   draw.io, Excalidraw, YAML) and imports YAML.
 
 Relationships are stored as normal NetBox data, the canvas only stores the layout. The same object can appear on
 several canvases. If an object is deleted in NetBox, it disappears from every canvas.
@@ -218,6 +225,12 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **Proxy connections**: mark a connection as *Proxy* when the target is only reachable through the source, for
   example Traefik → Paperless. Proxy chains such as Traefik → Authelia → Grafana work too.
 - **Hops**: intermediate stations of a connection, such as a router, firewall, VLAN or tunnel, in a fixed order.
+- **Networks, VIPs and circuits**: prefixes and VLANs can be placed on the canvas. Their "member of" lines come from
+  NetBox (IP addresses in the prefix, interfaces in the VLAN), so a network works like a shared bus. IP addresses
+  (for example a load balancer VIP) and circuits are connection endpoints like hosts and services.
+- **Redundancy groups**: connections in the same group are alternatives, for example a primary and a backup server.
+  The impact analysis marks the source only when all of them are broken.
+- Protocols include SIP and MGCP, and the list can be extended with NetBox's `FIELD_CHOICES`.
 - **"Runs on" from NetBox**: services sit on their device or VM, and a VM pinned to a device runs on it. Nothing has
   to be entered twice.
 
@@ -226,7 +239,14 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **Editor**: drag and drop from a searchable sidebar. **Add missing** pulls in the services and the cabled switches
   and routers of what is already on the canvas. Groups, sticky notes, automatic layout, minimap and autosave.
 - **Bendable, colourable lines**: drag the + points of a selected line to route it around other nodes, and pick a
-  colour per line and canvas.
+  colour per line and canvas. Lines can be curved, straight or drawn as steps, start and end at a chosen side, be
+  animated, and be numbered as a **message path** that a dot plays through in order.
+- **Arranging**: resizable nodes, alignment guides while dragging, align and distribute for a selection, and
+  **undo/redo** (Ctrl+Z, Ctrl+Shift+Z).
+- **Canvas links**: place one canvas on another. Connections to objects that are only on the linked canvas are drawn
+  to the link node, so large maps can be split without losing the lines between them.
+- **Replace an object**, for example after a server upgrade: the node keeps its place, and its connections and hops
+  can move to the new object on every canvas.
 - **Physical layer**: the cables documented in NetBox are drawn between devices, with the interface names as label.
   Paths through patch panels count as one link. Toggle it in the toolbar.
 - **Search** in the toolbar: find an object by name, host, IP or port and jump to it.
@@ -236,15 +256,24 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 ### Ask "what if this fails?"
 
 - **Impact analysis** for any node, colour-coded on the canvas:
-  - **fails with it** (red): services and VMs running on the failed host,
+  - **fails with it** (red): services and VMs running on the failed host, IP addresses configured on it, prefixes of
+    a failed VLAN,
   - **affected** (orange): everything that depends on one of them, or whose connection runs through a failed hop,
-  - **unreachable** (yellow): everything behind a failed proxy, or behind a switch that was its only cable.
+  - **unreachable** (yellow): everything behind a failed proxy, behind a switch that was its only cable, or whose
+    networks have all failed.
+- It follows links to other canvases and respects redundancy groups.
 - Everything comes from the documentation in NetBox. Nothing is pinged or measured, see
   [What this is not](#what-this-is-not).
 
 ### Share it and stay in NetBox
 
-- **Export** as PNG, SVG or a printable A4 PDF with title, date and legend.
+- **Export** as PNG, SVG, a printable A4 PDF with title, date and legend, a draw.io file or an Excalidraw scene.
+- **YAML export and import**: edit a canvas as text, check the changes first, or copy a canvas.
+- **Revisions**: save numbered versions of a canvas with a note, download or restore them. An optional **footer**
+  (title block) shows title, site, address and the latest revision.
+- **Preview and tiles**: the canvas page shows the drawing read-only, the canvas list shows tiles with a picture, and
+  a **dashboard widget** puts a live canvas on the NetBox home page.
+- **Share image link**: a public, revocable SVG link of the current canvas to embed in a wiki or Jira page.
 - **Integrated into NetBox**: lists, filters, CSV import, global search, REST API, GraphQL and change log for all
   objects. Device, VM, service and application pages get a *Connections* tab and a *Show on canvas* button.
 - **Follows NetBox**: permissions, light and dark theme, English or German depending on the NetBox language.
@@ -287,6 +316,8 @@ application in the same dialog.
 | Hops | `add/change/delete` on *connection hop* |
 | New service, "runs on", quick edit | `add` / `change` on *ipam › service* |
 | Applications | `add` / `change` on *application* |
+| Revisions | `add` / `delete` on *canvas revision* + `change` on the canvas |
+| Share image link | `change` on the canvas |
 
 Users without change permission see the canvas in view-only mode.
 
@@ -328,6 +359,14 @@ in CI, dependencies are updated through Dependabot, security reports go through
 [SECURITY.md](https://github.com/Jasper-Claus/netbox-service-canvas/blob/main/SECURITY.md), and every release is listed
 in the changelog. The plugin only uses NetBox's own models, permissions and change log, so it does not touch NetBox
 core.
+
+## Thanks
+
+Many of the features above, from line shapes, networks, VIPs and circuits to revisions, YAML, draw.io and Excalidraw
+export, undo/redo and the dashboard widget, were built by **[sieteunoseis](https://github.com/sieteunoseis)** in the
+fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) and came back into this plugin with version 0.6.0
+(see [#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)). Thank you for building it and sharing
+it.
 
 ## License
 

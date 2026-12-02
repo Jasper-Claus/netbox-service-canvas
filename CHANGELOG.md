@@ -5,6 +5,55 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-02
+
+This release brings back everything from [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas), the fork
+by [sieteunoseis](https://github.com/sieteunoseis), up to its version 0.10.0
+([#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)). Thank you for building it! NetBox 4.5 to
+4.7 stay supported, and the editor stays English and German. Migrations `0004` to `0010` run automatically on update.
+
+### Added
+- **Line shapes**: curved (default), straight or steps with right angles, per line or as the default with the new
+  setting `edge_line_style`. Lines can also start and end at a chosen side, be **animated**, and be numbered as a
+  **message path** that a dot plays through in order.
+- **Networks on the canvas**: prefixes and VLANs as nodes. "Member of" lines come from NetBox (IP addresses in the
+  prefix, VRF-aware; interfaces in the VLAN, tagged or untagged; a prefix's VLAN). In the impact analysis a prefix
+  fails with its VLAN, and a host whose networks have all failed becomes unreachable. **Add missing** suggests the
+  members of a network.
+- **IP addresses (VIPs) and circuits** as nodes and connection endpoints; circuits also as hops. An IP address runs on
+  the device or VM it is configured on.
+- **Redundancy groups** for connections: alternatives such as primary and backup only break the source when all of
+  them are broken.
+- **Canvas links**: place a canvas on another; connections to objects that are only on the linked canvas are drawn
+  to the link node and count in the impact analysis.
+- **Replace an object** behind a node (for example after an upgrade), on one or every canvas, moving its connections
+  and hops.
+- **Arranging**: resizable nodes, alignment guides, align and distribute, **undo/redo** (Ctrl+Z, Ctrl+Shift+Z).
+- **File menu** with export to PNG, SVG, PDF, **draw.io**, **Excalidraw** and **YAML**, and **YAML import** with a
+  dry run. API: `canvases/<id>/export/`, `canvases/<id>/import/`.
+- **Revisions**: save numbered versions of a canvas with a note, download, restore or delete them (REST API
+  `canvas-revisions/`, GraphQL). An optional **footer** (title block) shows title, site, address and the latest
+  revision.
+- **Canvas preview** on the canvas page, **tiles** with pictures in the canvas list, a **dashboard widget** and a
+  public, revocable **share image link** (SVG) for wiki or Jira pages.
+- Icons for device roles and VM platforms (new setting `role_icons`), more application icons.
+- Protocols **SIP** and **MGCP**; the protocol list can be extended with NetBox's `FIELD_CHOICES`.
+- Setting `top_level_menu`: `False` lists the plugin's items under NetBox's shared *Plugins* menu.
+
+### Changed
+- Lines attach to the side of a box that faces the other box, and are drawn in front of the boxes.
+- PNG, SVG and PDF exports always use the light theme.
+
+### Fixed
+- Exports lost CSS-coloured lines and drew labels as black boxes. `html-to-image` is pinned to 1.11.11.
+- Nodes that were never resized grew with long text.
+- Exports cut off bend points outside the boxes.
+
+### Notes for users of NetBox Canvas
+The Python module, URLs and database tables are the same, so an installation of `netbox-canvas` can switch back to
+`netbox-service-canvas` 0.6.0 and keep its data. Migration `0006` is empty here: this plugin also supports NetBox 4.5
+and 4.6, so the NetBox 4.7 state of the `owner` field is not recorded.
+
 ## [0.5.1] – 2026-11-28
 
 ### Fixed

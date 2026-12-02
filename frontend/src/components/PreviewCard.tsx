@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { safeHref } from '../util';
 import type { ObjectDescriptor } from '../types';
 import { nodeIcon, nodeTypeLabel } from './ObjectNode';
 
@@ -28,21 +29,21 @@ export function PreviewCard({ desc, editorUrl, onClose }: Props) {
         <div className="d-flex flex-wrap gap-1 mt-2">
           {isLink ? (
             <>
-              <a className="btn btn-sm btn-primary" href={desc.url}>
+              <a className="btn btn-sm btn-primary" href={safeHref(desc.url)}>
                 <i className="mdi mdi-open-in-app" /> {t('Open canvas')}
               </a>
               {desc.canvas_link && (
-                <a className="btn btn-sm btn-outline-secondary" href={desc.canvas_link.detail_url}>
+                <a className="btn btn-sm btn-outline-secondary" href={safeHref(desc.canvas_link.detail_url)}>
                   <i className="mdi mdi-information-outline" /> {t('Canvas details')}
                 </a>
               )}
             </>
           ) : (
             <>
-              <a className="btn btn-sm btn-primary" href={desc.url}>
+              <a className="btn btn-sm btn-primary" href={safeHref(desc.url)}>
                 <i className="mdi mdi-open-in-new" /> {t('View in NetBox')}
               </a>
-              <a className="btn btn-sm btn-outline-secondary" href={`${editorUrl}?focus=${encodeURIComponent(desc.key)}`}>
+              <a className="btn btn-sm btn-outline-secondary" href={safeHref(`${editorUrl}?focus=${encodeURIComponent(desc.key)}`)}>
                 <i className="mdi mdi-crosshairs-gps" /> {t('Show in editor')}
               </a>
             </>

@@ -16,13 +16,14 @@ from ipam.models import Service
 from ipam.tables import ServiceTable
 from netbox.plugins import get_plugin_config
 from netbox.ui import actions, layout
-from netbox.ui.panels import CommentsPanel, ObjectsTablePanel, TemplatePanel
+from netbox.ui.panels import CommentsPanel, ObjectsTablePanel
 from netbox.views import generic
 from utilities.views import ConditionalLoginRequiredMixin, ViewTab, register_model_view
 from virtualization.models import VirtualMachine
 
 from . import filtersets, forms, revisions, sharing, tables, thumbnail
 from .choices import ConnectionDirectionChoices, ConnectionProtocolChoices
+from .compat import TitledTemplatePanel
 from .constants import EDGE_LINE_STYLES
 from .models import Application, Canvas, CanvasRevision, ConnectionHop, ServiceConnection
 from .ui import panels
@@ -291,9 +292,9 @@ class CanvasView(generic.ObjectView):
             CommentsPanel(),
         ],
         bottom_panels=[
-            TemplatePanel('netbox_service_canvas/inc/canvas_preview.html', title=_('Preview')),
-            TemplatePanel('netbox_service_canvas/inc/canvas_revisions.html', title=_('Revisions')),
-            TemplatePanel('netbox_service_canvas/inc/canvas_share.html', title=_('Share image')),
+            TitledTemplatePanel('netbox_service_canvas/inc/canvas_preview.html', title=_('Preview')),
+            TitledTemplatePanel('netbox_service_canvas/inc/canvas_revisions.html', title=_('Revisions')),
+            TitledTemplatePanel('netbox_service_canvas/inc/canvas_share.html', title=_('Share image')),
         ],
     )
 

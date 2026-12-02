@@ -5,9 +5,12 @@ NetBox 4.7 stores a service's protocols and ports in one field, ``port_mappings`
 ``['tcp/80', 'udp/53']``). ``protocol`` and ``ports`` are read-only there and both ``None`` for a service
 with more than one protocol. NetBox 4.5 and 4.6 store ``protocol`` and ``ports`` directly.
 """
-from ipam.choices import ServiceProtocolChoices
+from django.template.loader import render_to_string
 
-__all__ = ('service_create_kwargs', 'service_ports')
+from ipam.choices import ServiceProtocolChoices
+from netbox.ui.panels import TemplatePanel
+
+__all__ = ('TitledTemplatePanel', 'service_create_kwargs', 'service_ports')
 
 _PROTOCOL_LABELS = dict(ServiceProtocolChoices)
 
@@ -57,3 +60,26 @@ def service_create_kwargs(protocol, ports):
     if any(f.name == 'port_mappings' for f in Service._meta.get_fields()):
         return {'port_mappings': [f'{protocol}/{port}' for port in ports]}
     return {'protocol': protocol, 'ports': list(ports)}
+
+
+class TitledTemplatePanel(TemplatePanel):
+    """
+    A template panel with a card title on every supported NetBox version. NetBox 4.7 accepts ``title`` itself;
+    4.5 and 4.6 take only the template name and render it without the panel context (title, actions).
+    """
+
+    def __init__(self, template_name, title=None):
+        try:
+            super().__init__(template_name, title=title)
+        except TypeError:  # NetBox 4.5 / 4.6
+            super().__init__(template_name)
+            self.title = title
+
+    def render(self, context):
+        ctx = {
+            **context.flatten(),
+            'title': self.title,
+            'actions': getattr(self, 'actions', None) or [],
+            'panel_class': type(self).__name__,
+        }
+        return render_to_string(self.template_name, ctx, request=ctx.get('request'))

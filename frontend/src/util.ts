@@ -25,6 +25,12 @@ export function downloadDataUrl(dataUrl: string, filename: string) {
   a.remove();
 }
 
+/** A link target only if it is a relative path or an http(s) URL, otherwise '#' (no javascript: or data: links). */
+export function safeHref(url: string | null | undefined): string {
+  if (!url) return '#';
+  return /^(\/(?!\/)|https?:\/\/)/i.test(url) ? url : '#';
+}
+
 export function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'canvas';
 }

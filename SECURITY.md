@@ -6,8 +6,8 @@ Fixes are only made for the latest release. Please update before reporting.
 
 | Plugin version | Security fixes | NetBox versions |
 |---|---|---|
-| 0.5.x (latest) | ✅ yes | 4.5, 4.6, 4.7 |
-| 0.4.x and older | ❌ no, please update | 4.5 |
+| 0.6.x (latest) | ✅ yes | 4.5, 4.6, 4.7 |
+| 0.5.x and older | ❌ no, please update | 4.5 – 4.7 |
 
 ## Reporting a vulnerability
 
