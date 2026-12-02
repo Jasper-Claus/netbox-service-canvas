@@ -1,5 +1,5 @@
 {% extends 'generic/object_list.html' %}
-{% load helpers i18n %}
+{% load helpers i18n service_canvas %}
 {% comment %}
   Canvas list as tiles (picture, name, description, site, nodes, updated) with a toggle to NetBox's regular table
   (?view=table), which keeps bulk edit, export and table configuration. Filters work in both views.
@@ -7,10 +7,10 @@
 
 {% block extra_controls %}
   <div class="btn-group" role="group" aria-label="{% trans 'View' %}">
-    <a href="{% querystring view=None page=None %}" class="btn btn-sm {% if request.GET.view != 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+    <a href="{% canvas_querystring view=None page=None %}" class="btn btn-sm {% if request.GET.view != 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
       <i class="mdi mdi-view-grid-outline"></i> {% trans "Tiles" %}
     </a>
-    <a href="{% querystring view='table' %}" class="btn btn-sm {% if request.GET.view == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+    <a href="{% canvas_querystring view='table' %}" class="btn btn-sm {% if request.GET.view == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
       <i class="mdi mdi-table"></i> {% trans "Table" %}
     </a>
   </div>
@@ -70,8 +70,8 @@
             {% blocktrans with start=table.page.start_index end=table.page.end_index total=table.page.paginator.count %}{{ start }}–{{ end }} of {{ total }}{% endblocktrans %}
           </div>
           <div class="btn-group">
-            {% if table.page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="{% querystring page=table.page.previous_page_number %}"><i class="mdi mdi-chevron-left"></i> {% trans "Previous" %}</a>{% endif %}
-            {% if table.page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="{% querystring page=table.page.next_page_number %}">{% trans "Next" %} <i class="mdi mdi-chevron-right"></i></a>{% endif %}
+            {% if table.page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="{% canvas_querystring page=table.page.previous_page_number %}"><i class="mdi mdi-chevron-left"></i> {% trans "Previous" %}</a>{% endif %}
+            {% if table.page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="{% canvas_querystring page=table.page.next_page_number %}">{% trans "Next" %} <i class="mdi mdi-chevron-right"></i></a>{% endif %}
           </div>
         </div>
       {% endif %}
