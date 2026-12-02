@@ -7,7 +7,8 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 
 ## Sidebar
 
-- Tabs for **Devices**, **VMs**, **Services** and **Apps**, each with a search field.
+- Tabs for **Devices**, **VMs**, **Services**, **Apps**, **Prefixes**, **VLANs**, **VIPs** (IP addresses with the VIP
+  role) and **Circuits**, each with a search field.
 - Drag an entry onto the canvas, or click **+** next to it. Objects already on the canvas are marked.
 - **Create new** at the bottom:
   - **Device** and **VM** open the NetBox form in a new tab, because NetBox needs site, role and type. When you come
@@ -25,8 +26,8 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 | **Edit** / **View only** | Switch between edit mode and view mode (see below) |
 | **Group** | Add a group frame. Selected nodes go into it. |
 | **Auto layout** | Arrange everything from left to right. Groups stay together. |
-| **Add missing** | Add related objects that are not on the canvas yet: services of hosts, hosts of services, VMs of devices, connection peers, devices cabled to devices on the canvas (switches, routers) |
-| Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" lines, show or hide the cables (physical layer) |
+| **Add missing** | Add related objects that are not on the canvas yet: services of hosts, hosts of services, VMs of devices, connection peers, devices cabled to devices on the canvas (switches, routers), members of prefixes and VLANs on the canvas |
+| Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" and "member of" lines, show or hide the cables (physical layer) |
 | Fit / reload icons | Show the whole canvas, reload from NetBox |
 | **PNG**, **SVG**, **PDF (A4)** | Export, see [[Export]] |
 | Search field | Find an object on this canvas by name, host, IP or port. Enter or a click jumps to it and opens its panel; arrow keys move through the hits, Esc clears. |
@@ -44,6 +45,37 @@ Users without change permission on the canvas always see a grey **View only** ba
 A node is a NetBox object on the canvas: a device, VM, service or application. It shows icon, name and primary IP
 or protocol and ports (applications: version and URL). The colour shows the status of the host; services take the
 status of their host, because NetBox services have no status of their own.
+
+**Prefixes and VLANs** are networks. They have no connection dots: their lines ("member of") come from NetBox.
+A device or VM is linked to a prefix when one of its interfaces has an IP address in it (only the most specific prefix
+on the canvas, and in the same VRF; a global container prefix matches every VRF), and to a VLAN when one of its
+interfaces carries it, untagged or tagged. A prefix assigned to a VLAN is linked to that VLAN. Put the networks on one
+side and the hosts on the other to get a bus-like picture. To model traffic *through* a network, add it as a hop of the
+connection instead.
+
+**IP addresses and circuits** are connection endpoints like hosts and services. An IP address runs on the device or
+VM whose interface it is configured on (a "runs on" line when both are on the canvas, and it fails with it in the
+impact analysis), and is linked to the most specific prefix on the canvas. For a load balancer, draw a **Proxy**
+connection from the VIP to each backend: if the VIP or its load balancer fails, the backends become unreachable.
+Circuits have no automatic lines; draw connections to them, or add them as a hop of a connection.
+
+**Linking canvases:** drag another canvas from the sidebar's **Canvases** tab onto this one. It becomes a link node;
+double-click it to open that canvas. A connection from an object on this canvas to an object that is only on the
+linked canvas is drawn to the link node, dashed, labelled with the far object's name and the protocol.
+
+**Replacing an object** (for example after an upgrade, when the new VM is a new NetBox object): select the node and
+click **Replace…** in the node panel, pick the new device, VM or other object. The node keeps its position, group and
+size. With **Everywhere** (default) the object is swapped on every canvas you can change, and its connections and hops
+move to the new object, so the lines stay. Services that ran on the old host are separate NetBox objects and are not
+moved.
+
+**Lining up:** while you drag a node it snaps to the edges and centres of the other nodes and an orange guide line
+shows where (turn it off with the ruler icon next to the grid icon). Select several nodes (Ctrl/Shift-click or drag a
+box) to get the **align** buttons in the toolbar: left, centre, right, top, middle, bottom, and with three or more
+**space evenly** left to right or top to bottom. Grouped nodes stay in their group.
+
+In edit mode, drag the corners of a selected node to **resize** it; the size is saved with the layout. **Reset size**
+above the node goes back to the default size.
 
 Click a node to open the **node panel**:
 
@@ -83,8 +115,10 @@ hops to change their order. In the same panel you set the **kind** for the impac
 
 **Bending and colouring a line** (edit mode): click the line. Small dots appear in the middle of each segment; drag
 one to add a bend point. Drag a point to move it, double-click it to remove it. Pick a colour under *Line on this
-canvas*; *Auto* uses the status colour again, *Reset shape* removes all bend points. Shape and colour belong to this
-canvas only. *Auto layout* straightens all lines but keeps their colours.
+canvas*; *Auto* uses the status colour again, *Reset shape* removes all bend points. Next to the colours, pick the
+line shape: *Default* (the `edge_line_style` setting, curved unless configured), curved, straight or step (right
+angles). Bend points work with every shape. Shape and colour belong to this canvas only. *Auto layout* removes the
+bend points but keeps colours and line shapes.
 
 ## Groups
 

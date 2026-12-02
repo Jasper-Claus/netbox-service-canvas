@@ -1,4 +1,6 @@
-import type { EditorConfig, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
+import type { CanvasFooter, EditorConfig, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
+import type { ImportSummary } from './components/ImportModal';
+import type { ReplaceResult } from './components/ReplaceModal';
 
 declare global {
   interface Window {
@@ -94,11 +96,13 @@ export const CORE_ENDPOINTS: Record<string, string> = {
   'ipam.prefix': 'ipam/prefixes/',
   'ipam.ipaddress': 'ipam/ip-addresses/',
   'vpn.tunnel': 'vpn/tunnels/',
+  'circuits.circuit': 'circuits/circuits/',
 };
 
 /** This plugin's own list endpoints, relative to the plugin API root. */
 export const PLUGIN_ENDPOINTS: Record<string, string> = {
   'netbox_service_canvas.application': 'applications/',
+  'netbox_service_canvas.canvas': 'canvases/',
 };
 
 export interface ApplicationData {
@@ -114,7 +118,7 @@ export interface ApplicationData {
 export class Api {
   private root: string;
   private plugin: string;
-  private canvasId: number;
+  readonly canvasId: number;
 
   constructor(config: EditorConfig) {
     this.root = config.urls.api;
@@ -135,6 +139,34 @@ export class Api {
       'GET',
       this.canvasUrl('missing/', { include: include.join(',') || undefined }),
     );
+  }
+
+  /** Download URL of the YAML export of this canvas. */
+  exportUrl() {
+    return this.canvasUrl('export/');
+  }
+
+  /** Turn the footer (title block) on or off; returns its new contents (null = off). */
+  async setShowFooter(show: boolean) {
+    const canvas = await request<{ footer: CanvasFooter | null }>('PATCH', this.canvasUrl(''), { show_footer: show });
+    return canvas.footer;
+  }
+
+  /** Save the canvas as its next revision; returns the revision and the footer with it. */
+  async saveRevision(note: string) {
+    const revision = await request<{ id: number; number: number }>('POST', `${this.plugin}canvas-revisions/`, {
+      canvas: this.canvasId, note,
+    });
+    const canvas = await request<{ footer: CanvasFooter | null }>('GET', this.canvasUrl(''));
+    return { number: revision.number, footer: canvas.footer };
+  }
+
+  importYaml(yaml: string, dryRun: boolean) {
+    return request<ImportSummary>('POST', this.canvasUrl('import/'), { yaml, dry_run: dryRun });
+  }
+
+  replaceObject(old: string, replacement: string, everywhere: boolean) {
+    return request<ReplaceResult>('POST', this.canvasUrl('replace-object/'), { old, new: replacement, everywhere });
   }
 
   saveLayout(payload: LayoutPayload) {

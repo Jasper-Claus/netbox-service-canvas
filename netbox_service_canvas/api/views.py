@@ -1,7 +1,10 @@
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.text import slugify
 from django.utils.translation import gettext as _
 from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import action
@@ -13,8 +16,17 @@ from rest_framework.routers import APIRootView
 from netbox.api.viewsets import NetBoxModelViewSet
 from netbox.plugins import get_plugin_config
 
-from .. import filtersets, graph
-from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from .. import canvas_yaml, filtersets, graph, replace, revisions
+from ..models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 from . import serializers
 
 LAYOUT_CHANGELOG_MESSAGE = 'Canvas layout saved'
@@ -114,6 +126,48 @@ class CanvasNoteViewSet(NetBoxModelViewSet):
     filterset_class = filtersets.CanvasNoteFilterSet
 
 
+class CanvasRevisionViewSet(NetBoxModelViewSet):
+    """
+    Revisions of canvases. POST saves a canvas as its next revision (needs `change` on the canvas); PUT/PATCH change
+    only the note. `export` downloads one as YAML, `restore` puts it back on its canvas.
+    """
+    queryset = CanvasRevision.objects.select_related('canvas')
+    serializer_class = serializers.CanvasRevisionSerializer
+    filterset_class = filtersets.CanvasRevisionFilterSet
+
+    def create(self, request, *args, **kwargs):
+        if isinstance(request.data, list):
+            raise ValidationError(_('Save one revision at a time.'))
+        canvas_id = request.data.get('canvas')
+        if isinstance(canvas_id, dict):
+            canvas_id = canvas_id.get('id')
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=canvas_id)
+        try:
+            revision = revisions.create_revision(canvas, request.user, request.data.get('note') or '')
+        except DjangoPermissionDenied:
+            raise PermissionDenied()
+        data = self.get_serializer(revision).data
+        return Response(data, status=201)
+
+    @extend_schema(responses={(200, 'application/yaml'): str})
+    @action(detail=True, methods=['get'], url_path='export')
+    def export(self, request, pk=None):
+        """The revision as YAML, for downloading or importing onto a canvas."""
+        revision = self.get_object()
+        response = HttpResponse(revisions.revision_yaml(revision), content_type='application/yaml')
+        name = slugify(revision.canvas.name) or 'canvas'
+        response['Content-Disposition'] = f'attachment; filename="{name}-rev{revision.number}.yaml"'
+        return response
+
+    @extend_schema(request=None, responses={200: dict})
+    @action(detail=True, methods=['post'], url_path='restore', permission_classes=[ActionPermission])
+    def restore(self, request, pk=None):
+        """Put this revision back on its canvas (like importing its YAML; `?dry_run=true` only reports)."""
+        revision = get_object_or_404(CanvasRevision.objects.restrict(request.user, 'view'), pk=pk)
+        dry_run = str(request.query_params.get('dry_run', '')).lower() in ('1', 'true', 'yes')
+        return Response(revisions.restore_revision(revision, request.user, dry_run=dry_run))
+
+
 def _snap(value, grid):
     if value is None or not grid:
         return value
@@ -157,11 +211,17 @@ def _normalize_edge_styles(styles):
     result = {}
     for key, style in styles.items():
         points = [{'x': round(p['x'], 1), 'y': round(p['y'], 1)} for p in style.get('points') or []]
-        color = style.get('color') or ''
-        if points or color:
-            entry = {'points': points}
-            if color:
-                entry['color'] = color
+        extras = {
+            'color': style.get('color') or '',
+            'line': style.get('line') or '',
+            'animate': bool(style.get('animate')),
+            'from': style.get('from') or '',
+            'to': style.get('to') or '',
+            'step': int(style.get('step') or 0),
+        }
+        extras = {k: v for k, v in extras.items() if v}
+        if points or extras:
+            entry = {'points': points, **extras}
             result[str(key)] = entry
     return result
 
@@ -359,6 +419,49 @@ class CanvasViewSet(NetBoxModelViewSet):
 
         canvas.refresh_from_db()
         return Response({**_layout_data(canvas), **writer.result})
+
+    @extend_schema(request=serializers.ReplaceObjectSerializer, responses={200: dict})
+    @action(detail=True, methods=['post'], url_path='replace-object', permission_classes=[ActionPermission])
+    def replace_object(self, request, pk=None):
+        """
+        Replace an object on this canvas by another one, keeping position, group and size:
+        {"old": "dcim.device:1", "new": "virtualization.virtualmachine:5", "everywhere": true}. With `everywhere`
+        (default) the object is replaced on every canvas you may change, and its connections and hops move to the new
+        object. Requires `change` permission on the canvas and its nodes (plus connections/hops for `everywhere`).
+        """
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'change'), pk=pk)
+        serializer = serializers.ReplaceObjectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        return Response(replace.replace_object(request.user, canvas, data['old'], data['new'], data['everywhere']))
+
+    @extend_schema(responses={(200, 'application/yaml'): str})
+    @action(detail=True, methods=['get'], url_path='export')
+    def export(self, request, pk=None):
+        """
+        The canvas as YAML (groups, nodes, notes, its connections and their line routing), with objects referenced by
+        name, for editing as text and importing again. `?format=json` returns the same structure as JSON.
+        """
+        canvas = self.get_object()
+        if request.query_params.get('format') == 'json':
+            return Response(canvas_yaml.export_canvas(canvas, request.user))
+        response = HttpResponse(canvas_yaml.export_yaml(canvas, request.user), content_type='application/yaml')
+        response['Content-Disposition'] = f'attachment; filename="{slugify(canvas.name) or "canvas"}.yaml"'
+        return response
+
+    @extend_schema(request=serializers.CanvasImportSerializer, responses={200: dict})
+    @action(detail=True, methods=['post'], url_path='import', url_name='import', permission_classes=[ActionPermission])
+    def import_yaml(self, request, pk=None):
+        """
+        Replace the layout of this canvas with an export ({"yaml": "...", "dry_run": true}) and create or update the
+        connections in it (connections not in the file are kept). With `dry_run` nothing is saved; the summary says
+        what would change.
+        """
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'change'), pk=pk)
+        serializer = serializers.CanvasImportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = canvas_yaml.parse_yaml(serializer.validated_data['yaml'])
+        return Response(canvas_yaml.import_canvas(canvas, request.user, data, serializer.validated_data['dry_run']))
 
     @extend_schema(responses={200: dict})
     @action(detail=True, methods=['get'], url_path='graph')

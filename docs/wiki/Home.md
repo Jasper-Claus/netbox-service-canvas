@@ -18,5 +18,4 @@ how they talk to each other and what breaks if a host fails. The canvas is built
 | [[FAQ]] | Common questions and troubleshooting |
 
 Installation is described in the
-[README](https://github.com/Jasper-Claus/netbox-service-canvas#installation). The editor follows your NetBox
-language: English by default, German if NetBox is set to German.
+[README](https://github.com/Jasper-Claus/netbox-service-canvas#installation). The editor is in English and German.

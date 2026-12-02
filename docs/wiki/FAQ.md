@@ -56,7 +56,9 @@ Set the **Device** field of those VMs in NetBox to the host they run on. Then th
 with it. **Add missing** on the device adds its VMs to the canvas.
 
 ### Can I undo a change?
-Not in the editor. Every change is recorded in the NetBox change log, where you can look up the previous values.
+Yes: **Undo** / **Redo** in the toolbar (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) step back through layout changes in the
+editor. For an older state, save **revisions** (toolbar or the Revisions panel on the canvas page) and restore one.
+Every change is also recorded in the NetBox change log.
 
 ### Which languages does the editor support?
 English and German. The editor follows the NetBox language setting (user preferences or `LANGUAGE_CODE`). Another

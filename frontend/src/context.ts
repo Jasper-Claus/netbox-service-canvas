@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { Api } from './api';
-import type { EdgeStyle, Perms } from './types';
+import type { EdgeStyle, LineShape, Perms } from './types';
 
 export interface GroupUpdate {
   name?: string;
@@ -29,11 +29,21 @@ export interface EditorContextValue {
   deleteNote: (nodeId: string) => void;
   /** Bend points and color of connection lines may be edited. */
   edgesEditable: boolean;
+  /** Shape of connection lines that do not set their own (plugin setting `edge_line_style`). */
+  defaultLine: LineShape;
+  /** Connection protocols offered in the editor ([value, label]). */
+  protocols: Array<[string, string]>;
   /** Change the look of a connection line on this canvas (saved with the layout). */
   setEdgeStyle: (flowId: number, update: Partial<EdgeStyle>) => void;
   /** Remove an object node from the canvas (the NetBox object stays). */
   removeNode: (key: string) => void;
+  /** Give a resized object node its default size again. */
+  resetNodeSize: (key: string) => void;
   notify: (message: string, kind?: 'success' | 'danger' | 'info') => void;
+  /** Highest step of the message path on this canvas (0 = none). */
+  stepCount: number;
+  /** The message path is playing (a dot travels the lines in step order). */
+  playing: boolean;
 }
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

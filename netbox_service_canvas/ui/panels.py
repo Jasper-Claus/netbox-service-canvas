@@ -12,6 +12,7 @@ class ServiceConnectionPanel(panels.ObjectAttributesPanel):
     data_description = attrs.TextAttr('data_description', label=_('Data'))
     status = attrs.ChoiceAttr('status', label=_('Status'))
     kind = attrs.ChoiceAttr('kind', label=_('Kind'))
+    redundancy_group = attrs.TextAttr('redundancy_group', label=_('Redundancy group'))
     description = attrs.TextAttr('description', label=_('Description'))
 
 
@@ -26,6 +27,7 @@ class CanvasPanel(panels.ObjectAttributesPanel):
     name = attrs.TextAttr('name', label=_('Name'))
     site = attrs.RelatedObjectAttr('site', label=_('Site'), linkify=True)
     cluster = attrs.RelatedObjectAttr('cluster', label=_('Cluster'), linkify=True)
+    show_footer = attrs.BooleanAttr('show_footer', label=_('Footer'))
     description = attrs.TextAttr('description', label=_('Description'))
 
 

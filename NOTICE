@@ -1,0 +1,7 @@
+NetBox Service Canvas
+Copyright 2026 Jasper Claus
+
+Version 0.6.0 includes the work of NetBox Canvas
+(https://github.com/sieteunoseis/netbox-canvas), a fork of this plugin,
+Copyright 2026 sieteunoseis, licensed under the Apache License, Version 2.0.
+Its changes are listed in CHANGELOG.md under 0.6.0.

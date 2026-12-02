@@ -75,7 +75,7 @@ class ServiceConnectionImportForm(PrimaryModelImportForm):
         model = ServiceConnection
         fields = (
             'source_type', 'source_id', 'target_type', 'target_id', 'direction', 'protocol', 'port',
-            'data_description', 'status', 'kind', 'description', 'owner', 'comments', 'tags',
+            'data_description', 'status', 'kind', 'redundancy_group', 'description', 'owner', 'comments', 'tags',
         )
 
     def clean_direction(self):
@@ -124,7 +124,9 @@ class CanvasImportForm(PrimaryModelImportForm):
 
     class Meta:
         model = Canvas
-        fields = ('name', 'site', 'cluster', 'description', 'owner', 'comments', 'tags')
+        fields = (
+            'name', 'site', 'cluster', 'show_footer', 'description', 'owner', 'comments', 'tags',
+        )
 
 
 class ApplicationImportForm(PrimaryModelImportForm):

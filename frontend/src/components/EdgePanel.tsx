@@ -17,7 +17,8 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api';
-import { DIRECTIONS, HOP_TYPES, KINDS, LINE_COLORS, PROTOCOLS, STATUSES } from '../choices';
+import { SIDES, type Side } from '../ends';
+import { DIRECTIONS, HOP_TYPES, KINDS, LINE_COLORS, LINE_SHAPES, STATUSES } from '../choices';
 import { useEditor } from '../context';
 import type { EdgeStyle, Flow, Hop, ObjectDescriptor } from '../types';
 import { ObjectPicker } from './ObjectPicker';
@@ -33,6 +34,8 @@ interface Props {
   onClose: () => void;
   /** Reload the graph after the connection was changed or deleted. */
   onChanged: () => void;
+  /** Redundancy groups already used by connections from the same source (proxies: to the same target). */
+  groupSuggestions?: string[];
 }
 
 const HOP_TYPE_TITLE: Record<string, string> = Object.fromEntries(HOP_TYPES.map((ty) => [ty.label, ty.title]));
@@ -76,8 +79,12 @@ function SortableHop({ hop, canMove, canDelete, onDelete }: {
   );
 }
 
-export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged }: Props) {
-  const { api, perms, readOnly, notify, edgesEditable } = useEditor();
+const SIDE_LABELS: Record<Side, string> = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
+
+export function EdgePanel({
+  flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged, groupSuggestions = [],
+}: Props) {
+  const { api, perms, readOnly, notify, edgesEditable, defaultLine, protocols } = useEditor();
   const canChange = !readOnly && perms.change_connection;
   const canDelete = !readOnly && perms.delete_connection;
   const canAddHop = !readOnly && perms.add_hop;
@@ -90,6 +97,7 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
     direction: flow.direction as string,
     status: flow.status as string,
     kind: (flow.kind ?? 'uses') as string,
+    redundancy_group: flow.redundancy_group ?? '',
     data_description: flow.data_description,
     description: flow.description,
   });
@@ -108,6 +116,7 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
       direction: flow.direction,
       status: flow.status,
       kind: flow.kind ?? 'uses',
+      redundancy_group: flow.redundancy_group ?? '',
       data_description: flow.data_description,
       description: flow.description,
     });
@@ -134,7 +143,8 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
   const portValid = portNumber === null || (Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535);
   const dirty = form.protocol !== flow.protocol || (portNumber ?? null) !== (flow.port ?? null)
     || form.direction !== flow.direction || form.status !== flow.status || form.kind !== (flow.kind ?? 'uses')
-    || form.data_description !== flow.data_description || form.description !== flow.description;
+    || form.data_description !== flow.data_description || form.description !== flow.description
+    || form.redundancy_group !== (flow.redundancy_group ?? '');
 
   const save = async () => {
     setBusy(true);
@@ -228,7 +238,7 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
             <div className="col-7">
               <label className="form-label small" htmlFor="nsc-edge-protocol">{t('Protocol')}</label>
               <select id="nsc-edge-protocol" className="form-select form-select-sm" value={form.protocol} onChange={(e) => setForm({ ...form, protocol: e.target.value })}>
-                {PROTOCOLS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {protocols.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
             <div className="col-5">
@@ -266,6 +276,26 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
                 {t('If {source} fails, {target} counts as unreachable.', { source: source?.name ?? '?', target: target?.name ?? '?' })}
               </div>
             )}
+          </div>
+          <div className="mb-2">
+            <label className="form-label small" htmlFor="nsc-edge-group">{t('Redundancy group')}</label>
+            <input
+              id="nsc-edge-group"
+              className="form-control form-control-sm"
+              maxLength={50}
+              list="nsc-edge-group-list"
+              placeholder={t('e.g. MGCP call agents')}
+              value={form.redundancy_group}
+              onChange={(e) => setForm({ ...form, redundancy_group: e.target.value })}
+            />
+            <datalist id="nsc-edge-group-list">
+              {groupSuggestions.map((g) => <option key={g} value={g} />)}
+            </datalist>
+            <div className="form-text small">
+              {form.kind === 'proxy'
+                ? t('Proxies to {target} with the same group back each other up: it stays reachable while one works.', { target: target?.name ?? '?' })
+                : t('Connections from {source} with the same group back each other up: it is only affected when all of them fail.', { source: source?.name ?? '?' })}
+            </div>
           </div>
           <div className="mb-2">
             <label className="form-label small" htmlFor="nsc-edge-data">{t('Data')}</label>
@@ -312,6 +342,75 @@ export function EdgePanel({ flow, edgeStyle, onEdgeStyle, source, target, onClos
               onClick={() => onEdgeStyle({ color: value })}
             />
           ))}
+        </div>
+        <div className="btn-group btn-group-sm mb-2 nsc-line-shapes" role="group" aria-label={t('Line shape')}>
+          <button
+            type="button"
+            className={`btn btn-outline-secondary${edgeStyle?.line ? '' : ' active'}`}
+            title={t('Default of the canvas: {shape}', { shape: t(LINE_SHAPES.find(([v]) => v === defaultLine)?.[1] ?? 'Curved') })}
+            disabled={!edgesEditable}
+            onClick={() => onEdgeStyle({ line: undefined })}
+          >
+            {t('Default')}
+          </button>
+          {LINE_SHAPES.map(([shape, label, icon]) => (
+            <button
+              key={shape}
+              type="button"
+              className={`btn btn-outline-secondary${edgeStyle?.line === shape ? ' active' : ''}`}
+              title={t(label)}
+              aria-label={t(label)}
+              disabled={!edgesEditable}
+              onClick={() => onEdgeStyle({ line: shape })}
+            >
+              <i className={`mdi ${icon}`} />
+            </button>
+          ))}
+        </div>
+        <div className="d-flex gap-2 mb-2">
+          {([['from', t('Starts at')], ['to', t('Ends at')]] as const).map(([end, label]) => (
+            <label key={end} className="small flex-fill">
+              <span className="text-muted">{label}</span>
+              <select
+                className="form-select form-select-sm"
+                value={edgeStyle?.[end] ?? ''}
+                disabled={!edgesEditable}
+                onChange={(e) => onEdgeStyle({ [end]: (e.target.value || undefined) as Side | undefined })}
+              >
+                <option value="">{t('Nearest side')}</option>
+                {SIDES.map((side) => <option key={side} value={side}>{t(SIDE_LABELS[side])}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+        <label className="small d-flex align-items-center gap-2 mb-2">
+          <span className="text-muted flex-grow-1">{t('Step in the message path')}</span>
+          <input
+            type="number"
+            className="form-control form-control-sm"
+            style={{ width: '5rem' }}
+            min={0}
+            max={99}
+            placeholder="–"
+            value={edgeStyle?.step ?? ''}
+            disabled={!edgesEditable}
+            onChange={(e) => onEdgeStyle({ step: Math.max(0, Math.min(99, Number(e.target.value) || 0)) || undefined })}
+          />
+        </label>
+        <div className="form-check form-switch mb-2">
+          <input
+            id="nsc-edge-animate"
+            type="checkbox"
+            className="form-check-input"
+            role="switch"
+            checked={!!edgeStyle?.animate}
+            disabled={!edgesEditable}
+            onChange={(e) => onEdgeStyle({ animate: e.target.checked || undefined })}
+          />
+          <label className="form-check-label small" htmlFor="nsc-edge-animate">
+            {t('Animate line')}
+            <span className="text-muted"> · {t('two-way lines pulse, disabled ones stay still')}</span>
+          </label>
         </div>
         {edgesEditable && (
           <div className="d-flex align-items-center gap-2 mb-3">

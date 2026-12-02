@@ -2,10 +2,12 @@ import {
   Background,
   BackgroundVariant,
   ConnectionMode,
+  Panel,
   Controls,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   getViewportForBounds,
   useNodesInitialized,
   useNodesState,
@@ -13,18 +15,25 @@ import {
   type Connection,
   type Edge,
   type OnBeforeDelete,
+  type NodeChange,
   type OnNodeDrag,
 } from '@xyflow/react';
+import { alignRects, snapToGuides, type AlignMode, type Rect } from './align';
 import { toPng, toSvg } from 'html-to-image';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Api, ApiError } from './api';
 import { NewApplicationModal } from './components/ApplicationModal';
 import { ConnectDialog } from './components/ConnectDialog';
 import { EdgePanel } from './components/EdgePanel';
+import { Footer } from './components/Footer';
+import { includePoints, withFooter } from './footer';
 import { FlowEdge } from './components/FlowEdge';
 import { GroupNode } from './components/GroupNode';
 import { NewServiceModal } from './components/NewServiceModal';
 import { NodePanel } from './components/NodePanel';
+import { ReplaceModal } from './components/ReplaceModal';
+import { PreviewCard } from './components/PreviewCard';
+import { ImportModal } from './components/ImportModal';
 import { NoteNode } from './components/NoteNode';
 import { ObjectNode } from './components/ObjectNode';
 import { DRAG_MIME, Sidebar } from './components/Sidebar';
@@ -64,8 +73,15 @@ import {
   type ObjectNode as ObjectNodeType,
 } from './graph';
 import { autoLayout } from './layout';
-import type { EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, ObjectDescriptor, Snapshot } from './types';
-import { downloadDataUrl, slugify } from './util';
+import { undoKey, useUndoHistory } from './history';
+import { LINE_SHAPES, PROTOCOLS } from './choices';
+import type {
+  CanvasFooter, EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
+} from './types';
+import { NO_CONNECTION_TYPES } from './types';
+import { downloadDataUrl, inlineSvgPaint, slugify } from './util';
+import { toDrawio } from './drawio';
+import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
@@ -122,6 +138,13 @@ function Editor({ config }: { config: EditorConfig }) {
   const api = useMemo(() => new Api(config), [config]);
   const perms = config.perms;
   const grid = config.grid_size || 10;
+  const protocols = useMemo(
+    () => (config.protocols?.length ? config.protocols : PROTOCOLS),
+    [config.protocols],
+  );
+  const defaultLine: LineShape = LINE_SHAPES.some(([value]) => value === config.edge_line_style)
+    ? (config.edge_line_style as LineShape)
+    : 'curved';
   const canEditLayout = perms.edit_layout;
   const canEdit = canEditLayout || perms.add_connection || perms.change_connection || perms.change_service
     || perms.add_service || perms.add_application || perms.change_application || perms.edit_notes;
@@ -144,11 +167,18 @@ function Editor({ config }: { config: EditorConfig }) {
   const [busy, setBusy] = useState(false);
 
   const [readOnlyPref, toggleReadOnly] = useStoredFlag(`${storagePrefix}readonly`, false);
-  const readOnly = !canEdit || readOnlyPref;
+  const preview = !!config.preview;
+  const readOnly = preview || !canEdit || readOnlyPref;
   const layoutEditable = !readOnly && canEditLayout;
   const notesEditable = !readOnly && perms.edit_notes;
   const [autosave, toggleAutosave] = useStoredFlag('nsc:autosave', true);
   const [snapToGrid, toggleSnap] = useStoredFlag('nsc:snap', true);
+  const [showGuides, toggleGuides] = useStoredFlag('nsc:guides', true);
+  const [replaceTarget, setReplaceTarget] = useState<ObjectDescriptor | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [guides, setGuides] = useState<{ vertical: number | null; horizontal: number | null }>({
+    vertical: null, horizontal: null,
+  });
   const [minimap, toggleMinimap] = useStoredFlag('nsc:minimap', true);
   const [showRunsOn, toggleRunsOn] = useStoredFlag('nsc:runs-on', true);
   const [showCables, toggleCables] = useStoredFlag('nsc:cables', true);
@@ -159,6 +189,18 @@ function Editor({ config }: { config: EditorConfig }) {
   const pendingSaveRef = useRef(false);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [edgeStyles, setEdgeStyles] = useState<EdgeStyles>({});
+  const [playing, setPlaying] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const stepCount = useMemo(() => Math.max(0, ...Object.values(edgeStyles).map((s) => s.step ?? 0)), [edgeStyles]);
+  // Bounds of the drawing, for the title block below it (only computed when the canvas shows one)
+  const [footer, setFooter] = useState<CanvasFooter | null>(config.canvas.footer ?? null);
+  const footerRef = useRef(footer);
+  footerRef.current = footer;
+  const drawingBounds = useMemo(
+    () => (footer && nodes.length
+      ? includePoints(getNodesBounds(nodes), Object.values(edgeStyles).flatMap((st) => st.points ?? []))
+      : null),
+    [footer, edgeStyles, getNodesBounds, nodes],
+  );
   const edgeStylesRef = useRef<EdgeStyles>({});
   edgeStylesRef.current = edgeStyles;
   const savedStylesRef = useRef('{}');
@@ -316,7 +358,12 @@ function Editor({ config }: { config: EditorConfig }) {
       const key = String(flowId);
       const next: EdgeStyle = { ...styles[key], ...update, points: update.points ?? styles[key]?.points ?? [] };
       const copy = { ...styles };
-      if (next.points.length || next.color) copy[key] = next;
+      if (!next.line) delete next.line;
+      if (!next.animate) delete next.animate;
+      if (!next.from) delete next.from;
+      if (!next.to) delete next.to;
+      if (!next.step) delete next.step;
+      if (next.points.length || next.color || next.line || next.animate || next.from || next.to || next.step) copy[key] = next;
       else delete copy[key];
       return copy;
     });
@@ -359,6 +406,8 @@ function Editor({ config }: { config: EditorConfig }) {
         const down = (k: string) => failed.has(k) || impact.unreachable.has(k);
         const hit = e.data?.kind === 'flow'
           ? impact.flows.has(e.data.flow.id)
+          : e.data?.kind === 'portal'
+            ? impact.flows.has(e.data.portal.flow.id)
           : e.data?.kind === 'cable'
             ? down(e.source) && down(e.target)
             : failed.has(e.source) && failed.has(e.target);
@@ -580,9 +629,12 @@ function Editor({ config }: { config: EditorConfig }) {
     return node && isObjectNode(node) ? node.data.desc : null;
   }, []);
 
-  const isValidConnection = useCallback((c: Connection | Edge) => (
-    c.source !== c.target && !!descriptorFor(c.source) && !!descriptorFor(c.target)
-  ), [descriptorFor]);
+  const isValidConnection = useCallback((c: Connection | Edge) => {
+    const source = descriptorFor(c.source);
+    const target = descriptorFor(c.target);
+    return c.source !== c.target && !!source && !!target
+      && !NO_CONNECTION_TYPES.has(source.type) && !NO_CONNECTION_TYPES.has(target.type);
+  }, [descriptorFor]);
 
   const onConnect = useCallback((c: Connection) => {
     const source = descriptorFor(c.source);
@@ -604,10 +656,10 @@ function Editor({ config }: { config: EditorConfig }) {
     try {
       const laidOut = await autoLayout(nodesRef.current, edges, grid);
       setNodes(laidOut);
-      // Hand-drawn bends no longer fit the new positions; colors are kept
+      // Hand-drawn bends no longer fit the new positions; colors and line shapes are kept
       setEdgeStyles((styles) => Object.fromEntries(Object.entries(styles)
-        .filter(([, s]) => s.color)
-        .map(([k, s]) => [k, { points: [], color: s.color }])));
+        .filter(([, s]) => s.color || s.line)
+        .map(([k, s]) => [k, { points: [], ...(s.color ? { color: s.color } : {}), ...(s.line ? { line: s.line } : {}) }])));
       window.setTimeout(() => fitView({ duration: 400, maxZoom: 1.2 }), 50);
     } catch (e) {
       notify(t('Auto layout failed: {error}', { error: (e as Error).message }), 'danger');
@@ -640,17 +692,23 @@ function Editor({ config }: { config: EditorConfig }) {
 
   const exportImage = useCallback(async (format: 'png' | 'svg') => {
     const element = wrapperRef.current?.querySelector<HTMLElement>('.react-flow__viewport');
+    const editor = wrapperRef.current?.closest<HTMLElement>('.nsc-editor');
     if (!element || !nodesRef.current.length) return;
     setBusy(true);
+    // Exports always use the light theme (like the PDF), so files look the same for everyone
+    editor?.classList.add('nsc-print-light');
     try {
-      const bounds = getNodesBounds(nodesRef.current);
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
+      const bounds = withFooter(
+        includePoints(getNodesBounds(nodesRef.current), Object.values(edgeStylesRef.current).flatMap((st) => st.points ?? [])),
+        footerRef.current,
+      );
       const padding = 40;
       const width = Math.min(8000, Math.ceil(bounds.width + padding * 2));
       const height = Math.min(8000, Math.ceil(bounds.height + padding * 2));
       // padding as "px": a plain number would be read as a ratio of the image size
       const vp = getViewportForBounds(bounds, width, height, 0.1, 2, `${padding}px`);
-      const background = getComputedStyle(wrapperRef.current!).getPropertyValue('--nsc-bg').trim()
-        || (colorMode === 'dark' ? '#1a2234' : '#ffffff');
+      const background = '#ffffff';
       const options = {
         backgroundColor: background,
         width,
@@ -658,14 +716,67 @@ function Editor({ config }: { config: EditorConfig }) {
         style: { width: `${width}px`, height: `${height}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
         filter: (node: HTMLElement) => !node.classList?.contains('react-flow__resize-control'),
       };
-      const dataUrl = format === 'png' ? await toPng(element, { ...options, pixelRatio: 2 }) : await toSvg(element, options);
+      const restore = inlineSvgPaint(element);
+      let dataUrl: string;
+      try {
+        dataUrl = format === 'png' ? await toPng(element, { ...options, pixelRatio: 2 }) : await toSvg(element, options);
+      } finally {
+        restore();
+      }
       downloadDataUrl(dataUrl, `${slugify(config.canvas.name)}.${format}`);
     } catch (e) {
       notify(t('Export failed: {error}', { error: (e as Error).message }), 'danger');
     } finally {
+      editor?.classList.remove('nsc-print-light');
       setBusy(false);
     }
-  }, [colorMode, config.canvas.name, getNodesBounds, notify]);
+  }, [config.canvas.name, getNodesBounds, notify]);
+
+  const toggleFooter = useCallback(async () => {
+    try {
+      setFooter(await api.setShowFooter(!footerRef.current));
+    } catch (e) {
+      notify((e as Error).message, 'danger');
+    }
+  }, [api, notify]);
+
+  /** Save the layout first (a revision is taken from what is stored), then the revision. */
+  const saveRevision = useCallback(async () => {
+    const note = window.prompt(t('Save revision: what changed? (optional)'), '');
+    if (note === null) return;
+    setBusy(true);
+    try {
+      await save();
+      const result = await api.saveRevision(note);
+      if (result.footer) setFooter(result.footer);
+      notify(t('Saved revision {number}.', { number: result.number }), 'success');
+    } catch (e) {
+      notify((e as Error).message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }, [api, notify, save]);
+
+  /** Download the canvas as an Excalidraw scene, for whiteboarding a copy of it. */
+  const exportExcalidraw = useCallback(() => {
+    if (!nodesRef.current.length) return;
+    const { boxes, lines } = sceneFromCanvas(nodesRef.current, edges, window.location.origin);
+    const scene = toExcalidraw(boxes, lines);
+    const blob = new Blob([JSON.stringify(scene, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    downloadDataUrl(url, `${slugify(config.canvas.name)}.excalidraw`);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [config.canvas.name, edges]);
+
+  /** Download the canvas as a diagrams.net / draw.io file. */
+  const exportDrawio = useCallback(() => {
+    if (!nodesRef.current.length) return;
+    const { boxes, lines } = sceneFromCanvas(nodesRef.current, edges, window.location.origin);
+    const blob = new Blob([toDrawio(boxes, lines, config.canvas.name)], { type: 'application/xml' });
+    const url = URL.createObjectURL(blob);
+    downloadDataUrl(url, `${slugify(config.canvas.name)}.drawio`);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [config.canvas.name, edges]);
 
   const openNewService = useCallback((hostKey: string | null) => {
     const node = hostKey ? nodesRef.current.find((n) => n.id === hostKey) : undefined;
@@ -747,20 +858,29 @@ function Editor({ config }: { config: EditorConfig }) {
     try {
       await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
       const { jsPDF } = await import('jspdf');
-      const bounds = getNodesBounds(nodesRef.current);
+      const bounds = withFooter(
+        includePoints(getNodesBounds(nodesRef.current), Object.values(edgeStylesRef.current).flatMap((st) => st.points ?? [])),
+        footerRef.current,
+      );
       const padding = 30;
       const imgW = Math.min(6000, Math.ceil(bounds.width + padding * 2));
       const imgH = Math.min(6000, Math.ceil(bounds.height + padding * 2));
       const vp = getViewportForBounds(bounds, imgW, imgH, 0.1, 2, `${padding}px`);
-      const dataUrl = await toPng(element, {
-        backgroundColor: '#ffffff',
-        width: imgW,
-        height: imgH,
-        // small diagrams are scaled up to the page width, so render them sharper
-        pixelRatio: Math.max(2, Math.min(4, 3000 / imgW)),
-        style: { width: `${imgW}px`, height: `${imgH}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
-        filter: (node: HTMLElement) => !node.classList?.contains('react-flow__resize-control'),
-      });
+      const restorePaint = inlineSvgPaint(element);
+      let dataUrl: string;
+      try {
+        dataUrl = await toPng(element, {
+          backgroundColor: '#ffffff',
+          width: imgW,
+          height: imgH,
+          // small diagrams are scaled up to the page width, so render them sharper
+          pixelRatio: Math.max(2, Math.min(4, 3000 / imgW)),
+          style: { width: `${imgW}px`, height: `${imgH}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
+          filter: (node: HTMLElement) => !node.classList?.contains('react-flow__resize-control'),
+        });
+      } finally {
+        restorePaint();
+      }
 
       const landscape = imgW >= imgH;
       const pdf = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
@@ -824,6 +944,85 @@ function Editor({ config }: { config: EditorConfig }) {
     }
   }, [config.canvas.name, getNodesBounds, notify]);
 
+  /** Rectangles of nodes in canvas coordinates (groups excluded: they are frames, not things to line up). */
+  const rectsOf = useCallback((list: CanvasNode[], byId: Map<string, CanvasNode>): Rect[] => list
+    .filter((n) => !isGroupNode(n))
+    .map((n) => ({ id: n.id, ...absolutePosition(n, byId), ...nodeSize(n) })), []);
+
+  /** While a single node is dragged: snap it to the edges/centres of the others and show guide lines. */
+  const handleNodesChange = useCallback((changes: NodeChange<CanvasNode>[]) => {
+    const moves = changes.filter((c) => c.type === 'position');
+    const drag = moves.length === 1 && moves[0].type === 'position' ? moves[0] : null;
+    if (showGuides && drag?.dragging && drag.position) {
+      const all = nodesRef.current;
+      const byId = new Map(all.map((n) => [n.id, n]));
+      const node = byId.get(drag.id);
+      if (node && !isGroupNode(node)) {
+        const parent = node.parentId ? byId.get(node.parentId) : undefined;
+        const offset = parent ? absolutePosition(parent, byId) : { x: 0, y: 0 };
+        const others = rectsOf(all.filter((n) => n.id !== node.id), byId);
+        const snapped = snapToGuides(
+          { id: node.id, x: drag.position.x + offset.x, y: drag.position.y + offset.y, ...nodeSize(node) }, others,
+        );
+        setGuides({ vertical: snapped.vertical, horizontal: snapped.horizontal });
+        changes = changes.map((c) => (c === drag
+          ? { ...drag, position: { x: snapped.x - offset.x, y: snapped.y - offset.y } }
+          : c));
+      }
+    } else if (moves.some((c) => c.type === 'position' && !c.dragging)) {
+      setGuides({ vertical: null, horizontal: null });
+    }
+    onNodesChange(changes);
+  }, [onNodesChange, rectsOf, showGuides]);
+
+  const selectionCount = useMemo(() => nodes.filter((n) => n.selected && !isGroupNode(n)).length, [nodes]);
+
+  /** Align or distribute the selected nodes (in canvas coordinates, grouped nodes keep their group). */
+  const alignSelection = useCallback((mode: AlignMode) => {
+    setNodes((ns) => {
+      const byId = new Map(ns.map((n) => [n.id, n]));
+      const moved = alignRects(rectsOf(ns.filter((n) => n.selected), byId), mode);
+      if (!moved.size) return ns;
+      return ns.map((n) => {
+        const target = moved.get(n.id);
+        if (!target) return n;
+        const parent = n.parentId ? byId.get(n.parentId) : undefined;
+        const offset = parent ? absolutePosition(parent, byId) : { x: 0, y: 0 };
+        return { ...n, position: { x: target.x - offset.x, y: target.y - offset.y } };
+      });
+    });
+  }, [rectsOf, setNodes]);
+
+  const resetNodeSize = useCallback((key: string) => {
+    setNodes((ns) => ns.map((n) => {
+      if (n.id !== key || !isObjectNode(n)) return n;
+      const { width: _w, height: _h, style: _s, ...rest } = n;
+      return rest as CanvasNode;
+    }));
+  }, [setNodes]);
+
+  const applyHistory = useCallback((ns: CanvasNode[], styles: EdgeStyles) => {
+    setNodes(ns);
+    setEdgeStyles(styles);
+    setSelectedNodeKey(null);
+    setSelectedFlowId(null);
+  }, [setNodes]);
+  const history = useUndoHistory({
+    nodes, styles: edgeStyles, grid, enabled: !loading && layoutEditable, savedRef, apply: applyHistory,
+  });
+  useEffect(() => {
+    if (!layoutEditable) return;
+    const onKey = (e: KeyboardEvent) => {
+      const action = undoKey(e);
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'undo') history.undo();
+      else history.redo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [layoutEditable, history]);
+
   const removeFromCanvas = useCallback((key: string) => {
     setNodes((ns) => ns.filter((n) => n.id !== key));
     setSelectedNodeKey(null);
@@ -859,9 +1058,10 @@ function Editor({ config }: { config: EditorConfig }) {
 
   const contextValue: EditorContextValue = useMemo(() => ({
     api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeNode: removeFromCanvas,
-    notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle,
-  }), [api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, notify,
-    layoutEditable, canSaveLayout, setEdgeStyle]);
+    resetNodeSize, notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine, protocols,
+    stepCount, playing,
+  }), [stepCount, playing, api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
+    layoutEditable, canSaveLayout, setEdgeStyle, defaultLine, protocols]);
 
   if (loadError) {
     return (
@@ -876,8 +1076,8 @@ function Editor({ config }: { config: EditorConfig }) {
 
   return (
     <EditorContext.Provider value={contextValue}>
-      <div className={`nsc-editor${readOnly ? ' nsc-readonly' : ''}`} data-color-mode={colorMode}>
-        <Toolbar
+      <div className={`nsc-editor${readOnly ? ' nsc-readonly' : ''}${preview ? ' nsc-preview' : ''}`} data-color-mode={colorMode}>
+        {!preview && <Toolbar
           readOnly={readOnly}
           canEdit={canEdit}
           canEditLayout={canEditLayout}
@@ -887,8 +1087,16 @@ function Editor({ config }: { config: EditorConfig }) {
           autosave={autosave}
           onToggleAutosave={toggleAutosave}
           onSave={() => void save()}
+          canUndo={history.canUndo}
+          canRedo={history.canRedo}
+          onUndo={history.undo}
+          onRedo={history.redo}
           snap={snapToGrid}
           onToggleSnap={toggleSnap}
+          guides={showGuides}
+          onToggleGuides={toggleGuides}
+          selectionCount={selectionCount}
+          onAlign={alignSelection}
           minimap={minimap}
           onToggleMinimap={toggleMinimap}
           showRunsOn={showRunsOn}
@@ -903,6 +1111,13 @@ function Editor({ config }: { config: EditorConfig }) {
           onFitView={() => fitView({ duration: 300, maxZoom: 1.2 })}
           onExport={(f) => void exportImage(f)}
           onExportPdf={() => void exportPdf()}
+          onExportExcalidraw={exportExcalidraw}
+          onExportDrawio={exportDrawio}
+          exportYamlUrl={api.exportUrl()}
+          onImportYaml={() => void save().then(() => setImporting(true))}
+          footerOn={!!footer}
+          onToggleFooter={perms.change_canvas ? () => void toggleFooter() : undefined}
+          onSaveRevision={perms.add_revision ? () => void saveRevision() : undefined}
           impactName={impactName}
           onClearImpact={() => setImpactRoot(null)}
           onReload={() => {
@@ -915,9 +1130,9 @@ function Editor({ config }: { config: EditorConfig }) {
           busy={busy || loading}
           searchObjects={searchable}
           onSearchPick={focusObject}
-        />
+        />}
         <div className="nsc-body">
-          {sidebar && (
+          {!preview && sidebar && (
             <Sidebar
               placed={placedKeys}
               onAdd={addAtCenter}
@@ -941,7 +1156,7 @@ function Editor({ config }: { config: EditorConfig }) {
               edges={edges}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
-              onNodesChange={onNodesChange}
+              onNodesChange={handleNodesChange}
               onNodeDragStop={onNodeDragStop}
               onBeforeDelete={onBeforeDelete}
               onConnect={onConnect}
@@ -952,6 +1167,11 @@ function Editor({ config }: { config: EditorConfig }) {
                   setSelectedFlowId(edge.data.flow.id);
                   setSelectedNodeKey(null);
                 }
+              }}
+              onNodeDoubleClick={(_, node) => {
+                // A link to another canvas opens it; in the preview any object opens its NetBox page
+                if (!isObjectNode(node) || !node.data.desc) return;
+                if (node.data.desc.type === 'canvas' || preview) window.location.href = node.data.desc.url;
               }}
               onNodeClick={(_, node) => {
                 if (isObjectNode(node)) {
@@ -974,13 +1194,40 @@ function Editor({ config }: { config: EditorConfig }) {
               minZoom={0.1}
               maxZoom={2.5}
               onlyRenderVisibleElements={nodes.length > 300}
+              // In the preview the mouse wheel scrolls the NetBox page, not the canvas
+              zoomOnScroll={!preview}
+              preventScrolling={!preview}
             >
               <Background variant={BackgroundVariant.Dots} gap={grid * 2} size={1} />
+              {(guides.vertical !== null || guides.horizontal !== null) && (
+                <ViewportPortal>
+                  {guides.vertical !== null && (
+                    <div className="nsc-guide nsc-guide-v" style={{ transform: `translateX(${guides.vertical}px)` }} />
+                  )}
+                  {guides.horizontal !== null && (
+                    <div className="nsc-guide nsc-guide-h" style={{ transform: `translateY(${guides.horizontal}px)` }} />
+                  )}
+                </ViewportPortal>
+              )}
+              {footer && drawingBounds && <Footer footer={footer} bounds={drawingBounds} />}
               <Controls showInteractive={false} />
-              {minimap && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
+              {stepCount > 0 && (
+                <Panel position="bottom-center">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary nsc-play-button"
+                    title={playing ? t('Pause the message path') : t('Play the message path')}
+                    onClick={() => setPlaying((p) => !p)}
+                  >
+                    <i className={`mdi ${playing ? 'mdi-pause' : 'mdi-play'}`} />
+                    {' '}{t('Message path ({count} steps)', { count: stepCount })}
+                  </button>
+                </Panel>
+              )}
+              {minimap && !preview && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
             </ReactFlow>
           </div>
-          {selectedFlow && (
+          {!preview && selectedFlow && (
             <EdgePanel
               key={selectedFlow.id}
               flow={selectedFlow}
@@ -990,9 +1237,20 @@ function Editor({ config }: { config: EditorConfig }) {
               target={descriptorFor(selectedFlow.target)}
               onClose={() => setSelectedFlowId(null)}
               onChanged={() => void refreshGraph()}
+              groupSuggestions={[...new Set([...graphEdges.flows, ...(graphEdges.portals ?? []).map((p) => p.flow)]
+                .filter((f) => (selectedFlow.kind === 'proxy' ? f.target === selectedFlow.target : f.source === selectedFlow.source))
+                .map((f) => f.redundancy_group ?? '')
+                .filter(Boolean))]}
             />
           )}
-          {!selectedFlow && selectedNodeDesc && (
+          {preview && selectedNodeDesc && (
+            <PreviewCard
+              desc={selectedNodeDesc}
+              editorUrl={config.urls.editor ?? `${config.urls.canvas}editor/`}
+              onClose={() => setSelectedNodeKey(null)}
+            />
+          )}
+          {!preview && !selectedFlow && selectedNodeDesc && (
             <NodePanel
               key={selectedNodeDesc.key}
               desc={selectedNodeDesc}
@@ -1011,6 +1269,10 @@ function Editor({ config }: { config: EditorConfig }) {
               onSelectObject={focusObject}
               onToggleImpact={() => setImpactRoot((r) => (r === selectedNodeDesc.key ? null : selectedNodeDesc.key))}
               onNewService={() => openNewService(selectedNodeDesc.key)}
+              onReplace={() => {
+                // Save first: the canvas is reloaded from NetBox after the replacement
+                void save().then(() => setReplaceTarget(selectedNodeDesc));
+              }}
             />
           )}
         </div>
@@ -1030,7 +1292,13 @@ function Editor({ config }: { config: EditorConfig }) {
               <span><span className="nsc-legend-dot" style={{ background: '#f59f00' }} /> {t('unreachable (behind a failed proxy or switch)')}</span>
             </>
           )}
-          <span className="ms-auto">{t('Tip: click a node or connection to edit it')}</span>
+          {preview ? (
+            <a className="ms-auto btn btn-sm btn-primary" href={config.urls.editor ?? `${config.urls.canvas}editor/`}>
+              <i className="mdi mdi-pencil-ruler" /> {t('Open editor')}
+            </a>
+          ) : (
+            <span className="ms-auto">{t('Tip: click a node or connection to edit it')}</span>
+          )}
         </div>
         {pendingConnect && (
           <ConnectDialog
@@ -1050,6 +1318,36 @@ function Editor({ config }: { config: EditorConfig }) {
             initialParent={newService.parent}
             onClose={() => setNewService(null)}
             onCreated={onServiceCreated}
+          />
+        )}
+        {importing && (
+          <ImportModal
+            onClose={() => setImporting(false)}
+            onImported={(summary) => {
+              setImporting(false);
+              setSelectedNodeKey(null);
+              setSelectedFlowId(null);
+              setImpactRoot(null);
+              notify(t('Imported: {nodes} node(s) added, {removed} removed, {connections} connection(s) added.', {
+                nodes: summary.nodes.added, removed: summary.nodes.removed, connections: summary.connections.added,
+              }), 'success');
+              void initialLoad();
+            }}
+          />
+        )}
+        {replaceTarget && (
+          <ReplaceModal
+            desc={replaceTarget}
+            onClose={() => setReplaceTarget(null)}
+            onReplaced={(result) => {
+              setReplaceTarget(null);
+              setSelectedNodeKey(null);
+              if (impactRoot === replaceTarget.key) setImpactRoot(null);
+              notify(t('Replaced on {canvases} canvas(es); {connections} connection(s) and {hops} hop(s) moved.', {
+                canvases: result.canvases, connections: result.connections, hops: result.hops,
+              }), 'success');
+              void initialLoad();
+            }}
           />
         )}
         {newApplication && (

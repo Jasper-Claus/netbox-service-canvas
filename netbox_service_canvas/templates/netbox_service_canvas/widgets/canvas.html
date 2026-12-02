@@ -1,0 +1,19 @@
+{% load i18n %}
+{% if canvas %}
+  <style>
+    [data-bs-theme="dark"] .nsc-widget-light { display: none; }
+    :root:not([data-bs-theme="dark"]) .nsc-widget-dark { display: none; }
+  </style>
+  {% url 'plugins:netbox_service_canvas:canvas_thumbnail' pk=canvas.pk as thumb %}
+  <a href="{% url 'plugins:netbox_service_canvas:canvas_editor' pk=canvas.pk %}" class="d-block h-100" title="{% trans 'Open editor' %}">
+    <img src="{{ thumb }}?width=900&v={{ canvas.last_updated|date:'U' }}" alt="{{ canvas.name }}" loading="lazy"
+         class="nsc-widget-light w-100 h-100 rounded" style="object-fit: contain; background: #ffffff;">
+    <img src="{{ thumb }}?width=900&theme=dark&v={{ canvas.last_updated|date:'U' }}" alt="{{ canvas.name }}" loading="lazy"
+         class="nsc-widget-dark w-100 h-100 rounded" style="object-fit: contain; background: #151f2c;">
+  </a>
+{% else %}
+  <div class="text-muted p-2">
+    <i class="mdi mdi-vector-polyline"></i>
+    {% trans "No canvas selected, or you may not view it. Configure this widget to pick a canvas." %}
+  </div>
+{% endif %}

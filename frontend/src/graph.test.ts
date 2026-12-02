@@ -7,9 +7,11 @@ import {
   computeImpact,
   diffLayout,
   findGroupAt,
-  flowEdge,
+  EDGE_FRONT, flowEdge,
   flowLabel,
   impactRole,
+  isNetworkKey,
+  LABEL_TO_TYPE,
   makeKey,
   parseKey,
   placeNew,
@@ -20,10 +22,14 @@ import {
   type CanvasNode,
 } from './graph';
 import { runsOnPair } from './components/ConnectDialog';
+import { nodeIcon, nodeTypeLabel } from './components/ObjectNode';
 import { searchObjects } from './components/CanvasSearch';
-import { addHandles, bezierPoint, halfway, smoothPath } from './components/FlowEdge';
+import {
+  addHandles, bezierPoint, halfway, lineGeometry, pointAlong, polylinePath, smoothPath, stepPoints, stepTiming,
+} from './components/FlowEdge';
 import type { Flow, GraphResponse, ObjectDescriptor } from './types';
 import { parsePorts, slugify } from './util';
+import { guessProtocol } from './choices';
 
 function desc(key: string, type: ObjectDescriptor['type'], extra: Partial<ObjectDescriptor> = {}): ObjectDescriptor {
   const parsed = parseKey(key)!;
@@ -134,6 +140,59 @@ describe('buildNodes / buildEdges', () => {
     expect(halfway([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 30 }])).toEqual({ x: 10, y: 10 });
   });
 
+  it('draws connection lines in front of the boxes', () => {
+    expect(flowEdge(flow).zIndex).toBe(EDGE_FRONT);
+  });
+
+  it('numbers message path steps and gives each its own time slot', () => {
+    expect(flowEdge(flow, { points: [], step: 2 }).label).toBe('2. HTTPS 443 · Metriken');
+    const one = stepTiming(1, 2);
+    const two = stepTiming(2, 2);
+    expect(one.dur).toBeCloseTo(3.5);
+    expect(one.start).toBeCloseTo(0.0001);
+    expect(one.end).toBeCloseTo(two.start);
+    expect(two.end).toBeLessThan(1);
+  });
+
+  it('animates lines: dashes one way, a pulse for two-way, never for disabled', () => {
+    const uni = flowEdge(flow, { points: [], animate: true });
+    expect(uni.className).toContain('nsc-edge-animate');
+    expect(uni.style?.strokeDasharray).toBe('8 4');
+    expect(flowEdge({ ...flow, direction: 'bi' }, { points: [], animate: true }).className).toContain('nsc-edge-pulse');
+    const off = flowEdge({ ...flow, status: 'disabled' }, { points: [], animate: true });
+    expect(off.className).not.toMatch(/nsc-edge-(animate|pulse)/);
+    expect(flowEdge(flow).className).not.toMatch(/nsc-edge-(animate|pulse)/);
+  });
+
+  it('passes the line shape of the per-canvas style to the edge', () => {
+    expect(flowEdge(flow, { points: [], line: 'step' }).data).toMatchObject({ line: 'step' });
+    expect(flowEdge(flow).data).toMatchObject({ line: undefined });
+  });
+
+  it('draws straight and step lines', () => {
+    const fallback = { curved: ['CURVE', 1, 2] as [string, number, number], step: ['STEP', 3, 4] as [string, number, number] };
+    const ends = [{ x: 0, y: 0 }, { x: 100, y: 50 }];
+    expect(polylinePath(ends)).toBe('M 0,0 L 100,50');
+    expect(lineGeometry('straight', ends, false, fallback)).toEqual({
+      path: 'M 0,0 L 100,50', label: { x: 50, y: 25 }, guide: ends,
+    });
+    // Without bend points curves and steps use React Flow's paths (they respect the handle sides)
+    expect(lineGeometry('curved', ends, false, fallback)).toMatchObject({ path: 'CURVE', label: { x: 1, y: 2 } });
+    expect(lineGeometry('step', ends, false, fallback)).toMatchObject({ path: 'STEP', label: { x: 3, y: 4 } });
+    // With bend points a step line runs horizontally to the middle, vertically, then horizontally
+    expect(stepPoints([{ x: 0, y: 0 }, { x: 100, y: 50 }])).toEqual([
+      { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 50 },
+    ]);
+    // Points already on one horizontal or vertical line get no extra corner
+    expect(stepPoints([{ x: 0, y: 0 }, { x: 0, y: 40 }, { x: 60, y: 40 }])).toHaveLength(3);
+    const step = lineGeometry('step', [{ x: 0, y: 0 }, { x: 40, y: 40 }, { x: 80, y: 0 }], true, fallback);
+    expect(step.path.startsWith('M 0,0 L 20,0 L 20,40 L 40,40')).toBe(true);
+    expect(step.path).not.toContain('C ');
+    expect(lineGeometry('curved', [{ x: 0, y: 0 }, { x: 40, y: 40 }, { x: 80, y: 0 }], true, fallback).path)
+      .toContain('C ');
+    expect(pointAlong([{ x: 0, y: 0 }, { x: 100, y: 0 }], 0.25)).toEqual({ x: 25, y: 0 });
+  });
+
   it('places the add handles away from the label', () => {
     const bezier = 'M0,0 C50,0 50,100 100,100';
     expect(bezierPoint(bezier, 0.5)).toEqual({ x: 50, y: 50 });
@@ -212,6 +271,37 @@ describe('layout diff', () => {
       return n;
     });
     expect(diffLayout(after, snapshotFromNodes(withIds, 10))).toBeNull();
+  });
+});
+
+describe('node size', () => {
+  const graph = {
+    canvas: 1, grid_size: 10, groups: [], notes: [], objects: {}, edges: { runs_on: [], part_of: [], flows: [] },
+    nodes: [
+      { id: 1, object_type: 'dcim.device', object_id: 1, x: 0, y: 0, width: 300, height: 120, group: null },
+      { id: 2, object_type: 'dcim.device', object_id: 2, x: 400, y: 0, width: null, height: null, group: null },
+    ],
+  } as GraphResponse;
+
+  it('keeps stored sizes and sends only changed ones', () => {
+    const nodes = buildNodes(graph, 10);
+    const sized = nodes.find((n) => n.id === 'dcim.device:1')!;
+    expect([sized.width, sized.height]).toEqual([300, 120]);
+    expect(nodes.find((n) => n.id === 'dcim.device:2')!.width).toBeUndefined();
+    const saved = snapshotFromNodes(nodes, 10);
+    expect(saved.nodes['dcim.device:1']).toMatchObject({ width: 300, height: 120 });
+    expect(saved.nodes['dcim.device:2']).toMatchObject({ width: null, height: null });
+    // Resize node 2, reset node 1
+    const changed = nodes.map((n) => {
+      if (n.id === 'dcim.device:2') return { ...n, width: 260, height: 90 };
+      if (n.id === 'dcim.device:1') return { ...n, width: undefined, height: undefined, style: undefined };
+      return n;
+    });
+    const payload = diffLayout(saved, snapshotFromNodes(changed, 10))!;
+    expect(payload.nodes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 2, width: 260, height: 90 }),
+      expect.objectContaining({ id: 1, width: null, height: null }),
+    ]));
   });
 });
 
@@ -429,6 +519,171 @@ describe('impact analysis', () => {
     expect(hopFails.flows.has(1)).toBe(true);
     // A failing hop of a proxy connection makes its target unreachable
     expect([...computeImpact('dcim.device:4', viaHop).unreachable]).toEqual(['ipam.service:3']);
+  });
+});
+
+describe('networks', () => {
+  const VLAN = 'ipam.vlan:3';
+  const P24 = 'ipam.prefix:59';
+  const PRIV = 'ipam.prefix:4';
+  const VM1 = 'virtualization.virtualmachine:1';
+  const VM2 = 'virtualization.virtualmachine:2';
+  const edges = {
+    runs_on: [{ id: 'r1', source: 'ipam.service:1', target: VM1 }],
+    part_of: [],
+    flows: [{ ...flow, id: 1, source: 'ipam.service:2', target: 'ipam.service:9', hop_keys: [P24] }],
+    member_of: [
+      { id: 'm1', source: VM1, target: P24 },
+      { id: 'm2', source: VM2, target: P24 },
+      { id: 'm3', source: VM2, target: PRIV },
+      { id: 'm4', source: P24, target: VLAN },
+    ],
+  };
+
+  it('shows member-of edges with the structure edges', () => {
+    const present = new Set([VM1, P24, VLAN]);
+    const ids = (showRunsOn: boolean) => buildEdges(edges, present, { showRunsOn }).map((e) => e.id).sort();
+    expect(ids(true)).toEqual(['m1', 'm4']);
+    expect(ids(false)).toEqual([]);
+  });
+
+  it('makes members unreachable once all their networks failed', () => {
+    const impact = computeImpact(VLAN, edges);
+    expect([...impact.direct]).toEqual([P24]);
+    // VM1 is only in the /24 (and so is the service running on it); VM2 still has the private network
+    expect([...impact.unreachable].sort()).toEqual(['ipam.service:1', VM1].sort());
+    expect(impactRole(impact, VM2)).toBe('none');
+    // Connections through the network break
+    expect(impact.flows.has(1)).toBe(true);
+    expect(impact.indirect.has('ipam.service:2')).toBe(true);
+  });
+
+  it('does not let a failing member affect its network', () => {
+    const impact = computeImpact(VM1, edges);
+    expect(impactRole(impact, P24)).toBe('none');
+    expect(impactRole(impact, VLAN)).toBe('none');
+  });
+
+  it('keys prefixes and VLANs by their NetBox label', () => {
+    expect(LABEL_TO_TYPE['ipam.prefix']).toBe('prefix');
+    expect(LABEL_TO_TYPE['ipam.vlan']).toBe('vlan');
+    expect(isNetworkKey(P24)).toBe(true);
+    expect(isNetworkKey(VM1)).toBe(false);
+  });
+});
+
+describe('canvas links', () => {
+  it('draws connections to objects on a linked canvas to the canvas node', () => {
+    const LINK = 'netbox_service_canvas.canvas:2';
+    const edges = {
+      runs_on: [], part_of: [], flows: [],
+      portals: [{
+        id: 'portal:9', source: 'dcim.device:1', target: LINK, far_key: 'dcim.device:7', far_name: 'dcrsub05',
+        flow: { ...flow, id: 9, source: 'dcim.device:1', target: 'dcim.device:7', protocol: 'mgcp', protocol_label: 'MGCP', port: 2427, data_description: '' },
+      }],
+    };
+    const [edge] = buildEdges(edges, new Set(['dcim.device:1', LINK]), { showRunsOn: false });
+    expect(edge.target).toBe(LINK);
+    expect(edge.label).toBe('↗ dcrsub05 · MGCP 2427');
+    expect(buildEdges(edges, new Set(['dcim.device:1']), { showRunsOn: true })).toEqual([]);
+    expect(LABEL_TO_TYPE['netbox_service_canvas.canvas']).toBe('canvas');
+  });
+});
+
+describe('redundancy and links in impact', () => {
+  const GW = 'dcim.device:1';
+  const [A, B, C] = ['virtualization.virtualmachine:7', 'virtualization.virtualmachine:8', 'virtualization.virtualmachine:9'];
+  const mgcp = (id: number, target: string, group = 'MGCP') => ({ ...flow, id, source: GW, target, redundancy_group: group });
+
+  it('only affects the source when every connection of a group is broken', () => {
+    const edges = { runs_on: [], part_of: [], flows: [mgcp(1, A), mgcp(2, B), mgcp(3, C)] };
+    const one = computeImpact(A, edges);
+    expect(one.indirect.has(GW)).toBe(false);
+    expect(one.flows.has(1)).toBe(true); // the broken line is still shown
+    // Without the group, one failing call agent affects the gateway
+    const ungrouped = { ...edges, flows: edges.flows.map((f) => ({ ...f, redundancy_group: '' })) };
+    expect(computeImpact(A, ungrouped).indirect.has(GW)).toBe(true);
+  });
+
+  it('counts disabled alternatives as unavailable', () => {
+    const edges = { runs_on: [], part_of: [], flows: [mgcp(1, A), { ...mgcp(2, B), status: 'disabled' as const }] };
+    expect(computeImpact(A, edges).indirect.has(GW)).toBe(true);
+  });
+
+  it('keeps a target behind redundant proxies reachable while one works', () => {
+    const [VIP1, VIP2, APP] = ['ipam.ipaddress:1', 'ipam.ipaddress:2', 'virtualization.virtualmachine:5'];
+    const proxied = (id: number, src: string) => ({ ...flow, id, source: src, target: APP, kind: 'proxy' as const, redundancy_group: 'VIP' });
+    const edges = { runs_on: [], part_of: [], flows: [proxied(1, VIP1), proxied(2, VIP2)] };
+    expect(computeImpact(VIP1, edges).unreachable.has(APP)).toBe(false);
+    const both = { ...edges, runs_on: [{ id: 'r1', source: VIP1, target: 'dcim.device:3' }, { id: 'r2', source: VIP2, target: 'dcim.device:3' }] };
+    expect(computeImpact('dcim.device:3', both).unreachable.has(APP)).toBe(true);
+  });
+
+  it('analyses a linked canvas and marks link nodes', () => {
+    const LINK = 'netbox_service_canvas.canvas:2';
+    const portal = (id: number, far: string) => ({
+      id: `portal:${id}`, source: GW, target: LINK, far_key: far, far_name: far, flow: mgcp(id, far, ''),
+    });
+    const edges = { runs_on: [], part_of: [], flows: [], portals: [portal(1, A)] };
+    // "Everything on the linked canvas fails"
+    const linkDown = computeImpact(LINK, edges);
+    expect(linkDown.indirect.has(GW)).toBe(true);
+    expect(linkDown.flows.has(1)).toBe(true);
+    expect(impactRole(linkDown, LINK)).toBe('root');
+    // A gateway failure makes nothing on the far side fail (it only uses them), so the link stays unaffected
+    expect(impactRole(computeImpact(GW, edges), LINK)).toBe('none');
+    // But a far object that depends on something here marks the link node
+    const reverse = { ...edges, portals: [{ ...portal(2, A), flow: { ...flow, id: 2, source: A, target: GW } }] };
+    expect(impactRole(computeImpact(GW, reverse), LINK)).toBe('indirect');
+  });
+});
+
+describe('protocol guess', () => {
+  it('knows the voice signalling ports', () => {
+    expect(guessProtocol(5060, 'udp')).toBe('sip');
+    expect(guessProtocol(5061, 'tcp')).toBe('sip');
+    expect(guessProtocol(2427, 'udp')).toBe('mgcp');
+    expect(guessProtocol(2000, 'tcp')).toBe('tcp');
+  });
+});
+
+describe('VIPs and circuits', () => {
+  const VM = 'virtualization.virtualmachine:1';
+  const VIP = 'ipam.ipaddress:7';
+  const CIRCUIT = 'circuits.circuit:3';
+  const edges = {
+    runs_on: [{ id: `runs_on:${VIP}`, source: VIP, target: VM }],
+    part_of: [],
+    flows: [
+      // The VIP fronts the backend service (load balancer)
+      { ...flow, id: 1, source: VIP, target: 'ipam.service:2', kind: 'proxy' as const },
+      // A device reaches a site over the circuit
+      { ...flow, id: 2, source: 'dcim.device:5', target: 'dcim.device:6', hop_keys: [CIRCUIT] },
+    ],
+  };
+
+  it('keys IP addresses and circuits by their NetBox label', () => {
+    expect(LABEL_TO_TYPE['ipam.ipaddress']).toBe('ipaddress');
+    expect(LABEL_TO_TYPE['circuits.circuit']).toBe('circuit');
+  });
+
+  it('fails a VIP with its load balancer and makes the backends unreachable', () => {
+    const impact = computeImpact(VM, edges);
+    expect([...impact.direct]).toEqual([VIP]);
+    expect([...impact.unreachable]).toEqual(['ipam.service:2']);
+  });
+
+  it('breaks connections through a failed circuit', () => {
+    const impact = computeImpact(CIRCUIT, edges);
+    expect(impact.flows.has(2)).toBe(true);
+    expect(impact.indirect.has('dcim.device:5')).toBe(true);
+  });
+
+  it('labels VIPs as such', () => {
+    const vip = desc(VIP, 'ipaddress', { ip: { role: 'vip', role_label: 'VIP', dns_name: '', vrf: null, vrf_id: null, interface: '' } });
+    expect(nodeTypeLabel(vip)).toBe('VIP');
+    expect(nodeIcon(vip)).toBe('mdi-scale-balance');
+    expect(nodeTypeLabel(desc(CIRCUIT, 'circuit'))).toBe('Circuit');
   });
 });
 

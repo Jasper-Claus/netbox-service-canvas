@@ -114,6 +114,28 @@
   stroke-width: 4 !important;
   filter: drop-shadow(0 0 3px var(--nsc-primary));
 }
+/* Animated lines: dashes move from source to target; two-way lines pulse instead (no single direction).
+   60px = a whole number of dash periods for both "8 4" (active) and "6 4" (planned), so the loop does not jump. */
+@keyframes nsc-dash-flow {
+  from { stroke-dashoffset: 60; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes nsc-line-pulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.35; }
+}
+.nsc-root .nsc-edge-animate .react-flow__edge-path {
+  animation: nsc-dash-flow 1.5s linear infinite;
+}
+.nsc-root .nsc-edge-pulse .react-flow__edge-path {
+  animation: nsc-line-pulse 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nsc-root .nsc-edge-animate .react-flow__edge-path,
+  .nsc-root .nsc-edge-pulse .react-flow__edge-path {
+    animation: none;
+  }
+}
 .nsc-root .nsc-edge-runs-on .react-flow__edge-path {
   stroke: var(--nsc-muted);
   opacity: 0.7;
@@ -202,6 +224,13 @@
 .nsc-root .nsc-node .react-flow__handle {
   width: 10px;
   height: 10px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+/* Lines attach to the nearest side, so the connect dots only show where they are used: hovering or selecting a box */
+.nsc-root .react-flow__node:hover .nsc-node .react-flow__handle,
+.nsc-root .react-flow__node.selected .nsc-node .react-flow__handle {
+  opacity: 1;
 }
 .nsc-root .nsc-readonly .nsc-node .react-flow__handle {
   opacity: 0;
@@ -790,6 +819,26 @@
   color: var(--nsc-primary);
   text-decoration: none;
 }
+.nsc-root .nsc-node-ipaddress .nsc-node-head .mdi,
+.nsc-root .nsc-node-circuit .nsc-node-head .mdi {
+  color: #e8590c;
+}
+.nsc-root .nsc-node-circuit {
+  border-radius: 14px;
+}
+.nsc-root .nsc-edge-member-of .react-flow__edge-path {
+  stroke: #0d9488;
+  opacity: 0.75;
+}
+.nsc-root .nsc-node-prefix,
+.nsc-root .nsc-node-vlan {
+  border-top: 3px solid #0d9488;
+  background: color-mix(in srgb, #0d9488 6%, var(--nsc-card));
+}
+.nsc-root .nsc-node-prefix .nsc-node-head .mdi,
+.nsc-root .nsc-node-vlan .nsc-node-head .mdi {
+  color: #0d9488;
+}
 .nsc-root .nsc-edge-part-of .react-flow__edge-path {
   stroke: #9c27b0;
   opacity: 0.8;
@@ -1110,4 +1159,129 @@
 }
 .nsc-root .nsc-legend-line.cable {
   border-top: 3px solid #7c8aa0;
+}
+
+/* Read-only preview on the canvas detail page (inside a NetBox card) */
+.nsc-root.nsc-preview-root .nsc-editor {
+  height: 480px;
+  border: 0;
+  border-radius: 0;
+}
+.nsc-root.nsc-preview-root .nsc-legend .btn {
+  color: #fff;
+}
+
+/* Object nodes resized in the editor fill the size stored in the layout */
+.nsc-root .nsc-node.nsc-node-sized {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Alignment guides while dragging (drawn in canvas coordinates inside the viewport) */
+.nsc-root .nsc-guide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+.nsc-root .nsc-guide-v {
+  width: 0;
+  height: 200000px;
+  margin-top: -100000px;
+  border-left: 1px dashed #e8590c;
+}
+.nsc-root .nsc-guide-h {
+  height: 0;
+  width: 200000px;
+  margin-left: -100000px;
+  border-top: 1px dashed #e8590c;
+}
+
+/* Object card in the read-only preview */
+.nsc-root .nsc-preview-card {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 20;
+  width: 300px;
+  max-width: calc(100% - 1.5rem);
+}
+.nsc-root .nsc-preview .nsc-body {
+  position: relative;
+}
+
+.nsc-root .nsc-preview-card-text {
+  flex: 1 1 auto;
+  min-width: 0; /* let the text shrink inside the card instead of overflowing it */
+}
+.nsc-root .nsc-preview-card-name {
+  overflow-wrap: anywhere;
+}
+.nsc-root .nsc-preview-card-detail {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Title block below the drawing (Canvas "show footer"), in canvas coordinates inside the viewport */
+.nsc-root .nsc-footer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  box-sizing: border-box;
+  background: var(--nsc-card);
+  border: 1.5px solid var(--nsc-fg);
+  color: var(--nsc-fg);
+  pointer-events: none;
+}
+.nsc-root .nsc-footer-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 8px;
+  border-left: 1px solid var(--nsc-fg);
+}
+.nsc-root .nsc-footer-cell:first-child {
+  border-left: 0;
+}
+.nsc-root .nsc-footer-label {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nsc-muted);
+}
+.nsc-root .nsc-footer-value {
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nsc-root .nsc-footer-title .nsc-footer-value {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Toolbar menus (File) */
+.nsc-root .nsc-menu {
+  position: relative;
+}
+.nsc-root .nsc-menu .dropdown-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1000;
+  margin-top: 2px;
+}
+.nsc-root .nsc-menu .dropdown-item .mdi {
+  display: inline-block;
+  width: 1.2em;
 }

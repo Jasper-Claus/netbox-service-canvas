@@ -18,6 +18,7 @@ __all__ = (
     'CanvasGroupFilter',
     'CanvasNodeFilter',
     'CanvasNoteFilter',
+    'CanvasRevisionFilter',
     'ConnectionHopFilter',
     'ServiceConnectionFilter',
 )
@@ -87,3 +88,13 @@ class ApplicationFilter(PrimaryModelFilter):
 class CanvasNoteFilter(ChangeLoggedModelFilter):
     canvas_id: ID | None = strawberry_django.filter_field()
     text: StrFilterLookup[str] | None = strawberry_django.filter_field()
+
+
+@strawberry_django.filter_type(models.CanvasRevision, lookups=True)
+class CanvasRevisionFilter(ChangeLoggedModelFilter):
+    canvas_id: ID | None = strawberry_django.filter_field()
+    number: Annotated['IntegerLookup', strawberry.lazy('netbox.graphql.filter_lookups')] | None = (
+        strawberry_django.filter_field()
+    )
+    note: StrFilterLookup[str] | None = strawberry_django.filter_field()
+    author: StrFilterLookup[str] | None = strawberry_django.filter_field()

@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox-service-canvas"
-version = "0.5.1"
+version = "0.6.0"
 description = "Interactive canvas for NetBox: which services run where, how they talk to each other and what breaks if a host fails."
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
-authors = [{ name = "Jasper Claus" }]
+authors = [{ name = "Jasper Claus" }, { name = "sieteunoseis" }]
 keywords = [
     "netbox", "netbox-plugin", "homelab", "service-map", "dependency-mapping", "impact-analysis", "ipam", "dcim",
     "diagram", "network-documentation",
@@ -58,3 +58,5 @@ extend-exclude = ["netbox_service_canvas/migrations"]
 [tool.ruff.lint.per-file-ignores]
 # Package __init__ files re-export their modules
 "__init__.py" = ["F403"]
+# Generated icon path data (one long string per icon)
+"netbox_service_canvas/mdi_paths.py" = ["E501"]

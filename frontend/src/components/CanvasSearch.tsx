@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { t } from '../i18n';
 import type { ObjectDescriptor } from '../types';
-import { NODE_ICONS } from './ObjectNode';
+import { nodeIcon } from './ObjectNode';
 
 const MAX_RESULTS = 8;
 
@@ -102,7 +102,7 @@ export function CanvasSearch({ objects, onPick }: Props) {
               }}
               onMouseEnter={() => setActive(i)}
             >
-              <i className={`mdi ${d.application?.icon || NODE_ICONS[d.type] || 'mdi-shape-outline'}`} />
+              <i className={`mdi ${nodeIcon(d)}`} />
               <span className="nsc-search-name">{d.name}</span>
               <span className="nsc-search-detail">{details(d)}</span>
             </li>

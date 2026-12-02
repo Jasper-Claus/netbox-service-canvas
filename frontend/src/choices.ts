@@ -1,4 +1,8 @@
+import type { LineShape } from './types';
+
 // Mirrors netbox_service_canvas/choices.py. Labels are English source texts; translate them with t() when rendering.
+// The editor uses the list from the server (EditorConfig.protocols, which includes FIELD_CHOICES extensions) and
+// only falls back to this one for older backends.
 export const PROTOCOLS: Array<[string, string]> = [
   ['tcp', 'TCP'],
   ['udp', 'UDP'],
@@ -8,6 +12,8 @@ export const PROTOCOLS: Array<[string, string]> = [
   ['grpc', 'gRPC'],
   ['smb', 'SMB'],
   ['nfs', 'NFS'],
+  ['sip', 'SIP'],
+  ['mgcp', 'MGCP'],
   ['other', 'Other'],
 ];
 
@@ -48,6 +54,21 @@ export const APPLICATION_ICONS: Array<[string, string]> = [
   ['mdi-vpn', 'VPN'],
   ['mdi-printer', 'Printing'],
   ['mdi-cog-outline', 'Tool'],
+  ['mdi-router', 'Router'],
+  ['mdi-switch', 'Switch'],
+  ['mdi-wall-fire', 'Firewall'],
+  ['mdi-scale-balance', 'Load balancer'],
+  ['mdi-access-point', 'Access point'],
+  ['mdi-phone-voip', 'Voice / VoIP'],
+  ['mdi-deskphone', 'Phone'],
+  ['mdi-server-network', 'Server'],
+  ['mdi-cloud-outline', 'Cloud service'],
+  ['mdi-microsoft-windows', 'Windows'],
+  ['mdi-linux', 'Linux'],
+  ['mdi-kubernetes', 'Kubernetes'],
+  ['mdi-microsoft-teams', 'Microsoft Teams'],
+  ['mdi-aws', 'AWS'],
+  ['mdi-microsoft-azure', 'Azure'],
 ];
 
 /** Colors offered for connection lines (rrggbb). */
@@ -60,6 +81,13 @@ export const LINE_COLORS: Array<[string, string]> = [
   ['f59f00', 'Yellow'],
   ['2fb344', 'Green'],
   ['616876', 'Gray'],
+];
+
+/** Shapes of connection lines: [value, label, icon]. Mirrors EDGE_LINE_STYLES in netbox_service_canvas/constants.py. */
+export const LINE_SHAPES: Array<[LineShape, string, string]> = [
+  ['curved', 'Curved', 'mdi-vector-curve'],
+  ['straight', 'Straight', 'mdi-vector-line'],
+  ['step', 'Step', 'mdi-vector-polyline'],
 ];
 
 export const STATUSES: Array<[string, string]> = [
@@ -93,6 +121,7 @@ export const HOP_TYPES = [
   { label: 'vpn.tunnel', title: 'Tunnel' },
   { label: 'dcim.device', title: 'Device' },
   { label: 'virtualization.virtualmachine', title: 'Virtual machine' },
+  { label: 'circuits.circuit', title: 'Circuit' },
 ];
 
 /** Guess an application protocol from a service port. */
@@ -111,6 +140,12 @@ export function guessProtocol(port: number | undefined, transport: string | unde
       return 'smb';
     case 2049:
       return 'nfs';
+    case 5060:
+    case 5061:
+      return 'sip';
+    case 2427:
+    case 2727:
+      return 'mgcp';
     default:
       return transport === 'udp' ? 'udp' : 'tcp';
   }

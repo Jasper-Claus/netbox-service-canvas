@@ -14,6 +14,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Pinned: later versions drop React Flow edges from PNG/SVG/PDF exports (see CHANGELOG 0.6.0)
+      - dependency-name: "html-to-image"
     groups:
       frontend-minor-and-patch:
         update-types: [minor, patch]

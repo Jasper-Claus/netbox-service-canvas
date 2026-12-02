@@ -2,6 +2,7 @@
  * Pure helpers (no React) for converting between the backend layout, React Flow nodes/edges and the
  * diff-only layout payload. Covered by graph.test.ts.
  */
+import { lanes, type Side } from './ends';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import type {
   EdgeStyle,
@@ -11,7 +12,9 @@ import type {
   GraphResponse,
   LayoutPayload,
   ObjectDescriptor,
+  MemberOf,
   PartOf,
+  Portal,
   RunsOn,
   Cable,
   SnapGroup,
@@ -60,9 +63,11 @@ export type NoteNode = Node<NoteNodeData, 'note'>;
 export type CanvasNode = ObjectNode | GroupNode | NoteNode;
 
 export type FlowEdgeData =
-  | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string }
+  | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
   | { kind: 'runs_on'; runsOn: RunsOn }
   | { kind: 'part_of'; partOf: PartOf }
+  | { kind: 'member_of'; memberOf: MemberOf }
+  | { kind: 'portal'; portal: Portal }
   | { kind: 'cable'; cable: Cable };
 export type CanvasEdge = Edge<FlowEdgeData>;
 
@@ -109,7 +114,17 @@ export const LABEL_TO_TYPE: Record<string, ObjectDescriptor['type']> = {
   'virtualization.virtualmachine': 'virtualmachine',
   'ipam.service': 'service',
   [APPLICATION_LABEL]: 'application',
+  'ipam.prefix': 'prefix',
+  'ipam.vlan': 'vlan',
+  'ipam.ipaddress': 'ipaddress',
+  'circuits.circuit': 'circuit',
+  'netbox_service_canvas.canvas': 'canvas',
 };
+
+/** Prefix and VLAN keys. */
+export function isNetworkKey(key: string): boolean {
+  return key.startsWith('ipam.prefix:') || key.startsWith('ipam.vlan:');
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Geometry
@@ -236,6 +251,8 @@ export function buildNodes(graph: GraphResponse, grid: number): CanvasNode[] {
       type: 'object',
       position: { x: snap(n.x, grid), y: snap(n.y, grid) },
       parentId: n.group ? groupNodeId(groupKeyForDb(n.group)) : undefined,
+      // Resized nodes keep their size; others size to their content (NODE_WIDTH wide)
+      ...(n.width && n.height ? { width: n.width, height: n.height, style: { width: n.width, height: n.height } } : {}),
       data: { kind: 'object', key, dbId: n.id, desc: graph.objects[key] ?? null },
     };
   });
@@ -265,26 +282,36 @@ export function flowLabel(flow: Flow): string {
   return label;
 }
 
-export function flowEdge(flow: Flow, style?: EdgeStyle): CanvasEdge {
+/** z-index of connection lines: above every node, including nodes inside groups. */
+export const EDGE_FRONT = 1000;
+
+export function flowEdge(flow: Flow, style?: EdgeStyle, lane = 0): CanvasEdge {
   const color = style?.color ? `#${style.color}` : (STATUS_COLORS[flow.status] ?? STATUS_COLORS.active);
   const marker = { type: MarkerType.ArrowClosed, color, width: 18, height: 18 };
+  const moving = !!style?.animate && flow.status !== 'disabled';
+  const motion = moving ? (flow.direction === 'bi' ? ' nsc-edge-pulse' : ' nsc-edge-animate') : '';
   return {
     id: `flow:${flow.id}`,
     source: flow.source,
     target: flow.target,
     type: 'flow',
-    label: flowLabel(flow),
-    className: `nsc-edge-flow nsc-edge-${flow.status}${flow.kind === 'proxy' ? ' nsc-edge-proxy' : ''}`,
+    label: style?.step ? `${style.step}. ${flowLabel(flow)}` : flowLabel(flow),
+    className: `nsc-edge-flow nsc-edge-${flow.status}${flow.kind === 'proxy' ? ' nsc-edge-proxy' : ''}${motion}`,
     style: {
       stroke: color,
       strokeWidth: 2,
-      strokeDasharray: flow.status === 'planned' ? '6 4' : flow.status === 'disabled' ? '2 4' : undefined,
+      strokeDasharray: flow.status === 'planned' ? '6 4' : flow.status === 'disabled' ? '2 4' : motion === ' nsc-edge-animate' ? '8 4' : undefined,
     },
     markerEnd: marker,
     markerStart: flow.direction === 'bi' ? marker : undefined,
     animated: false,
     deletable: false,
-    data: { kind: 'flow', flow, points: style?.points ?? [], color: style?.color },
+    // In front of the boxes, so arrowheads and lines are never hidden behind a node (or a node inside a group)
+    zIndex: EDGE_FRONT,
+    data: {
+      kind: 'flow', flow, points: style?.points ?? [], color: style?.color, line: style?.line, animate: style?.animate,
+      from: style?.from, to: style?.to, lane, step: style?.step,
+    },
   };
 }
 
@@ -315,6 +342,45 @@ export function partOfEdge(p: PartOf): CanvasEdge {
     focusable: false,
     deletable: false,
     data: { kind: 'part_of', partOf: p },
+  };
+}
+
+export function memberOfEdge(m: MemberOf): CanvasEdge {
+  return {
+    id: m.id,
+    source: m.source,
+    target: m.target,
+    type: 'straight',
+    className: 'nsc-edge-member-of',
+    style: { strokeWidth: 1.5 },
+    selectable: false,
+    focusable: false,
+    deletable: false,
+    data: { kind: 'member_of', memberOf: m },
+  };
+}
+
+/** A connection to an object on a linked canvas, drawn to the canvas node: "↗ far name · protocol port". */
+export function portalEdge(p: Portal): CanvasEdge {
+  const color = STATUS_COLORS[p.flow.status] ?? STATUS_COLORS.active;
+  const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 };
+  return {
+    id: p.id,
+    source: p.source,
+    target: p.target,
+    type: 'straight',
+    className: 'nsc-edge-portal',
+    label: `↗ ${p.far_name} · ${flowLabel(p.flow)}`,
+    labelBgPadding: [4, 2] as [number, number],
+    labelBgBorderRadius: 3,
+    style: { stroke: color, strokeWidth: 2, strokeDasharray: '10 5' },
+    markerEnd: marker,
+    markerStart: p.flow.direction === 'bi' ? marker : undefined,
+    selectable: false,
+    focusable: false,
+    zIndex: EDGE_FRONT,
+    deletable: false,
+    data: { kind: 'portal', portal: p },
   };
 }
 
@@ -363,9 +429,16 @@ export function buildEdges(
     for (const p of edges.part_of ?? []) {
       if (present.has(p.source) && present.has(p.target)) result.push(partOfEdge(p));
     }
+    for (const m of edges.member_of ?? []) {
+      if (present.has(m.source) && present.has(m.target)) result.push(memberOfEdge(m));
+    }
   }
-  for (const f of edges.flows) {
-    if (present.has(f.source) && present.has(f.target)) result.push(flowEdge(f, styles[String(f.id)]));
+  // Several connections between the same two boxes are drawn side by side
+  const shown = edges.flows.filter((f) => present.has(f.source) && present.has(f.target));
+  const lane = lanes(shown.map((f) => ({ id: String(f.id), source: f.source, target: f.target })));
+  for (const f of shown) result.push(flowEdge(f, styles[String(f.id)], lane.get(String(f.id))));
+  for (const p of edges.portals ?? []) {
+    if (present.has(p.source) && present.has(p.target)) result.push(portalEdge(p));
   }
   return result;
 }
@@ -413,8 +486,9 @@ export function snapshotFromNodes(nodes: CanvasNode[], grid: number): Snapshot {
       dbId: n.data.dbId,
       x: snap(n.position.x, grid),
       y: snap(n.position.y, grid),
-      width: null,
-      height: null,
+      // Only an explicit size (set by resizing) is stored, the measured one is not
+      width: n.width ? snap(n.width, grid) : null,
+      height: n.height ? snap(n.height, grid) : null,
       groupKey: n.parentId ? (groupKeyById.get(n.parentId) ?? null) : null,
     };
   }
@@ -477,6 +551,10 @@ export function diffLayout(saved: Snapshot, current: Snapshot): LayoutPayload | 
     const groupGone = before?.groupKey && !current.groups[before.groupKey];
     if (before && before.dbId !== null && n.dbId !== null && sameNode(before, n) && !groupGone) continue;
     const item: Record<string, unknown> = { x: n.x, y: n.y };
+    if (before ? n.width !== before.width || n.height !== before.height : n.width !== null) {
+      item.width = n.width;
+      item.height = n.height;
+    }
     if (n.dbId !== null) {
       item.id = n.dbId;
     } else {
@@ -604,9 +682,39 @@ export interface Impact {
  *      are unreachable as well.
  *   4. Cables: a device whose cables (on the canvas) all lead to failed or unreachable devices is unreachable, and so
  *      is everything running on it. Example: a switch fails, the servers only cabled to it become unreachable.
+ *   5. Networks: a prefix fails together with its VLAN. A device/VM whose networks (on the canvas) have all failed is
+ *      unreachable. A failing member never affects the network; connections passing through a failed network (hop)
+ *      break as in 2.
  */
 export function computeImpact(root: string, edges: GraphEdges): Impact {
-  const direct = new Set<string>([root]);
+  // Links to other canvases: their connections count too, with the far object standing behind the link node.
+  // Analysing a link node means "everything on that canvas that connects here fails".
+  const linkFars = new Map<string, Set<string>>();
+  for (const p of edges.portals ?? []) {
+    const link = p.target !== p.flow.target ? p.target : p.source;
+    if (!linkFars.has(link)) linkFars.set(link, new Set());
+    linkFars.get(link)!.add(p.far_key);
+  }
+  const flowIds = new Set(edges.flows.map((f) => f.id));
+  const allFlows = [...edges.flows];
+  for (const p of edges.portals ?? []) {
+    if (!flowIds.has(p.flow.id)) {
+      flowIds.add(p.flow.id);
+      allFlows.push(p.flow);
+    }
+  }
+  const groupKey = (f: Flow) => (f.redundancy_group
+    ? `${f.kind === 'proxy' ? `p|${f.target}` : `u|${f.source}`}|${f.redundancy_group}`
+    : null);
+  const groups = new Map<string, Flow[]>();
+  for (const f of allFlows) {
+    const key = groupKey(f);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(f);
+  }
+
+  const direct = new Set<string>([root, ...(linkFars.get(root) ?? [])]);
   let changed = true;
   while (changed) {
     changed = false;
@@ -622,6 +730,13 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
         changed = true;
       }
     }
+    // A prefix fails with its VLAN (a device/VM in a failed network is only unreachable, see below)
+    for (const m of edges.member_of ?? []) {
+      if (direct.has(m.target) && isNetworkKey(m.source) && !direct.has(m.source)) {
+        direct.add(m.source);
+        changed = true;
+      }
+    }
   }
 
   const failed = new Set(direct);
@@ -632,6 +747,12 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
     cablePeers.get(c.source)!.add(c.target);
     cablePeers.get(c.target)!.add(c.source);
   }
+  const networksOf = new Map<string, Set<string>>();
+  for (const m of edges.member_of ?? []) {
+    if (isNetworkKey(m.source)) continue;
+    if (!networksOf.has(m.source)) networksOf.set(m.source, new Set());
+    networksOf.get(m.source)!.add(m.target);
+  }
   const indirect = new Set<string>();
   const unreachable = new Set<string>();
   const flows = new Set<number>();
@@ -640,24 +761,34 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
     unreachable.add(key);
     return true;
   };
+  const hopFailed = (f: Flow) => (f.hop_keys ?? []).some((k) => failed.has(k));
+  // A proxy is down when its source is failed or unreachable; a "uses" connection when its target failed
+  const proxyDown = (f: Flow) => f.status === 'disabled' || failed.has(f.source) || unreachable.has(f.source) || hopFailed(f);
+  const usesDown = (f: Flow) => f.status === 'disabled' || failed.has(f.target) || hopFailed(f);
   changed = true;
   while (changed) {
     changed = false;
-    for (const f of edges.flows) {
+    for (const f of allFlows) {
       if (f.status === 'disabled') continue;
-      const hopFailed = (f.hop_keys ?? []).some((k) => failed.has(k));
+      const group = groupKey(f);
       if (f.kind === 'proxy') {
-        if (failed.has(f.source) || unreachable.has(f.source) || hopFailed) {
-          flows.add(f.id);
-          if (markUnreachable(f.target)) changed = true;
-        }
+        if (!proxyDown(f)) continue;
+        flows.add(f.id);
+        // Behind redundant proxies the target stays reachable while one of them works
+        if (group && !groups.get(group)!.every(proxyDown)) continue;
+        if (markUnreachable(f.target)) changed = true;
         continue;
       }
       const dependents: string[] = [];
-      if (failed.has(f.target) || hopFailed) dependents.push(f.source);
-      if (f.direction === 'bi' && (failed.has(f.source) || hopFailed)) dependents.push(f.target);
-      for (const dependent of dependents) {
+      if (usesDown(f)) {
         flows.add(f.id);
+        if (!group || groups.get(group)!.every(usesDown)) dependents.push(f.source);
+      }
+      if (f.direction === 'bi' && (failed.has(f.source) || hopFailed(f))) {
+        flows.add(f.id);
+        dependents.push(f.target);
+      }
+      for (const dependent of dependents) {
         if (!failed.has(dependent)) {
           failed.add(dependent);
           indirect.add(dependent);
@@ -673,10 +804,21 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
       if (direct.has(device)) continue;
       if ([...peers].every((p) => direct.has(p) || unreachable.has(p)) && markUnreachable(device)) changed = true;
     }
+    for (const [member, networks] of networksOf) {
+      if (direct.has(member)) continue;
+      if ([...networks].every((n) => direct.has(n)) && markUnreachable(member)) changed = true;
+    }
     for (const r of edges.runs_on) {
       if (unreachable.has(r.target) && markUnreachable(r.source)) changed = true;
     }
   }
+  // Link nodes show what happens behind them: affected if a far object fails or depends on a failure
+  for (const [link, fars] of linkFars) {
+    if (link === root) continue;
+    if ([...fars].some((k) => failed.has(k))) indirect.add(link);
+    else if ([...fars].some((k) => unreachable.has(k))) unreachable.add(link);
+  }
+  for (const far of linkFars.get(root) ?? []) direct.delete(far);
   direct.delete(root);
   return { root, direct, indirect, unreachable, flows };
 }
