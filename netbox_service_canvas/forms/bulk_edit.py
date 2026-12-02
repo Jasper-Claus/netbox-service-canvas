@@ -6,6 +6,7 @@ from netbox.forms import NetBoxModelBulkEditForm, PrimaryModelBulkEditForm
 from utilities.forms import add_blank_choice
 from utilities.forms.fields import DynamicModelChoiceField
 from utilities.forms.rendering import FieldSet
+from utilities.forms.widgets import BulkEditNullBooleanSelect
 from virtualization.models import Cluster
 
 from ..choices import (
@@ -100,9 +101,16 @@ class CanvasBulkEditForm(PrimaryModelBulkEditForm):
         required=False,
     )
 
+    show_footer = forms.NullBooleanField(
+        label=_('Show footer'),
+        required=False,
+        widget=BulkEditNullBooleanSelect(),
+    )
+
     model = Canvas
     fieldsets = (
         FieldSet('site', 'cluster', 'description'),
+        FieldSet('show_footer', name=_('Footer')),
     )
     nullable_fields = ('site', 'cluster', 'description', 'comments')
 

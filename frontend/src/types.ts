@@ -252,10 +252,28 @@ export interface Perms {
   add_application: boolean;
   change_application: boolean;
   edit_notes: boolean;
+  /** Save the canvas as a revision (change on the canvas + add on revisions); older configs lack it */
+  add_revision?: boolean;
+}
+
+/** Title block below the drawing (Canvas.footer()); empty strings = not set. */
+export interface CanvasFooter {
+  title: string;
+  /** Number of the latest revision ('' = none yet) */
+  revision: string;
+  /** Date of the latest revision, else of the last change */
+  date: string;
+  site: string;
+  address: string;
+  author: string;
 }
 
 export interface EditorConfig {
-  canvas: { id: number; name: string; site_id: number | null; cluster_id: number | null };
+  canvas: {
+    id: number; name: string; site_id: number | null; cluster_id: number | null;
+    /** null/absent = the canvas shows no footer */
+    footer?: CanvasFooter | null;
+  };
   urls: { api: string; plugin_api: string; canvas: string; editor?: string };
   grid_size: number;
   /** Default shape of connection lines (plugin setting). Older configs may not have it. */
@@ -266,8 +284,6 @@ export interface EditorConfig {
   preview?: boolean;
   perms: Perms;
   focus: string;
-  /** NetBox UI language of the user, e.g. "en" or "de". Older configs may not have it. */
-  language?: string;
 }
 
 /** Layout state as stored by the backend (x/y relative to the group if a node belongs to one). */

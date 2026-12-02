@@ -136,6 +136,9 @@ class CanvasTable(PrimaryModelTable):
         verbose_name=_('Cluster'),
         linkify=True,
     )
+    show_footer = columns.BooleanColumn(
+        verbose_name=_('Footer'),
+    )
     node_count = tables.Column(
         verbose_name=_('Nodes'),
     )
@@ -146,7 +149,8 @@ class CanvasTable(PrimaryModelTable):
     class Meta(PrimaryModelTable.Meta):
         model = Canvas
         fields = (
-            'pk', 'id', 'name', 'site', 'cluster', 'node_count', 'description', 'comments', 'tags', 'created',
+            'pk', 'id', 'name', 'site', 'cluster', 'node_count', 'show_footer', 'description',
+            'comments', 'tags', 'created',
             'last_updated',
         )
         default_columns = ('pk', 'name', 'site', 'cluster', 'node_count', 'description')

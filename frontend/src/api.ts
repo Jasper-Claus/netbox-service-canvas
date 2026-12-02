@@ -1,4 +1,4 @@
-import type { EditorConfig, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
+import type { CanvasFooter, EditorConfig, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
 import type { ImportSummary } from './components/ImportModal';
 import type { ReplaceResult } from './components/ReplaceModal';
 
@@ -144,6 +144,21 @@ export class Api {
   /** Download URL of the YAML export of this canvas. */
   exportUrl() {
     return this.canvasUrl('export/');
+  }
+
+  /** Turn the footer (title block) on or off; returns its new contents (null = off). */
+  async setShowFooter(show: boolean) {
+    const canvas = await request<{ footer: CanvasFooter | null }>('PATCH', this.canvasUrl(''), { show_footer: show });
+    return canvas.footer;
+  }
+
+  /** Save the canvas as its next revision; returns the revision and the footer with it. */
+  async saveRevision(note: string) {
+    const revision = await request<{ id: number; number: number }>('POST', `${this.plugin}canvas-revisions/`, {
+      canvas: this.canvasId, note,
+    });
+    const canvas = await request<{ footer: CanvasFooter | null }>('GET', this.canvasUrl(''));
+    return { number: revision.number, footer: canvas.footer };
   }
 
   importYaml(yaml: string, dryRun: boolean) {

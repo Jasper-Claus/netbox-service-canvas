@@ -1,7 +1,7 @@
-# Development image: NetBox 4.5.7 (netbox-docker 4.0.2) + netbox-canvas as editable install.
+# Development image: NetBox 4.7.6 (netbox-docker 5.1.2) + netbox-canvas as editable install.
 # The repository is bind-mounted over /opt/netbox-canvas at runtime (see docker-compose.override.yml),
 # so code changes are picked up by runserver's autoreload without rebuilding the image.
-ARG NETBOX_IMAGE=docker.io/netboxcommunity/netbox:v4.5.7-4.0.2
+ARG NETBOX_IMAGE=docker.io/netboxcommunity/netbox:v4.7.6-5.1.2
 FROM ${NETBOX_IMAGE}
 
 COPY pyproject.toml README.md /opt/netbox-canvas/

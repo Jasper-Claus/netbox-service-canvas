@@ -9,7 +9,16 @@ from ipam.models import VRF, Service
 from utilities.testing import TestCase, ViewTestCases, create_tags
 
 from .. import sharing
-from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from ..models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 from .utils import create_base_objects, create_connection
 
 
@@ -288,6 +297,15 @@ class CanvasEditorViewTest(TestCase):
         self.assertFalse(perms['add_application'])
         self.assertFalse(perms['add_device'])
 
+    def test_editor_footer(self):
+        self.add_permissions('netbox_service_canvas.view_canvas')
+        self.assertIsNone(self.client.get(self.url()).context['editor_config']['canvas']['footer'])
+        Canvas.objects.filter(pk=self.canvas.pk).update(show_footer=True)
+        CanvasRevision.objects.create(canvas=self.canvas, number=3, author='NetComm', content={})
+        footer = self.client.get(self.url()).context['editor_config']['canvas']['footer']
+        self.assertEqual((footer['title'], footer['revision'], footer['author'], footer['site']),
+                         ('Homelab', '3', 'NetComm', ''))
+
     def test_editor_edit_flags(self):
         self.add_permissions(
             'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
@@ -521,3 +539,48 @@ class CanvasTilesTest(TestCase):
         dark = self.client.get(thumb + '?theme=dark').content.decode()
         self.assertIn('#151f2c', dark)  # dark background
         self.assertNotIn('#151f2c', response.content.decode())
+
+
+class CanvasRevisionsViewTest(TestCase):
+    """The Revisions panel on the canvas page: save, restore and delete revisions."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.canvas = Canvas.objects.create(name='Revised')
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['device1'], x=20, y=40)
+
+    def post(self, **data):
+        url = reverse('plugins:netbox_service_canvas:canvas_revisions', kwargs={'pk': self.canvas.pk})
+        return self.client.post(url, data)
+
+    def grant(self, *actions):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas', 'dcim.view_device',
+            *[f'netbox_service_canvas.{a}_{m}' for a in ('view', 'add', 'change', 'delete')
+              for m in ('canvasnode', 'canvasgroup', 'canvasnote', 'serviceconnection', 'connectionhop')],
+            *[f'netbox_service_canvas.{a}_canvasrevision' for a in actions],
+        )
+
+    def test_save_list_restore_delete(self):
+        self.grant('view', 'add', 'delete')
+        self.assertHttpStatus(self.post(action='save', note='first cut'), 302)
+        revision = CanvasRevision.objects.get(canvas=self.canvas)
+        self.assertEqual((revision.number, revision.note, revision.author), (1, 'first cut', self.user.username))
+        page = self.client.get(self.canvas.get_absolute_url())
+        self.assertContains(page, 'first cut')
+        self.assertContains(page, 'Save revision')
+        node = self.canvas.nodes.get()
+        node.x = 500
+        node.save()
+        self.assertHttpStatus(self.post(action='restore', revision=revision.pk), 302)
+        node.refresh_from_db()
+        self.assertEqual(node.x, 20)
+        self.assertHttpStatus(self.post(action='delete', revision=revision.pk), 302)
+        self.assertFalse(CanvasRevision.objects.exists())
+
+    def test_save_needs_permission(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.add_canvasrevision')
+        self.assertHttpStatus(self.post(action='save'), 302)
+        self.assertFalse(CanvasRevision.objects.exists())
+        self.assertNotContains(self.client.get(self.canvas.get_absolute_url()), 'Save revision')

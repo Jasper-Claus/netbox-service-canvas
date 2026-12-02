@@ -25,6 +25,8 @@ import { Api, ApiError } from './api';
 import { NewApplicationModal } from './components/ApplicationModal';
 import { ConnectDialog } from './components/ConnectDialog';
 import { EdgePanel } from './components/EdgePanel';
+import { Footer } from './components/Footer';
+import { includePoints, withFooter } from './footer';
 import { FlowEdge } from './components/FlowEdge';
 import { GroupNode } from './components/GroupNode';
 import { NewServiceModal } from './components/NewServiceModal';
@@ -74,12 +76,13 @@ import { autoLayout } from './layout';
 import { undoKey, useUndoHistory } from './history';
 import { LINE_SHAPES, PROTOCOLS } from './choices';
 import type {
-  EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
+  CanvasFooter, EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
 } from './types';
 import { NO_CONNECTION_TYPES } from './types';
 import { downloadDataUrl, inlineSvgPaint, slugify } from './util';
+import { toDrawio } from './drawio';
 import { sceneFromCanvas, toExcalidraw } from './excalidraw';
-import { locale, t } from './i18n';
+import { t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
 const edgeTypes = { flow: FlowEdge };
@@ -188,6 +191,16 @@ function Editor({ config }: { config: EditorConfig }) {
   const [edgeStyles, setEdgeStyles] = useState<EdgeStyles>({});
   const [playing, setPlaying] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const stepCount = useMemo(() => Math.max(0, ...Object.values(edgeStyles).map((s) => s.step ?? 0)), [edgeStyles]);
+  // Bounds of the drawing, for the title block below it (only computed when the canvas shows one)
+  const [footer, setFooter] = useState<CanvasFooter | null>(config.canvas.footer ?? null);
+  const footerRef = useRef(footer);
+  footerRef.current = footer;
+  const drawingBounds = useMemo(
+    () => (footer && nodes.length
+      ? includePoints(getNodesBounds(nodes), Object.values(edgeStyles).flatMap((st) => st.points ?? []))
+      : null),
+    [footer, edgeStyles, getNodesBounds, nodes],
+  );
   const edgeStylesRef = useRef<EdgeStyles>({});
   edgeStylesRef.current = edgeStyles;
   const savedStylesRef = useRef('{}');
@@ -686,7 +699,10 @@ function Editor({ config }: { config: EditorConfig }) {
     editor?.classList.add('nsc-print-light');
     try {
       await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
-      const bounds = getNodesBounds(nodesRef.current);
+      const bounds = withFooter(
+        includePoints(getNodesBounds(nodesRef.current), Object.values(edgeStylesRef.current).flatMap((st) => st.points ?? [])),
+        footerRef.current,
+      );
       const padding = 40;
       const width = Math.min(8000, Math.ceil(bounds.width + padding * 2));
       const height = Math.min(8000, Math.ceil(bounds.height + padding * 2));
@@ -716,6 +732,31 @@ function Editor({ config }: { config: EditorConfig }) {
     }
   }, [config.canvas.name, getNodesBounds, notify]);
 
+  const toggleFooter = useCallback(async () => {
+    try {
+      setFooter(await api.setShowFooter(!footerRef.current));
+    } catch (e) {
+      notify((e as Error).message, 'danger');
+    }
+  }, [api, notify]);
+
+  /** Save the layout first (a revision is taken from what is stored), then the revision. */
+  const saveRevision = useCallback(async () => {
+    const note = window.prompt(t('Save revision: what changed? (optional)'), '');
+    if (note === null) return;
+    setBusy(true);
+    try {
+      await save();
+      const result = await api.saveRevision(note);
+      if (result.footer) setFooter(result.footer);
+      notify(t('Saved revision {number}.', { number: result.number }), 'success');
+    } catch (e) {
+      notify((e as Error).message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }, [api, notify, save]);
+
   /** Download the canvas as an Excalidraw scene, for whiteboarding a copy of it. */
   const exportExcalidraw = useCallback(() => {
     if (!nodesRef.current.length) return;
@@ -724,6 +765,16 @@ function Editor({ config }: { config: EditorConfig }) {
     const blob = new Blob([JSON.stringify(scene, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     downloadDataUrl(url, `${slugify(config.canvas.name)}.excalidraw`);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [config.canvas.name, edges]);
+
+  /** Download the canvas as a diagrams.net / draw.io file. */
+  const exportDrawio = useCallback(() => {
+    if (!nodesRef.current.length) return;
+    const { boxes, lines } = sceneFromCanvas(nodesRef.current, edges, window.location.origin);
+    const blob = new Blob([toDrawio(boxes, lines, config.canvas.name)], { type: 'application/xml' });
+    const url = URL.createObjectURL(blob);
+    downloadDataUrl(url, `${slugify(config.canvas.name)}.drawio`);
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [config.canvas.name, edges]);
 
@@ -807,7 +858,10 @@ function Editor({ config }: { config: EditorConfig }) {
     try {
       await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
       const { jsPDF } = await import('jspdf');
-      const bounds = getNodesBounds(nodesRef.current);
+      const bounds = withFooter(
+        includePoints(getNodesBounds(nodesRef.current), Object.values(edgeStylesRef.current).flatMap((st) => st.points ?? [])),
+        footerRef.current,
+      );
       const padding = 30;
       const imgW = Math.min(6000, Math.ceil(bounds.width + padding * 2));
       const imgH = Math.min(6000, Math.ceil(bounds.height + padding * 2));
@@ -849,7 +903,7 @@ function Editor({ config }: { config: EditorConfig }) {
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9);
       pdf.setTextColor(102, 115, 130);
-      pdf.text(t('As of {date}', { date: new Date().toLocaleString(locale()) }), margin, margin + 11.5);
+      pdf.text(t('As of {date}', { date: new Date().toLocaleString('en-US') }), margin, margin + 11.5);
       pdf.text('NetBox Service Canvas', pageW - margin, margin + 6, { align: 'right' });
       pdf.setDrawColor(220, 225, 231);
       pdf.line(margin, margin + headerH - 2, pageW - margin, margin + headerH - 2);
@@ -1058,8 +1112,12 @@ function Editor({ config }: { config: EditorConfig }) {
           onExport={(f) => void exportImage(f)}
           onExportPdf={() => void exportPdf()}
           onExportExcalidraw={exportExcalidraw}
+          onExportDrawio={exportDrawio}
           exportYamlUrl={api.exportUrl()}
           onImportYaml={() => void save().then(() => setImporting(true))}
+          footerOn={!!footer}
+          onToggleFooter={perms.change_canvas ? () => void toggleFooter() : undefined}
+          onSaveRevision={perms.add_revision ? () => void saveRevision() : undefined}
           impactName={impactName}
           onClearImpact={() => setImpactRoot(null)}
           onReload={() => {
@@ -1151,6 +1209,7 @@ function Editor({ config }: { config: EditorConfig }) {
                   )}
                 </ViewportPortal>
               )}
+              {footer && drawingBounds && <Footer footer={footer} bounds={drawingBounds} />}
               <Controls showInteractive={false} />
               {stepCount > 0 && (
                 <Panel position="bottom-center">

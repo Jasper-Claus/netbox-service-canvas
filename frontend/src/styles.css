@@ -1227,3 +1227,61 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* Title block below the drawing (Canvas "show footer"), in canvas coordinates inside the viewport */
+.nsc-root .nsc-footer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  box-sizing: border-box;
+  background: var(--nsc-card);
+  border: 1.5px solid var(--nsc-fg);
+  color: var(--nsc-fg);
+  pointer-events: none;
+}
+.nsc-root .nsc-footer-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 8px;
+  border-left: 1px solid var(--nsc-fg);
+}
+.nsc-root .nsc-footer-cell:first-child {
+  border-left: 0;
+}
+.nsc-root .nsc-footer-label {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nsc-muted);
+}
+.nsc-root .nsc-footer-value {
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nsc-root .nsc-footer-title .nsc-footer-value {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Toolbar menus (File) */
+.nsc-root .nsc-menu {
+  position: relative;
+}
+.nsc-root .nsc-menu .dropdown-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 1000;
+  margin-top: 2px;
+}
+.nsc-root .nsc-menu .dropdown-item .mdi {
+  display: inline-block;
+  width: 1.2em;
+}

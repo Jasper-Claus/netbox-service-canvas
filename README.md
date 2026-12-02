@@ -16,8 +16,7 @@ networks, VIPs and circuits they depend on, and what breaks if a host fails.
 [![Built with AI](https://img.shields.io/badge/Built%20with-AI-8a2be2?logo=anthropic&logoColor=white)](#built-with-ai)
 
 [Installation](#installation) · [How it works](#how-it-works) · [Features](#features) ·
-[Permissions](#permissions) · [Wiki](https://github.com/sieteunoseis/netbox-canvas/tree/main/docs/wiki) ·
-[Deutsch](https://github.com/sieteunoseis/netbox-canvas/blob/main/docs/README.de.md)
+[Permissions](#permissions) · [Wiki](https://github.com/sieteunoseis/netbox-canvas/tree/main/docs/wiki)
 
 </div>
 
@@ -202,9 +201,6 @@ Then reload the editor once with Ctrl+F5.
 4. Optional: delete the leftover static files. In netbox-docker this needs root:
    `docker compose exec -u root netbox rm -rf /opt/netbox/netbox/static/netbox_service_canvas`
 
-A German step-by-step guide with backup and restore is in
-[docs/install-netbox-docker.md](https://github.com/sieteunoseis/netbox-canvas/blob/main/docs/install-netbox-docker.md).
-
 ### Troubleshooting
 
 | Symptom | Cause and fix |
@@ -283,7 +279,7 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   a copy.
 - **Integrated into NetBox**: lists, filters, CSV import, global search, REST API, GraphQL and change log for all
   objects. Device, VM, service and application pages get a *Connections* tab and a *Show on canvas* button.
-- **Follows NetBox**: permissions, light and dark theme, English or German depending on the NetBox language.
+- **Follows NetBox**: permissions, light and dark theme.
 - **Works offline**: no CDNs, no external requests. The frontend is bundled with the plugin.
 
 More details and screenshots are in the [wiki](https://github.com/sieteunoseis/netbox-canvas/tree/main/docs/wiki).

@@ -6,14 +6,23 @@ from rest_framework import status
 
 from circuits.models import Circuit, CircuitType, Provider
 from core.models import ObjectChange
-from dcim.models import Cable, Interface
+from dcim.models import Cable, Interface, Site
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, VRF, IPAddress, Prefix
 from users.models import ObjectPermission
 from utilities.testing import APITestCase, APIViewTestCases
 from virtualization.models import VirtualMachine, VMInterface
 
-from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from ..models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 from .utils import create_base_objects, create_connection, create_test_device
 from ..thumbnail import canvas_svg
 
@@ -129,7 +138,7 @@ class CanvasAPITest(APIViewTestCases.APIViewTestCase):
     create_data = [
         {'name': 'Canvas 4'},
         {'name': 'Canvas 5', 'description': 'Storage'},
-        {'name': 'Canvas 6'},
+        {'name': 'Canvas 6', 'show_footer': True},
     ]
     bulk_update_data = {
         'description': 'New description',
@@ -1101,6 +1110,77 @@ class CanvasYamlAPITest(APITestCase):
         svg = canvas_svg(self.canvas, None)
         self.assertIn('<animateMotion', svg)
         self.assertIn('1. ', svg)
+
+    def test_footer_round_trip_and_image(self):
+        self.grant()
+        self.assertIsNone(self.canvas.footer())
+        self.assertNotIn('REVISION', canvas_svg(self.canvas, None))
+        site = Site.objects.create(name='Footer Site', slug='footer-site',
+                                   physical_address='1 Main St,,\nPortland,OR 97239 ')
+        self.canvas.site = site
+        self.canvas.show_footer = True
+        self.canvas.save()
+        footer = self.canvas.footer()
+        self.assertEqual((footer['address'], footer['site'], footer['revision']),
+                         ('1 Main St, Portland, OR 97239', 'Footer Site', ''))
+        CanvasRevision.objects.create(canvas=self.canvas, number=4, author='NetComm & Co', content={})
+        svg = canvas_svg(self.canvas, None)
+        for text in ('REVISION', '>4<', 'Footer Site', '1 Main St, Portland, OR 97239', 'NetComm &amp; Co', 'DATE'):
+            self.assertIn(text, svg)
+        data = yaml.safe_load(self.export())
+        self.assertEqual(data['canvas']['footer'], {'show': True})
+        copy = Canvas.objects.create(name='Copy')
+        self.assertFalse(copy.show_footer)
+        self.assertHttpStatus(self.do_import(copy, self.export()), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertTrue(copy.show_footer)
+
+    def grant_revisions(self):
+        self.grant()
+        self.add_permissions(
+            *[f'netbox_service_canvas.{a}_canvasrevision' for a in ('view', 'add', 'change', 'delete')],
+        )
+
+    def save_revision(self, note=''):
+        return self.client.post(reverse(f'{NAMESPACE}-api:canvasrevision-list'),
+                                {'canvas': self.canvas.pk, 'note': note}, format='json', **self.header)
+
+    def test_revisions_save_number_and_footer(self):
+        self.grant_revisions()
+        first = self.save_revision('first')
+        self.assertHttpStatus(first, status.HTTP_201_CREATED)
+        self.assertEqual((first.data['number'], first.data['note']), (1, 'first'))
+        self.assertEqual(first.data['author'], self.user.username)
+        self.assertEqual(first.data['content']['canvas']['name'], 'Homelab')
+        self.assertEqual(self.save_revision().data['number'], 2)
+        self.canvas.show_footer = True
+        self.canvas.save()
+        url = reverse(f'{NAMESPACE}-api:canvas-detail', kwargs={'pk': self.canvas.pk})
+        footer = self.client.get(url, **self.header).data['footer']
+        self.assertEqual((footer['revision'], footer['author']), ('2', self.user.username))
+
+    def test_revision_needs_change_on_canvas(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.add_canvasrevision')
+        self.assertHttpStatus(self.save_revision(), status.HTTP_403_FORBIDDEN)
+        self.assertFalse(CanvasRevision.objects.exists())
+
+    def test_revision_export_and_restore(self):
+        self.grant_revisions()
+        revision_id = self.save_revision('before move').data['id']
+        node = self.canvas.nodes.get(object_id=self.o['device1'].pk)
+        node.x = 999
+        node.save()
+        self.canvas.notes.all().delete()
+        url = reverse(f'{NAMESPACE}-api:canvasrevision-export', kwargs={'pk': revision_id})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertIn('revision 1', response.content.decode())
+        self.assertEqual(yaml.safe_load(response.content)['canvas']['name'], 'Homelab')
+        url = reverse(f'{NAMESPACE}-api:canvasrevision-restore', kwargs={'pk': revision_id})
+        self.assertHttpStatus(self.client.post(url, **self.header), status.HTTP_200_OK)
+        node.refresh_from_db()
+        self.assertEqual(node.x, 20)
+        self.assertEqual(self.canvas.notes.count(), 1)
 
     def test_dry_run_then_apply_an_edit(self):
         self.grant()

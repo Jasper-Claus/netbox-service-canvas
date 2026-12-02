@@ -1,3 +1,4 @@
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count
@@ -15,8 +16,17 @@ from rest_framework.routers import APIRootView
 from netbox.api.viewsets import NetBoxModelViewSet
 from netbox.plugins import get_plugin_config
 
-from .. import canvas_yaml, filtersets, graph, replace
-from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from .. import canvas_yaml, filtersets, graph, replace, revisions
+from ..models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 from . import serializers
 
 LAYOUT_CHANGELOG_MESSAGE = 'Canvas layout saved'
@@ -114,6 +124,48 @@ class CanvasNoteViewSet(NetBoxModelViewSet):
     queryset = CanvasNote.objects.select_related('canvas')
     serializer_class = serializers.CanvasNoteSerializer
     filterset_class = filtersets.CanvasNoteFilterSet
+
+
+class CanvasRevisionViewSet(NetBoxModelViewSet):
+    """
+    Revisions of canvases. POST saves a canvas as its next revision (needs `change` on the canvas); PUT/PATCH change
+    only the note. `export` downloads one as YAML, `restore` puts it back on its canvas.
+    """
+    queryset = CanvasRevision.objects.select_related('canvas')
+    serializer_class = serializers.CanvasRevisionSerializer
+    filterset_class = filtersets.CanvasRevisionFilterSet
+
+    def create(self, request, *args, **kwargs):
+        if isinstance(request.data, list):
+            raise ValidationError(_('Save one revision at a time.'))
+        canvas_id = request.data.get('canvas')
+        if isinstance(canvas_id, dict):
+            canvas_id = canvas_id.get('id')
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=canvas_id)
+        try:
+            revision = revisions.create_revision(canvas, request.user, request.data.get('note') or '')
+        except DjangoPermissionDenied:
+            raise PermissionDenied()
+        data = self.get_serializer(revision).data
+        return Response(data, status=201)
+
+    @extend_schema(responses={(200, 'application/yaml'): str})
+    @action(detail=True, methods=['get'], url_path='export')
+    def export(self, request, pk=None):
+        """The revision as YAML, for downloading or importing onto a canvas."""
+        revision = self.get_object()
+        response = HttpResponse(revisions.revision_yaml(revision), content_type='application/yaml')
+        name = slugify(revision.canvas.name) or 'canvas'
+        response['Content-Disposition'] = f'attachment; filename="{name}-rev{revision.number}.yaml"'
+        return response
+
+    @extend_schema(request=None, responses={200: dict})
+    @action(detail=True, methods=['post'], url_path='restore', permission_classes=[ActionPermission])
+    def restore(self, request, pk=None):
+        """Put this revision back on its canvas (like importing its YAML; `?dry_run=true` only reports)."""
+        revision = get_object_or_404(CanvasRevision.objects.restrict(request.user, 'view'), pk=pk)
+        dry_run = str(request.query_params.get('dry_run', '')).lower() in ('1', 'true', 'yes')
+        return Response(revisions.restore_revision(revision, request.user, dry_run=dry_run))
 
 
 def _snap(value, grid):

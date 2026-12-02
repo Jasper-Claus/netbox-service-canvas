@@ -1,6 +1,6 @@
 """
 Test scenario for line bending/colours, proxy connections, hops and application icons.
-Creates the site "Testlabor" with a small homelab and the canvas "Testlabor". Run with:
+Creates the site "Test lab" with a small homelab and the canvas "Test lab". Run with:
   docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-canvas/dev/test_scenario.py
 Idempotent: existing objects are reused, nothing is deleted.
 nbshell reads the file like an interactive console: keep a blank line after every indented block.
@@ -21,7 +21,7 @@ from netbox_service_canvas.models import (
 )
 from virtualization.models import Cluster, ClusterType, VirtualMachine
 
-site, _ = Site.objects.get_or_create(name='Testlabor', slug='testlabor')
+site, _ = Site.objects.get_or_create(name='Test lab', slug='testlab')
 mf, _ = Manufacturer.objects.get_or_create(name='Generic', slug='generic')
 dt, _ = DeviceType.objects.get_or_create(manufacturer=mf, model='Server', slug='server')
 role_server, _ = DeviceRole.objects.get_or_create(name='Server', slug='server')
@@ -140,28 +140,28 @@ apps = [
 ]
 
 # Proxy connections: the target is only reachable through the source
-connection(wireguard, traefik, 'https', 443, 'VPN-Zugriff von unterwegs', kind='proxy')
+connection(wireguard, traefik, 'https', 443, 'Remote VPN access', kind='proxy')
 connection(traefik, authelia, 'https', 9091, 'Login', kind='proxy')
 connection(traefik, paperless, 'https', 8000, kind='proxy')
 connection(traefik, immich, 'https', 2283, kind='proxy')
 connection(traefik, nextcloud, 'https', 80, kind='proxy')
 connection(traefik, vaultwarden, 'https', 8081, kind='proxy')
-connection(authelia, grafana, 'https', 3000, 'nur nach Login', kind='proxy')
+connection(authelia, grafana, 'https', 3000, 'only after login', kind='proxy')
 
 # Dependencies: the source needs the target
-connection(traefik, unbound, 'udp', 53, 'DNS-Namensauflösung')
-connection(paperless, postgres, 'tcp', 5432, 'Dokument-Metadaten')
-connection(paperless, redis, 'tcp', 6379, 'Task-Queue')
-connection(immich, postgres, 'tcp', 5432, 'Foto-Metadaten')
+connection(traefik, unbound, 'udp', 53, 'DNS resolution')
+connection(paperless, postgres, 'tcp', 5432, 'Document metadata')
+connection(paperless, redis, 'tcp', 6379, 'Task queue')
+connection(immich, postgres, 'tcp', 5432, 'Photo metadata')
 connection(nextcloud, postgres, 'tcp', 5432)
 connection(nextcloud, redis, 'tcp', 6379, 'Cache')
-connection(grafana, prometheus, 'http', 9090, 'Metriken')
-connection(immich, nfs, 'nfs', 2049, 'Fotos', hops=[opnsense])
-connection(paperless, smb, 'smb', 445, 'Scan-Eingang', hops=[opnsense])
+connection(grafana, prometheus, 'http', 9090, 'Metrics')
+connection(immich, nfs, 'nfs', 2049, 'Photos', hops=[opnsense])
+connection(paperless, smb, 'smb', 445, 'Scan inbox', hops=[opnsense])
 connection(vaultwarden, nfs, 'nfs', 2049, 'Backup', status='planned')
 
 # Canvas
-canvas, _ = Canvas.objects.get_or_create(name='Testlabor', defaults={'site': site})
+canvas, _ = Canvas.objects.get_or_create(name='Test lab', defaults={'site': site})
 columns = [
     [opnsense, wireguard, unbound, pve1, pve2, switch],
     [proxy_vm, traefik, auth_vm, authelia],
@@ -178,18 +178,18 @@ for col, objects in enumerate(columns):
 
 if not canvas.notes.exists():
     CanvasNote.objects.create(canvas=canvas, x=0, y=900, width=320, height=260, color='ffe066', text=(
-        'Testideen:\n'
-        '1. traefik anklicken > Impact-Analyse: alles dahinter wird gelb (nicht erreichbar)\n'
-        '2. authelia ausfallen lassen: grafana wird gelb (Proxy-Kette)\n'
-        '3. opnsense ausfallen lassen: Hops brechen, immich/paperless werden orange\n'
-        '4. postgres ausfallen lassen: Apps werden orange\n'
-        '5. switch ausfallen lassen: pve1 und truenas werden gelb, pve2 nicht (2. Kabel)\n'
-        '6. Linie anklicken (Bearbeiten an): +-Punkte ziehen, Farbe wählen\n'
-        '7. Suche oben: z. B. "5432" oder "db-vm"'
+        'Things to try:\n'
+        '1. Click traefik > impact analysis: everything behind it turns yellow (unreachable)\n'
+        '2. Fail authelia: grafana turns yellow (proxy chain)\n'
+        '3. Fail opnsense: hops break, immich/paperless turn orange\n'
+        '4. Fail postgres: apps turn orange\n'
+        '5. Fail the switch: pve1 and truenas turn yellow, pve2 does not (2nd cable)\n'
+        '6. Click a line (editing on): drag the + points, pick a colour\n'
+        '7. Search at the top: e.g. "5432" or "db-vm"'
     ))
 
 if not canvas.groups.exists():
-    CanvasGroup.objects.create(canvas=canvas, name='Internet-Zugang', x=-30, y=-50, width=720, height=330,
+    CanvasGroup.objects.create(canvas=canvas, name='Internet access', x=-30, y=-50, width=720, height=330,
                                color='4299e1')
 
-print('Testlabor ready:', canvas.nodes.count(), 'nodes on canvas', canvas.pk)
+print('Test lab ready:', canvas.nodes.count(), 'nodes on canvas', canvas.pk)

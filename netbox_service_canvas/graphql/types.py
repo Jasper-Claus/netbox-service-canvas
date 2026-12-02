@@ -12,6 +12,7 @@ from .filters import (
     CanvasGroupFilter,
     CanvasNodeFilter,
     CanvasNoteFilter,
+    CanvasRevisionFilter,
     ConnectionHopFilter,
     ServiceConnectionFilter,
 )
@@ -29,6 +30,7 @@ __all__ = (
     'CanvasGroupType',
     'CanvasNodeType',
     'CanvasNoteType',
+    'CanvasRevisionType',
     'CanvasType',
     'ConnectionHopType',
     'ServiceConnectionType',
@@ -98,6 +100,7 @@ class CanvasType(PrimaryObjectType):
     nodes: list[Annotated['CanvasNodeType', strawberry.lazy('netbox_service_canvas.graphql.types')]]
     groups: list[Annotated['CanvasGroupType', strawberry.lazy('netbox_service_canvas.graphql.types')]]
     notes: list[Annotated['CanvasNoteType', strawberry.lazy('netbox_service_canvas.graphql.types')]]
+    revisions: list[Annotated['CanvasRevisionType', strawberry.lazy('netbox_service_canvas.graphql.types')]]
 
 
 @strawberry_django.type(models.CanvasGroup, fields='__all__', filters=CanvasGroupFilter, pagination=True)
@@ -124,4 +127,9 @@ class CanvasNodeType(ObjectType):
 @strawberry_django.type(models.CanvasNote, fields='__all__', filters=CanvasNoteFilter, pagination=True)
 class CanvasNoteType(ObjectType):
     color: str
+    canvas: Annotated['CanvasType', strawberry.lazy('netbox_service_canvas.graphql.types')]
+
+
+@strawberry_django.type(models.CanvasRevision, exclude=['content'], filters=CanvasRevisionFilter, pagination=True)
+class CanvasRevisionType(ObjectType):
     canvas: Annotated['CanvasType', strawberry.lazy('netbox_service_canvas.graphql.types')]

@@ -24,7 +24,16 @@ from ..choices import (
     ConnectionStatusChoices,
 )
 from ..constants import CANVAS_NODE_MODELS, CONNECTION_ENDPOINT_MODELS, EDGE_LINE_STYLES, EDGE_SIDES, HOP_OBJECT_MODELS
-from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from ..models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 
 __all__ = (
     'ApplicationSerializer',
@@ -33,6 +42,7 @@ __all__ = (
     'CanvasLayoutSerializer',
     'CanvasNodeSerializer',
     'CanvasNoteSerializer',
+    'CanvasRevisionSerializer',
     'CanvasSerializer',
     'ConnectionHopSerializer',
     'HopOrderSerializer',
@@ -119,14 +129,20 @@ class CanvasSerializer(PrimaryModelSerializer):
     site = SiteSerializer(nested=True, required=False, allow_null=True)
     cluster = ClusterSerializer(nested=True, required=False, allow_null=True)
     node_count = serializers.IntegerField(read_only=True, required=False)
+    footer = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Canvas
         fields = (
-            'id', 'url', 'display_url', 'display', 'name', 'site', 'cluster', 'node_count', 'description', 'owner',
-            'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+            'id', 'url', 'display_url', 'display', 'name', 'site', 'cluster', 'node_count', 'show_footer', 'footer',
+            'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'description')
+
+
+    def get_footer(self, obj) -> dict | None:
+        """Contents of the title block (null when the canvas shows none)."""
+        return obj.footer()
 
 
 class CanvasGroupSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer):
@@ -170,6 +186,20 @@ class CanvasNoteSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer)
             'id', 'url', 'display', 'canvas', 'text', 'color', 'x', 'y', 'width', 'height', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'color')
+
+
+class CanvasRevisionSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer):
+    """POST {"canvas": <id>, "note": "..."} saves the canvas as its next revision; number, author and content are set
+    by the server."""
+    canvas = CanvasSerializer(nested=True)
+
+    class Meta:
+        model = CanvasRevision
+        fields = (
+            'id', 'url', 'display', 'canvas', 'number', 'note', 'author', 'content', 'created', 'last_updated',
+        )
+        read_only_fields = ('number', 'author', 'content')
+        brief_fields = ('id', 'url', 'display', 'number', 'note')
 
 
 #

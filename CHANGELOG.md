@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] – 2026-12-02
+
+### Added
+- **Revisions.** **Save revision** (editor toolbar, or the new Revisions panel on the canvas page) stores the canvas as its next numbered revision, with your name, the date and an optional note. The panel lists all revisions, with **Download** (YAML), **Restore** (puts that layout back, like a YAML import) and **Delete**. REST API `canvas-revisions/` (POST `{"canvas": id, "note": "..."}`, plus `export/` and `restore/` actions) and GraphQL. Permissions: `add_canvasrevision` plus `change` on the canvas.
+- **Footer (title block)** below the drawing: title, site, site address, and number, date and author of the latest revision. Turn it on per canvas with **Footer** in the editor toolbar or **Show footer** in the canvas form (also bulk edit, CSV import, REST API, YAML). Shown in the editor, the preview, PNG/SVG/PDF exports, tiles, the share image and the dashboard widget. Empty fields are left out.
+- **Export to draw.io** (diagrams.net; File menu): a `.drawio` file with the boxes (linked to their NetBox objects), groups, notes and connection lines with their bends, arrows, colours and labels.
+- Migration 0010: `Canvas.show_footer` (with a database default, so older plugin versions on a shared database can still create canvases) and the `CanvasRevision` model.
+
+### Changed
+- Editor toolbar: PNG, SVG, PDF, Excalidraw, YAML export, Import and the footer toggle moved into one **File** menu, so the toolbar fits on one row again.
+
+### Removed
+- German translation of the editor and the German docs (`docs/README.de.md`, `docs/install-netbox-docker.md`). The editor is English only. `dev/` is now in English and targets NetBox 4.7.6 (netbox-docker 5.1.2).
+
+### Fixed
+- Exports and the server-drawn picture now include line bend points that lie outside the boxes, so those lines are no longer cut off.
+
 ## [0.9.0] – 2026-12-02
 
 ### Added
@@ -255,7 +272,10 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/sieteunoseis/netbox-canvas/releases/tag/v0.6.0
 [0.5.1]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.0...v0.5.1

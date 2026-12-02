@@ -1,11 +1,14 @@
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
 from django.db.models import Case, CharField, Count, Q, Value, When
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils.translation import get_language, gettext_lazy as _
+from django.utils.translation import gettext_lazy as _
 from django.views import View
+from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
+from rest_framework.exceptions import ValidationError
 
 from dcim.models import Device
 from extras.ui.panels import CustomFieldsPanel, TagsPanel
@@ -18,10 +21,10 @@ from netbox.views import generic
 from utilities.views import ConditionalLoginRequiredMixin, ViewTab, register_model_view
 from virtualization.models import VirtualMachine
 
-from . import filtersets, forms, sharing, tables, thumbnail
+from . import filtersets, forms, revisions, sharing, tables, thumbnail
 from .choices import ConnectionDirectionChoices, ConnectionProtocolChoices
 from .constants import EDGE_LINE_STYLES
-from .models import Application, Canvas, ConnectionHop, ServiceConnection
+from .models import Application, Canvas, CanvasRevision, ConnectionHop, ServiceConnection
 from .ui import panels
 
 
@@ -289,6 +292,7 @@ class CanvasView(generic.ObjectView):
         ],
         bottom_panels=[
             TemplatePanel('netbox_service_canvas/inc/canvas_preview.html', title=_('Preview')),
+            TemplatePanel('netbox_service_canvas/inc/canvas_revisions.html', title=_('Revisions')),
             TemplatePanel('netbox_service_canvas/inc/canvas_share.html', title=_('Share image')),
         ],
     )
@@ -299,7 +303,48 @@ class CanvasView(generic.ObjectView):
             'editor_config': editor_config(request, instance, preview=True),
             'can_share': can_change,
             'new_share_url': request.session.pop(f'nsc_share_url_{instance.pk}', None),
+            'revisions': instance.revisions.order_by('-number'),
+            'can_add_revision': can_change and request.user.has_perm('netbox_service_canvas.add_canvasrevision'),
+            'can_delete_revision': request.user.has_perm('netbox_service_canvas.delete_canvasrevision'),
         }
+
+
+@register_model_view(Canvas, 'revisions', path='revisions')
+class CanvasRevisionsView(ConditionalLoginRequiredMixin, View):
+    """POST action=save (with note), action=restore or action=delete (with revision) from the Revisions panel."""
+
+    def post(self, request, pk):
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=pk)
+        action = request.POST.get('action')
+        try:
+            if action == 'save':
+                revision = revisions.create_revision(canvas, request.user, request.POST.get('note', ''))
+                messages.success(request, _('Saved revision {number}.').format(number=revision.number))
+            elif action in ('restore', 'delete'):
+                revision = get_object_or_404(
+                    CanvasRevision.objects.restrict(request.user, 'view' if action == 'restore' else 'delete'),
+                    canvas=canvas, pk=request.POST.get('revision'),
+                )
+                if action == 'restore':
+                    revisions.restore_revision(revision, request.user)
+                    messages.success(request, _('Restored revision {number}.').format(number=revision.number))
+                else:
+                    revision._changelog_message = revisions.CHANGELOG_MESSAGE
+                    revision.delete()
+                    messages.info(request, _('Deleted revision {number}.').format(number=revision.number))
+        except (PermissionDenied, DRFPermissionDenied):
+            messages.error(request, _('You may not change this canvas or its revisions.'))
+        except ValidationError as e:
+            messages.error(request, _('Could not restore: {error}').format(error=_flatten(e.detail)))
+        return redirect(canvas.get_absolute_url())
+
+
+def _flatten(detail):
+    if isinstance(detail, dict):
+        return '; '.join(f'{k}: {_flatten(v)}' for k, v in detail.items())
+    if isinstance(detail, (list, tuple)):
+        return '; '.join(_flatten(v) for v in detail)
+    return str(detail)
 
 
 @register_model_view(Canvas, 'share', path='share')
@@ -521,6 +566,7 @@ def editor_config(request, instance, preview=False):
             'name': instance.name,
             'site_id': instance.site_id,
             'cluster_id': instance.cluster_id,
+            'footer': instance.footer(),
         },
         'urls': {
             'api': reverse('api-root'),
@@ -531,8 +577,6 @@ def editor_config(request, instance, preview=False):
         'edge_line_style': _edge_line_style(),
         # Connection protocols including FIELD_CHOICES extensions from the NetBox configuration
         'protocols': [[value, str(label)] for value, label in ConnectionProtocolChoices],
-        # Active NetBox UI language (user preference); the editor ships English and German texts
-        'language': get_language() or 'en',
         'perms': {
             'change_canvas': can_change_canvas,
             'edit_layout': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
@@ -556,6 +600,7 @@ def editor_config(request, instance, preview=False):
             'edit_notes': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
                 'add_canvasnote', 'change_canvasnote', 'delete_canvasnote',
             )),
+            'add_revision': can_change_canvas and has('netbox_service_canvas.add_canvasrevision'),
         },
         'focus': request.GET.get('focus', ''),
     }

@@ -207,7 +207,10 @@ def export_canvas(canvas, user):
 
     return {
         'netbox_canvas': FORMAT_VERSION,
-        'canvas': {'name': canvas.name, 'description': canvas.description},
+        'canvas': {
+            'name': canvas.name, 'description': canvas.description,
+            'footer': {'show': canvas.show_footer},
+        },
         'groups': [
             {'name': group_names[g.pk], 'color': g.color, 'x': _num(g.x), 'y': _num(g.y),
              'width': _num(g.width), 'height': _num(g.height)}
@@ -301,9 +304,12 @@ def import_canvas(canvas, user, data, dry_run=False):
         canvas.refresh_from_db()
         canvas.snapshot()
         canvas.edge_styles = styles
-        description = (data.get('canvas') or {}).get('description')
-        if description is not None:
-            canvas.description = str(description)
+        meta = data.get('canvas') or {}
+        if meta.get('description') is not None:
+            canvas.description = str(meta['description'])
+        footer = meta.get('footer')
+        if isinstance(footer, dict) and 'show' in footer:
+            canvas.show_footer = bool(footer['show'])
         _save(canvas)
         if dry_run:
             transaction.set_rollback(True)

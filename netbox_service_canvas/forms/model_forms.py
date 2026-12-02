@@ -178,11 +178,14 @@ class CanvasForm(PrimaryModelForm):
     fieldsets = (
         FieldSet('name', 'description', 'tags', name=_('Canvas')),
         FieldSet('site', 'cluster', name=_('Scope')),
+        FieldSet('show_footer', name=_('Footer')),
     )
 
     class Meta:
         model = Canvas
-        fields = ('name', 'site', 'cluster', 'description', 'owner', 'comments', 'tags')
+        fields = (
+            'name', 'site', 'cluster', 'show_footer', 'description', 'owner', 'comments', 'tags',
+        )
 
 
 class ApplicationForm(PrimaryModelForm):

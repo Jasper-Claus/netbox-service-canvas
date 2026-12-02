@@ -42,11 +42,11 @@ Please [open an issue](https://github.com/sieteunoseis/netbox-canvas/issues/new/
 | `netbox_service_canvas/static/netbox_service_canvas/dist/` | Built frontend, committed to the repository |
 | `frontend/` | React 18 + React Flow 12 editor (TypeScript, Vite, Vitest) |
 | `dev/` | Dev environment on top of netbox-docker, demo data |
-| `docs/` | Installation guide, German README, wiki sources (`docs/wiki/`) |
+| `docs/` | Release how-to, images, wiki sources (`docs/wiki/`) |
 
 ## Development setup
 
-[dev/README.md](dev/README.md) (German) sets up NetBox with netbox-docker on an Ubuntu VM. The plugin is mounted from
+[dev/README.md](dev/README.md) sets up NetBox with netbox-docker on an Ubuntu VM. The plugin is mounted from
 your working copy, so Python changes are picked up without rebuilding the image. `frontend/` needs Node.js 22 on the
 machine where you build it.
 
@@ -100,8 +100,7 @@ docker compose exec -T netbox /opt/netbox/netbox/manage.py nbshell < ~/netbox-ca
 5. Add an entry to `CHANGELOG.md` under *Unreleased*.
 6. Open the pull request and describe what changes for users.
 
-UI texts are written in English and passed through `t()`. Add the German translation to
-`frontend/src/i18n.de.ts`; a test checks that every text has one.
+UI texts are written in English. `t()` fills in `{name}` placeholders.
 
 ## Releases (maintainers)
 

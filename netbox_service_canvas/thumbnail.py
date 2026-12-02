@@ -43,6 +43,15 @@ TYPE_ICONS = {
     'circuit': 'mdi-transit-connection-variant', 'canvas': 'mdi-open-in-app',
 }
 # NetBox ColorChoices names used by status choices (Tabler palette)
+# Title block below the drawing (Canvas.show_footer); same layout as the editor's footer
+FOOTER_GAP = 24
+FOOTER_H = 48
+FOOTER_MIN_W = 560
+# (field, label, share of the width); empty fields other than the title are left out
+FOOTER_CELLS = (
+    ('title', 'Title', 3), ('site', 'Site', 2), ('address', 'Address', 3), ('author', 'Author', 2),
+    ('revision', 'Revision', 1), ('date', 'Date', 1.4),
+)
 NAMED_COLORS = {
     'green': '#2fb344', 'red': '#d63939', 'blue': '#206bc4', 'cyan': '#17a2b8', 'teal': '#0ca678',
     'orange': '#f76707', 'yellow': '#f59f00', 'purple': '#ae3ec9', 'gray': '#9aa0ac', 'grey': '#9aa0ac',
@@ -209,6 +218,36 @@ ANIMATION_CSS = (
 )
 
 
+def footer_cells(footer):
+    """(label, value, share) of the title-block cells shown for Canvas.footer()."""
+    return [(label, footer.get(field) or '', share) for field, label, share in FOOTER_CELLS
+            if field == 'title' or footer.get(field)]
+
+
+def _footer(footer, x, y, width, pal):
+    """The title block as SVG: one bordered row of cells, a small label over each value."""
+    cells = footer_cells(footer)
+    total = sum(share for _, _, share in cells)
+    out = [f'<rect x="{x:.0f}" y="{y:.0f}" width="{width:.0f}" height="{FOOTER_H}" fill="{pal['card']}" '
+           f'stroke="{pal['fg']}" stroke-width="1.5"/>']
+    cx = x
+    for i, (label, value, share) in enumerate(cells):
+        w = width * share / total
+        if i:
+            out.append(f'<line x1="{cx:.1f}" y1="{y:.0f}" x2="{cx:.1f}" y2="{y + FOOTER_H:.0f}" '
+                       f'stroke="{pal['fg']}" stroke-width="1"/>')
+        size, weight = (15, ' font-weight="600"') if i == 0 else (12, '')
+        chars = max(4, int((w - 16) / (size * 0.56)))
+        out.append(
+            f'<text x="{cx + 8:.1f}" y="{y + 15:.0f}" font-size="9" fill="{pal['muted']}" '
+            f'letter-spacing="0.6">{_text(label.upper(), 30)}</text>'
+            f'<text x="{cx + 8:.1f}" y="{y + 36:.0f}" font-size="{size}"{weight} fill="{pal['fg']}">'
+            f'{_text(value, chars)}</text>'
+        )
+        cx += w
+    return ''.join(out)
+
+
 def canvas_svg(canvas, user, theme='light'):
     """
     The canvas as an SVG document. `user` limits it to the objects that user may view; None means unrestricted
@@ -233,6 +272,10 @@ def canvas_svg(canvas, user, theme='light'):
 
     rects = [(g.x, g.y, g.width, g.height) for g in groups.values()] + list(boxes.values())
     rects += [(n.x, n.y, n.width, n.height) for n in notes]
+    for style in (canvas.edge_styles or {}).values():  # bend points can lie outside the boxes
+        for p in (style.get('points') or []) if isinstance(style, dict) else []:
+            if isinstance(p, dict) and isinstance(p.get('x'), (int, float)) and isinstance(p.get('y'), (int, float)):
+                rects.append((p['x'], p['y'], 0, 0))
     if rects:
         min_x = min(r[0] for r in rects)
         min_y = min(r[1] for r in rects)
@@ -240,6 +283,11 @@ def canvas_svg(canvas, user, theme='light'):
         max_y = max(r[1] + r[3] for r in rects)
     else:
         min_x, min_y, max_x, max_y = 0, 0, 400, 200
+    footer = canvas.footer()
+    footer_w = max(max_x - min_x, FOOTER_MIN_W)
+    if footer:  # the title block runs along the bottom, at least FOOTER_MIN_W wide
+        max_x = max(max_x, min_x + footer_w)
+        max_y += FOOTER_GAP + FOOTER_H
     vx, vy = min_x - PADDING, min_y - PADDING
     vw, vh = max_x - min_x + 2 * PADDING, max_y - min_y + 2 * PADDING
 
@@ -397,6 +445,8 @@ def canvas_svg(canvas, user, theme='light'):
             f'<text x="{n.x + 11:.0f}" y="{n.y + 22:.0f}" font-size="13" fill="#2b2b2b">{body}</text>'
         )
 
+    if footer:
+        out.append(_footer(footer, min_x, max_y - FOOTER_H, footer_w, pal))
     out.extend(dots)  # message path on top of everything
     out[1] = '<defs>' + ''.join(
         f'<marker id="{marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '

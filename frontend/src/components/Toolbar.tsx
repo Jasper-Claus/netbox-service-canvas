@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
 import type { ObjectDescriptor } from '../types';
 import { CanvasSearch } from './CanvasSearch';
@@ -40,9 +41,14 @@ interface Props {
   onExport: (format: 'png' | 'svg') => void;
   onExportPdf: () => void;
   onExportExcalidraw: () => void;
+  onExportDrawio: () => void;
   /** URL of the YAML export (text you can edit and import again). */
   exportYamlUrl: string;
   onImportYaml: () => void;
+  /** Footer (title block) toggle and revisions; absent = no permission */
+  footerOn: boolean;
+  onToggleFooter?: () => void;
+  onSaveRevision?: () => void;
   impactName: string | null;
   onClearImpact: () => void;
   onReload: () => void;
@@ -68,6 +74,44 @@ function ToggleButton({ active, onClick, icon, title }: { active: boolean; onCli
       aria-pressed={active}
     >
       <i className={`mdi ${icon}`} />
+    </button>
+  );
+}
+
+/** A small dropdown menu (own state: the editor does not rely on Bootstrap's JavaScript). */
+function Menu({ icon, label, disabled, children }: { icon: string; label: string; disabled?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+  return (
+    <div className="btn-group nsc-menu" ref={ref}>
+      <button type="button" className={`btn btn-sm btn-outline-secondary dropdown-toggle${open ? ' active' : ''}`}
+        aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}>
+        <i className={`mdi ${icon}`} /> {label}
+      </button>
+      {open && (
+        // A click on an item runs it and closes the menu
+        <div className="dropdown-menu show" onClick={() => setOpen(false)}>{children}</div>
+      )}
+    </div>
+  );
+}
+
+function MenuItem({ icon, text, onClick }: { icon: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" className="dropdown-item" onClick={onClick}>
+      <i className={`mdi ${icon} me-1`} /> {text}
     </button>
   );
 }
@@ -153,24 +197,37 @@ export function Toolbar(p: Props) {
       </div>
 
       <div className="btn-group">
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => p.onExport('png')} disabled={p.busy} title={t('Export as PNG')}>
-          <i className="mdi mdi-file-image-outline" /> PNG
-        </button>
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => p.onExport('svg')} disabled={p.busy} title={t('Export as SVG')}>
-          SVG
-        </button>
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onExportPdf} disabled={p.busy} title={t('Export as printable A4 PDF')}>
-          <i className="mdi mdi-file-pdf-box" /> PDF (A4)
-        </button>
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onExportExcalidraw} disabled={p.busy} title={t('Export as Excalidraw scene, to whiteboard a copy')}>
-          <i className="mdi mdi-draw" /> Excalidraw
-        </button>
-        <a className="btn btn-sm btn-outline-secondary" href={p.exportYamlUrl} download title={t('Export as YAML text: edit it and import it again')}>
-          <i className="mdi mdi-code-braces" /> YAML
-        </a>
-        {layoutEditable && (
-          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onImportYaml} disabled={p.busy} title={t('Import a YAML export into this canvas')}>
-            <i className="mdi mdi-file-import-outline" /> {t('Import')}
+        <Menu icon="mdi-file-outline" label={t('File')} disabled={p.busy}>
+          <h6 className="dropdown-header">{t('Export')}</h6>
+          <MenuItem icon="mdi-file-image-outline" text="PNG" onClick={() => p.onExport('png')} />
+          <MenuItem icon="mdi-svg" text="SVG" onClick={() => p.onExport('svg')} />
+          <MenuItem icon="mdi-file-pdf-box" text={t('PDF (A4)')} onClick={p.onExportPdf} />
+          <MenuItem icon="mdi-draw" text={t('Excalidraw scene')} onClick={p.onExportExcalidraw} />
+          <MenuItem icon="mdi-sitemap-outline" text="draw.io" onClick={p.onExportDrawio} />
+          <a className="dropdown-item" href={p.exportYamlUrl} download title={t('Export as YAML text: edit it and import it again')}>
+            <i className="mdi mdi-code-braces me-1" /> YAML
+          </a>
+          {layoutEditable && (
+            <>
+              <div className="dropdown-divider" />
+              <MenuItem icon="mdi-file-import-outline" text={t('Import YAML…')} onClick={p.onImportYaml} />
+            </>
+          )}
+          {p.onToggleFooter && (
+            <>
+              <div className="dropdown-divider" />
+              <MenuItem
+                icon={p.footerOn ? 'mdi-checkbox-marked-outline' : 'mdi-checkbox-blank-outline'}
+                text={t('Footer (title block)')}
+                onClick={p.onToggleFooter}
+              />
+            </>
+          )}
+        </Menu>
+        {p.onSaveRevision && (
+          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onSaveRevision} disabled={p.busy}
+            title={t('Save the drawing as its next revision (listed on the canvas page, can be restored)')}>
+            <i className="mdi mdi-source-commit" /> {t('Save revision')}
           </button>
         )}
       </div>

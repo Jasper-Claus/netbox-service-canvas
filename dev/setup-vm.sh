@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up a NetBox 4.5.7 dev stack with netbox-canvas on a fresh Ubuntu VM.
+# Sets up a NetBox 4.7.6 dev stack with netbox-canvas on a fresh Ubuntu VM.
 # Prerequisite: Docker Engine + compose plugin are installed (see dev/README.md, step 1).
 #
 # Usage:  PLUGIN_SRC=~/netbox-canvas ./dev/setup-vm.sh
@@ -7,7 +7,7 @@ set -euo pipefail
 
 PLUGIN_SRC="${PLUGIN_SRC:-$HOME/netbox-canvas}"
 NETBOX_DOCKER_DIR="${NETBOX_DOCKER_DIR:-$HOME/netbox-dev}"
-NETBOX_DOCKER_RELEASE="4.0.2"   # netbox-docker release that ships NetBox v4.5.7
+NETBOX_DOCKER_RELEASE="5.1.2"   # netbox-docker release that ships NetBox v4.7.6
 
 PLUGIN_SRC="$(cd "$PLUGIN_SRC" && pwd)"
 
