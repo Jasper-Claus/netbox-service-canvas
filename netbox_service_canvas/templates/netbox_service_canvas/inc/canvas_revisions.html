@@ -1,0 +1,65 @@
+{% extends "ui/panels/_base.html" %}
+{% load i18n %}
+
+{% block panel_content %}
+  {% if revisions %}
+    <table class="table table-hover attr-table mb-0">
+      <thead>
+        <tr>
+          <th>{% trans "Rev" %}</th>
+          <th>{% trans "Date" %}</th>
+          <th>{% trans "Author" %}</th>
+          <th>{% trans "Note" %}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rev in revisions %}
+          <tr>
+            <td><strong>{{ rev.number }}</strong>{% if forloop.first %} <span class="badge text-bg-primary">{% trans "Latest" %}</span>{% endif %}</td>
+            <td>{{ rev.created|date:"Y-m-d H:i" }}</td>
+            <td>{{ rev.author|default:"—" }}</td>
+            <td>{{ rev.note|default:"—" }}</td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary" title="{% trans 'Download as YAML' %}"
+                 href="{% url 'plugins-api:netbox_service_canvas-api:canvasrevision-export' pk=rev.pk %}">
+                <i class="mdi mdi-download"></i>
+              </a>
+              {% if can_share %}
+                <form method="post" action="{% url 'plugins:netbox_service_canvas:canvas_revisions' pk=object.pk %}" class="d-inline"
+                      onsubmit="return confirm('{% blocktrans with number=rev.number %}Put revision {{ number }} back on this canvas? Boxes, groups, notes and line routing are replaced; connections in it are created or updated.{% endblocktrans %}');">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="restore">
+                  <input type="hidden" name="revision" value="{{ rev.pk }}">
+                  <button type="submit" class="btn btn-sm btn-outline-warning" title="{% trans 'Restore this revision' %}"><i class="mdi mdi-restore"></i></button>
+                </form>
+              {% endif %}
+              {% if can_delete_revision %}
+                <form method="post" action="{% url 'plugins:netbox_service_canvas:canvas_revisions' pk=object.pk %}" class="d-inline"
+                      onsubmit="return confirm('{% blocktrans with number=rev.number %}Delete revision {{ number }}?{% endblocktrans %}');">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="revision" value="{{ rev.pk }}">
+                  <button type="submit" class="btn btn-sm btn-outline-danger" title="{% trans 'Delete' %}"><i class="mdi mdi-trash-can-outline"></i></button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+  <div class="card-body">
+    {% if not revisions %}
+      <p class="mb-2 text-muted">{% trans "No revisions yet. Save one to freeze the drawing as it is now; the footer shows the latest revision." %}</p>
+    {% endif %}
+    {% if can_add_revision %}
+      <form method="post" action="{% url 'plugins:netbox_service_canvas:canvas_revisions' pk=object.pk %}" class="d-flex gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save">
+        <input type="text" name="note" maxlength="200" class="form-control form-control-sm" placeholder="{% trans 'What changed (optional)' %}">
+        <button type="submit" class="btn btn-sm btn-primary text-nowrap"><i class="mdi mdi-content-save-outline"></i> {% trans "Save revision" %}</button>
+      </form>
+    {% endif %}
+  </div>
+{% endblock panel_content %}

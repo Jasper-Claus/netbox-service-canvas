@@ -1,6 +1,6 @@
 from netbox.plugins import PluginConfig
 
-__version__ = '0.5.1'
+__version__ = '0.6.0'
 
 
 class ServiceCanvasConfig(PluginConfig):
@@ -16,12 +16,19 @@ class ServiceCanvasConfig(PluginConfig):
     default_settings = {
         # Grid size (px) used for snapping and for rounding stored coordinates.
         'grid_size': 10,
+        # Default shape of connection lines: "curved", "straight" or "step". Single lines can override it in the editor.
+        'edge_line_style': 'curved',
+        # True: own sidebar menu "Service Canvas". False: items listed under NetBox's shared "Plugins" menu.
+        'top_level_menu': True,
+        # Device node icons by role slug, e.g. {"core-switch": "mdi-switch"}; other roles are guessed
+        'role_icons': {},
     }
 
     def ready(self):
         super().ready()
         # Connect GFK cleanup handlers (see signals.py for details)
         from . import signals  # noqa: F401
+        from . import widgets  # noqa: F401  (registers the dashboard widget)
 
 
 config = ServiceCanvasConfig

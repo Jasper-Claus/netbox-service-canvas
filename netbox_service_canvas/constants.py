@@ -19,6 +19,8 @@ CONNECTION_ENDPOINT_TYPES = (
     ('dcim', 'device'),
     ('virtualization', 'virtualmachine'),
     ('netbox_service_canvas', 'application'),
+    ('ipam', 'ipaddress'),  # e.g. a load balancer VIP
+    ('circuits', 'circuit'),
 )
 CONNECTION_ENDPOINT_MODELS = _q(CONNECTION_ENDPOINT_TYPES)
 
@@ -34,12 +36,33 @@ HOP_OBJECT_TYPES = (
     ('vpn', 'tunnel'),
     ('dcim', 'device'),
     ('virtualization', 'virtualmachine'),
+    ('circuits', 'circuit'),
 )
 HOP_OBJECT_MODELS = _q(HOP_OBJECT_TYPES)
 
+# Networks that can be placed on a canvas. They are not connection endpoints: their edges ("member of") are derived
+# from IP addresses, interface VLANs and Prefix.vlan.
+NETWORK_NODE_TYPES = (
+    ('ipam', 'prefix'),
+    ('ipam', 'vlan'),
+)
+
+# Other canvases, placed as "portal" nodes: click to open; connections to objects that are only on the linked canvas are
+# drawn to the portal (derived, never stored)
+CANVAS_LINK_TYPES = (
+    ('netbox_service_canvas', 'canvas'),
+)
+
 # Objects that can be placed on a canvas
-CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES
-CANVAS_NODE_MODELS = CONNECTION_ENDPOINT_MODELS
+CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES + NETWORK_NODE_TYPES + CANVAS_LINK_TYPES
+CANVAS_NODE_MODELS = _q(CANVAS_NODE_TYPES)
+
+# Shapes of connection lines in the editor (stored per connection in Canvas.edge_styles; default from the
+# plugin setting `edge_line_style`). Mirrors LINE_SHAPES in frontend/src/choices.ts.
+EDGE_LINE_STYLES = ('curved', 'straight', 'step')
+
+# Sides of a box a connection line can attach to (Canvas.edge_styles "from"/"to"; unset = the side facing the other box)
+EDGE_SIDES = ('top', 'right', 'bottom', 'left')
 
 PORT_MIN = 1
 PORT_MAX = 65535

@@ -1,0 +1,85 @@
+{% extends 'generic/object_list.html' %}
+{% load helpers i18n service_canvas %}
+{% comment %}
+  Canvas list as tiles (picture, name, description, site, nodes, updated) with a toggle to NetBox's regular table
+  (?view=table), which keeps bulk edit, export and table configuration. Filters work in both views.
+{% endcomment %}
+
+{% block extra_controls %}
+  <div class="btn-group" role="group" aria-label="{% trans 'View' %}">
+    <a href="{% canvas_querystring view=None page=None %}" class="btn btn-sm {% if request.GET.view != 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="mdi mdi-view-grid-outline"></i> {% trans "Tiles" %}
+    </a>
+    <a href="{% canvas_querystring view='table' %}" class="btn btn-sm {% if request.GET.view == 'table' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      <i class="mdi mdi-table"></i> {% trans "Table" %}
+    </a>
+  </div>
+{% endblock extra_controls %}
+
+{% block content %}
+  <style>
+    /* Tile pictures follow the NetBox theme (light/dark); the hidden one is not loaded (loading="lazy") */
+    [data-bs-theme="dark"] .nsc-tile-light { display: none; }
+    :root:not([data-bs-theme="dark"]) .nsc-tile-dark { display: none; }
+  </style>
+  {% if request.GET.view == 'table' %}
+    {{ block.super }}
+  {% else %}
+    <div class="tab-pane show active" id="object-list" role="tabpanel" aria-labelledby="object-list-tab">
+      {% if filter_form %}
+        {% applied_filters model filter_form request.GET %}
+      {% endif %}
+      <div class="row row-cards g-3 nsc-canvas-tiles">
+        {% for row in table.page.object_list %}
+          {% with canvas=row.record %}
+            <div class="col-12 col-md-6 col-xl-4 col-xxl-3">
+              <div class="card h-100">
+                <a href="{% url 'plugins:netbox_service_canvas:canvas_editor' pk=canvas.pk %}" class="d-block border-bottom rounded-top" title="{% trans 'Open editor' %}">
+                  {% url 'plugins:netbox_service_canvas:canvas_thumbnail' pk=canvas.pk as thumb %}
+                  <img src="{{ thumb }}?width=480&v={{ canvas.last_updated|date:'U' }}" alt="{{ canvas.name }}" loading="lazy"
+                       class="w-100 rounded-top nsc-tile-light" style="height: 200px; object-fit: contain; background: #ffffff;">
+                  <img src="{{ thumb }}?width=480&theme=dark&v={{ canvas.last_updated|date:'U' }}" alt="{{ canvas.name }}" loading="lazy"
+                       class="w-100 rounded-top nsc-tile-dark" style="height: 200px; object-fit: contain; background: #151f2c;">
+                </a>
+                <div class="card-body d-flex flex-column">
+                  <h3 class="card-title mb-1">
+                    <a href="{{ canvas.get_absolute_url }}">{{ canvas.name }}</a>
+                    {% if canvas.share_key %}<span class="badge text-bg-warning ms-1" title="{% trans 'Has a public share image link' %}"><i class="mdi mdi-link-variant"></i></span>{% endif %}
+                  </h3>
+                  {% if canvas.description %}<div class="text-muted small mb-2">{{ canvas.description|truncatechars:140 }}</div>{% endif %}
+                  <div class="small text-muted mt-auto">
+                    {% if canvas.site %}<i class="mdi mdi-domain"></i> {{ canvas.site }} &middot; {% endif %}
+                    <i class="mdi mdi-shape-outline"></i> {% blocktrans count count=canvas.node_count %}{{ count }} node{% plural %}{{ count }} nodes{% endblocktrans %}
+                    &middot; {% trans "updated" %} {{ canvas.last_updated|timesince }} {% trans "ago" %}
+                  </div>
+                </div>
+                <div class="card-footer d-flex gap-2">
+                  <a href="{% url 'plugins:netbox_service_canvas:canvas_editor' pk=canvas.pk %}" class="btn btn-sm btn-primary"><i class="mdi mdi-pencil-ruler"></i> {% trans "Open editor" %}</a>
+                  <a href="{{ canvas.get_absolute_url }}" class="btn btn-sm btn-outline-secondary"><i class="mdi mdi-information-outline"></i> {% trans "Details" %}</a>
+                </div>
+              </div>
+            </div>
+          {% endwith %}
+        {% empty %}
+          <div class="col-12"><div class="card card-body text-muted">{% trans "No canvases found." %}</div></div>
+        {% endfor %}
+      </div>
+      {% if table.page.has_other_pages %}
+        <div class="d-flex justify-content-between align-items-center mt-3">
+          <div class="text-muted small">
+            {% blocktrans with start=table.page.start_index end=table.page.end_index total=table.page.paginator.count %}{{ start }}–{{ end }} of {{ total }}{% endblocktrans %}
+          </div>
+          <div class="btn-group">
+            {% if table.page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="{% canvas_querystring page=table.page.previous_page_number %}"><i class="mdi mdi-chevron-left"></i> {% trans "Previous" %}</a>{% endif %}
+            {% if table.page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="{% canvas_querystring page=table.page.next_page_number %}">{% trans "Next" %} <i class="mdi mdi-chevron-right"></i></a>{% endif %}
+          </div>
+        </div>
+      {% endif %}
+    </div>
+    {% if filter_form %}
+      <div class="tab-pane show" id="filters-form" role="tabpanel" aria-labelledby="filters-form-tab">
+        {% include 'inc/filter_list.html' %}
+      </div>
+    {% endif %}
+  {% endif %}
+{% endblock content %}

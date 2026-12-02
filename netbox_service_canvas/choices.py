@@ -14,6 +14,10 @@ class ConnectionDirectionChoices(ChoiceSet):
 
 
 class ConnectionProtocolChoices(ChoiceSet):
+    # Extend or replace the list in configuration.py without changing the plugin, e.g.
+    # FIELD_CHOICES = {'netbox_service_canvas.ServiceConnection.protocol+': (('ldap', 'LDAP'), ('snmp', 'SNMP'))}
+    key = 'ServiceConnection.protocol'
+
     PROTOCOL_TCP = 'tcp'
     PROTOCOL_UDP = 'udp'
     PROTOCOL_HTTP = 'http'
@@ -22,9 +26,11 @@ class ConnectionProtocolChoices(ChoiceSet):
     PROTOCOL_GRPC = 'grpc'
     PROTOCOL_SMB = 'smb'
     PROTOCOL_NFS = 'nfs'
+    PROTOCOL_SIP = 'sip'
+    PROTOCOL_MGCP = 'mgcp'
     PROTOCOL_OTHER = 'other'
 
-    CHOICES = (
+    CHOICES = [
         (PROTOCOL_TCP, 'TCP'),
         (PROTOCOL_UDP, 'UDP'),
         (PROTOCOL_HTTP, 'HTTP'),
@@ -33,8 +39,10 @@ class ConnectionProtocolChoices(ChoiceSet):
         (PROTOCOL_GRPC, 'gRPC'),
         (PROTOCOL_SMB, 'SMB'),
         (PROTOCOL_NFS, 'NFS'),
+        (PROTOCOL_SIP, 'SIP'),
+        (PROTOCOL_MGCP, 'MGCP'),
         (PROTOCOL_OTHER, _('Other')),
-    )
+    ]
 
 
 class ConnectionStatusChoices(ChoiceSet):
@@ -114,4 +122,19 @@ class ApplicationIconChoices(ChoiceSet):
         ('mdi-vpn', _('VPN')),
         ('mdi-printer', _('Printing')),
         ('mdi-cog-outline', _('Tool')),
+        ('mdi-router', _('Router')),
+        ('mdi-switch', _('Switch')),
+        ('mdi-wall-fire', _('Firewall')),
+        ('mdi-scale-balance', _('Load balancer')),
+        ('mdi-access-point', _('Access point')),
+        ('mdi-phone-voip', _('Voice / VoIP')),
+        ('mdi-deskphone', _('Phone')),
+        ('mdi-server-network', _('Server')),
+        ('mdi-cloud-outline', _('Cloud service')),
+        ('mdi-microsoft-windows', _('Windows')),
+        ('mdi-linux', _('Linux')),
+        ('mdi-kubernetes', _('Kubernetes')),
+        ('mdi-microsoft-teams', _('Microsoft Teams')),
+        ('mdi-aws', _('AWS')),
+        ('mdi-microsoft-azure', _('Azure')),
     )

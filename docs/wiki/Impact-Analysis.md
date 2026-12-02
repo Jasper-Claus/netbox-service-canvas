@@ -54,13 +54,25 @@ the server that is only cabled to that switch is unreachable, and so are its VMs
 with a second cable to another switch stays reachable. A failing server never makes its switch unreachable as long as
 the switch has other cables.
 
+**Networks** (prefixes and VLANs on the canvas) work the same way. A device or VM whose networks on the canvas have all
+failed is marked as unreachable, and so is everything running on it. A prefix fails together with its VLAN. A failing
+member never affects the network. Connections that have the network as a hop break as described above.
+
+**Redundancy groups.** Give connections from the same source the same *Redundancy group* (connection panel), for
+example a voice gateway's lines to its primary and backup call agents. The source is then only affected when every
+connection of the group is broken; a disabled connection counts as broken. For *Proxy* connections the group works
+per target: a server behind two VIPs of one group stays reachable while one VIP works.
+
+**Linked canvases.** Connections drawn to a link node (a connection whose far end is only on the linked canvas) take
+part too. Run the analysis on a link node to see what breaks here if everything on that canvas that connects here
+fails; a link node turns orange when something on the far side is affected by a failure here.
+
 ## Limits
 
 - Only objects and lines on the **current canvas** are analysed. Click **Add missing** first for a complete picture.
 - A VM fails with a device only if the VM's **Device** field in NetBox points to that device. A VM that only belongs to
   a cluster is not marked, because NetBox does not know which cluster member it runs on.
-- Redundancy is not modelled. If a service is reachable over two paths, it is still marked as affected when one of
-  them fails.
+- Redundancy is only modelled where you set a redundancy group; without one, every connection counts on its own.
 - Cables count only between devices on the canvas, and only complete paths from interface to interface. Power is
   not considered.
 - Nothing here is measured. The analysis answers "what if?" from what is documented in NetBox; it does not watch

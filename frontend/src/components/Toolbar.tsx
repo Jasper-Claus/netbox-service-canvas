@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
 import type { ObjectDescriptor } from '../types';
 import { CanvasSearch } from './CanvasSearch';
+import type { AlignMode } from '../align';
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
 interface Props {
@@ -13,7 +15,16 @@ interface Props {
   autosave: boolean;
   onToggleAutosave: () => void;
   onSave: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   snap: boolean;
+  guides: boolean;
+  onToggleGuides: () => void;
+  /** Number of selected objects and notes (align needs two, distribute three). */
+  selectionCount: number;
+  onAlign: (mode: AlignMode) => void;
   onToggleSnap: () => void;
   minimap: boolean;
   onToggleMinimap: () => void;
@@ -29,6 +40,15 @@ interface Props {
   onFitView: () => void;
   onExport: (format: 'png' | 'svg') => void;
   onExportPdf: () => void;
+  onExportExcalidraw: () => void;
+  onExportDrawio: () => void;
+  /** URL of the YAML export (text you can edit and import again). */
+  exportYamlUrl: string;
+  onImportYaml: () => void;
+  /** Footer (title block) toggle and revisions; absent = no permission */
+  footerOn: boolean;
+  onToggleFooter?: () => void;
+  onSaveRevision?: () => void;
   impactName: string | null;
   onClearImpact: () => void;
   onReload: () => void;
@@ -57,6 +77,55 @@ function ToggleButton({ active, onClick, icon, title }: { active: boolean; onCli
     </button>
   );
 }
+
+/** A small dropdown menu (own state: the editor does not rely on Bootstrap's JavaScript). */
+function Menu({ icon, label, disabled, children }: { icon: string; label: string; disabled?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+  return (
+    <div className="btn-group nsc-menu" ref={ref}>
+      <button type="button" className={`btn btn-sm btn-outline-secondary dropdown-toggle${open ? ' active' : ''}`}
+        aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}>
+        <i className={`mdi ${icon}`} /> {label}
+      </button>
+      {open && (
+        // A click on an item runs it and closes the menu
+        <div className="dropdown-menu show" onClick={() => setOpen(false)}>{children}</div>
+      )}
+    </div>
+  );
+}
+
+function MenuItem({ icon, text, onClick }: { icon: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" className="dropdown-item" onClick={onClick}>
+      <i className={`mdi ${icon} me-1`} /> {text}
+    </button>
+  );
+}
+
+const ALIGN_BUTTONS: Array<[AlignMode, string, string, number]> = [
+  ['left', 'mdi-align-horizontal-left', 'Align left edges', 2],
+  ['center', 'mdi-align-horizontal-center', 'Align centres (vertical line)', 2],
+  ['right', 'mdi-align-horizontal-right', 'Align right edges', 2],
+  ['top', 'mdi-align-vertical-top', 'Align top edges', 2],
+  ['middle', 'mdi-align-vertical-center', 'Align middles (horizontal line)', 2],
+  ['bottom', 'mdi-align-vertical-bottom', 'Align bottom edges', 2],
+  ['distribute-h', 'mdi-distribute-horizontal-center', 'Space evenly left to right', 3],
+  ['distribute-v', 'mdi-distribute-vertical-center', 'Space evenly top to bottom', 3],
+];
 
 export function Toolbar(p: Props) {
   const save = SAVE_LABELS[p.saveState];
@@ -96,8 +165,26 @@ export function Toolbar(p: Props) {
         )}
       </div>
 
+      {layoutEditable && p.selectionCount >= 2 && (
+        <div className="btn-group" role="group" aria-label={t('Align selection')}>
+          {ALIGN_BUTTONS.map(([mode, icon, title, min]) => (
+            <button
+              key={mode}
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              onClick={() => p.onAlign(mode)}
+              disabled={p.busy || p.selectionCount < min}
+              title={t(title)}
+            >
+              <i className={`mdi ${icon}`} />
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="btn-group">
         <ToggleButton active={p.snap} onClick={p.onToggleSnap} icon="mdi-grid" title={t('Snap to grid')} />
+        <ToggleButton active={p.guides} onClick={p.onToggleGuides} icon="mdi-ruler-square" title={t('Alignment guides: snap to other nodes while dragging')} />
         <ToggleButton active={p.minimap} onClick={p.onToggleMinimap} icon="mdi-map-outline" title={t('Minimap')} />
         <ToggleButton active={p.showRunsOn} onClick={p.onToggleRunsOn} icon="mdi-link-variant" title={t('Show "runs on" edges')} />
         <ToggleButton active={p.showCables} onClick={p.onToggleCables} icon="mdi-ethernet-cable" title={t('Show cables (physical layer)')} />
@@ -110,15 +197,39 @@ export function Toolbar(p: Props) {
       </div>
 
       <div className="btn-group">
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => p.onExport('png')} disabled={p.busy} title={t('Export as PNG')}>
-          <i className="mdi mdi-file-image-outline" /> PNG
-        </button>
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => p.onExport('svg')} disabled={p.busy} title={t('Export as SVG')}>
-          SVG
-        </button>
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onExportPdf} disabled={p.busy} title={t('Export as printable A4 PDF')}>
-          <i className="mdi mdi-file-pdf-box" /> PDF (A4)
-        </button>
+        <Menu icon="mdi-file-outline" label={t('File')} disabled={p.busy}>
+          <h6 className="dropdown-header">{t('Export')}</h6>
+          <MenuItem icon="mdi-file-image-outline" text="PNG" onClick={() => p.onExport('png')} />
+          <MenuItem icon="mdi-svg" text="SVG" onClick={() => p.onExport('svg')} />
+          <MenuItem icon="mdi-file-pdf-box" text={t('PDF (A4)')} onClick={p.onExportPdf} />
+          <MenuItem icon="mdi-draw" text={t('Excalidraw scene')} onClick={p.onExportExcalidraw} />
+          <MenuItem icon="mdi-sitemap-outline" text="draw.io" onClick={p.onExportDrawio} />
+          <a className="dropdown-item" href={p.exportYamlUrl} download title={t('Export as YAML text: edit it and import it again')}>
+            <i className="mdi mdi-code-braces me-1" /> YAML
+          </a>
+          {layoutEditable && (
+            <>
+              <div className="dropdown-divider" />
+              <MenuItem icon="mdi-file-import-outline" text={t('Import YAML…')} onClick={p.onImportYaml} />
+            </>
+          )}
+          {p.onToggleFooter && (
+            <>
+              <div className="dropdown-divider" />
+              <MenuItem
+                icon={p.footerOn ? 'mdi-checkbox-marked-outline' : 'mdi-checkbox-blank-outline'}
+                text={t('Footer (title block)')}
+                onClick={p.onToggleFooter}
+              />
+            </>
+          )}
+        </Menu>
+        {p.onSaveRevision && (
+          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onSaveRevision} disabled={p.busy}
+            title={t('Save the drawing as its next revision (listed on the canvas page, can be restored)')}>
+            <i className="mdi mdi-source-commit" /> {t('Save revision')}
+          </button>
+        )}
       </div>
 
       <CanvasSearch objects={p.searchObjects} onPick={p.onSearchPick} />
@@ -133,6 +244,14 @@ export function Toolbar(p: Props) {
       <div className="ms-auto d-flex align-items-center gap-2">
         {p.canEditLayout && !p.readOnly && (
           <>
+            <div className="btn-group btn-group-sm" role="group" aria-label={t('Undo')}>
+              <button type="button" className="btn btn-outline-secondary" disabled={!p.canUndo} onClick={p.onUndo} title={t('Undo (Ctrl+Z)')} aria-label={t('Undo')}>
+                <i className="mdi mdi-undo" />
+              </button>
+              <button type="button" className="btn btn-outline-secondary" disabled={!p.canRedo} onClick={p.onRedo} title={t('Redo (Ctrl+Shift+Z)')} aria-label={t('Redo')}>
+                <i className="mdi mdi-redo" />
+              </button>
+            </div>
             <span className={`small ${save.cls}`}>
               <i className={`mdi ${save.icon}`} /> {t(save.text)}
             </span>

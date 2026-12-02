@@ -136,16 +136,22 @@ Prüfen wie in Schritt 5 oben.
 
 ### Konfiguration (optional)
 
-Das Plugin funktioniert ohne Einstellungen. Wer ein anderes Raster möchte, ergänzt in `PLUGINS_CONFIG` (neben den
-bestehenden Einträgen):
+Das Plugin funktioniert ohne Einstellungen. Wer etwas ändern möchte, ergänzt in `PLUGINS_CONFIG` (neben den
+bestehenden Einträgen) nur das, was gebraucht wird:
 
 ```python
 PLUGINS_CONFIG = {
     "netbox_service_canvas": {
-        "grid_size": 10,   # Raster in Pixeln, Standard 10
+        "grid_size": 10,               # Raster in Pixeln, Standard 10
+        "edge_line_style": "curved",   # Standard-Linienform: "curved", "straight" oder "step"
+        "top_level_menu": True,        # False: Einträge unter dem gemeinsamen NetBox-Menü „Plugins“
+        "role_icons": {},              # Symbole für Device-Rollen, z. B. {"core-switch": "mdi-switch"}
     },
 }
 ```
+
+Weitere Protokolle für Verbindungen lassen sich über NetBox' `FIELD_CHOICES` ergänzen
+(`netbox_service_canvas.ServiceConnection.protocol+`); sie erscheinen auch im Editor.
 
 ### Update
 
@@ -193,7 +199,8 @@ Eine ausführliche Anleitung mit Backup und Wiederherstellung steht in
 5. Einen Knoten oder eine Verbindung anklicken, um sie zu bearbeiten. Die Art einer Verbindung auf **Proxy** setzen,
    wenn das Ziel nur über die Quelle erreichbar ist, zum Beispiel ein Service hinter Traefik.
 6. **Impact-Analyse** im Knoten-Panel klicken, um zu sehen, was bei einem Ausfall des Knotens kaputtgeht.
-7. Mit dem Suchfeld in der Werkzeugleiste alles finden und die Canvas als PNG, SVG oder A4-PDF exportieren.
+7. Mit dem Suchfeld in der Werkzeugleiste alles finden. Das Menü **Datei** exportiert die Canvas (PNG, SVG,
+   A4-PDF, draw.io, Excalidraw, YAML) und importiert YAML.
 
 Beziehungen werden als normale NetBox-Daten gespeichert, die Canvas speichert nur das Layout. Dasselbe Objekt kann auf
 mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es von allen Canvases.
@@ -211,6 +218,12 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **Proxy-Verbindungen**: eine Verbindung als *Proxy* markieren, wenn das Ziel nur über die Quelle erreichbar ist,
   zum Beispiel Traefik → Paperless. Proxy-Ketten wie Traefik → Authelia → Grafana funktionieren auch.
 - **Hops**: Zwischenstationen einer Verbindung, etwa Router, Firewall, VLAN oder Tunnel, in fester Reihenfolge.
+- **Netze, VIPs und Leitungen**: Prefixes und VLANs lassen sich auf die Canvas legen. Ihre „Mitglied von“-Linien kommen
+  aus NetBox (IP-Adressen im Prefix, Interfaces im VLAN), ein Netz wirkt so wie ein gemeinsamer Bus. IP-Adressen (zum
+  Beispiel eine Load-Balancer-VIP) und Circuits sind Verbindungsendpunkte wie Hosts und Services.
+- **Redundanzgruppen**: Verbindungen in derselben Gruppe sind Alternativen, zum Beispiel ein primärer und ein
+  Backup-Server. Die Impact-Analyse markiert die Quelle erst, wenn alle ausgefallen sind.
+- Protokolle umfassen SIP und MGCP, die Liste lässt sich über NetBox' `FIELD_CHOICES` erweitern.
 - **„Läuft auf“ aus NetBox**: Services hängen an ihrem Device oder ihrer VM, eine VM mit fest zugeordnetem Device
   läuft auf diesem. Nichts muss doppelt eingetragen werden.
 
@@ -220,7 +233,16 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   verkabelten Switches und Router zu dem, was schon auf der Canvas liegt. Gruppen, Notizen, automatisches Layout,
   Minimap und automatisches Speichern.
 - **Biegbare, farbige Linien**: die +-Punkte einer ausgewählten Linie ziehen, um sie um andere Knoten herumzuführen,
-  und pro Linie und Canvas eine Farbe wählen.
+  und pro Linie und Canvas eine Farbe wählen. Linien können gebogen, gerade oder rechtwinklig sein, an einer
+  gewählten Seite beginnen und enden, animiert werden und als **Nachrichtenweg** nummeriert werden, den ein Punkt
+  der Reihe nach abläuft.
+- **Anordnen**: Knoten in der Größe ändern, Hilfslinien beim Ziehen, Ausrichten und Verteilen einer Auswahl sowie
+  **Rückgängig/Wiederholen** (Strg+Z, Strg+Umschalt+Z).
+- **Canvas-Verknüpfungen**: eine Canvas auf eine andere legen. Verbindungen zu Objekten, die nur auf der verknüpften
+  Canvas liegen, werden zum Verknüpfungsknoten gezeichnet. Große Karten lassen sich so aufteilen, ohne die Linien
+  dazwischen zu verlieren.
+- **Objekt ersetzen**, zum Beispiel nach einem Server-Upgrade: Der Knoten behält seinen Platz, Verbindungen und Hops
+  können auf allen Canvases zum neuen Objekt wandern.
 - **Kabel-Ebene**: die in NetBox dokumentierten Kabel werden zwischen Devices gezeichnet, mit den Interface-Namen als
   Beschriftung. Wege über Patchpanels zählen als eine Verbindung. In der Werkzeugleiste ein- und ausschaltbar.
 - **Suche** in der Werkzeugleiste: ein Objekt nach Name, Host, IP oder Port finden und hinspringen.
@@ -230,17 +252,26 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 ### „Was, wenn das ausfällt?“
 
 - **Impact-Analyse** für jeden Knoten, farbig auf der Canvas:
-  - **fällt mit aus** (rot): Services und VMs auf dem ausgefallenen Host,
+  - **fällt mit aus** (rot): Services und VMs auf dem ausgefallenen Host, darauf konfigurierte IP-Adressen,
+    Prefixes eines ausgefallenen VLANs,
   - **abhängig betroffen** (orange): alles, was einen davon braucht oder dessen Verbindung über einen ausgefallenen
     Hop läuft,
-  - **nicht erreichbar** (gelb): alles hinter einem ausgefallenen Proxy oder hinter einem Switch, an dem es als
-    einziges Kabel hing.
+  - **nicht erreichbar** (gelb): alles hinter einem ausgefallenen Proxy, hinter einem Switch, an dem es als
+    einziges Kabel hing, oder dessen Netze alle ausgefallen sind.
+- Sie folgt Verknüpfungen zu anderen Canvases und berücksichtigt Redundanzgruppen.
 - Alles stammt aus der Dokumentation in NetBox. Nichts wird angepingt oder gemessen, siehe
   [Was es nicht ist](#was-es-nicht-ist).
 
 ### Teilen und in NetBox bleiben
 
-- **Export** als PNG, SVG oder druckfertiges A4-PDF mit Titel, Datum und Legende.
+- **Export** als PNG, SVG, druckfertiges A4-PDF mit Titel, Datum und Legende, draw.io-Datei oder Excalidraw-Szene.
+- **YAML-Export und -Import**: eine Canvas als Text bearbeiten, Änderungen vorher prüfen oder eine Canvas kopieren.
+- **Revisionen**: nummerierte Stände einer Canvas mit Notiz speichern, herunterladen oder wiederherstellen. Eine
+  optionale **Fußzeile** (Schriftfeld) zeigt Titel, Standort, Adresse und die letzte Revision.
+- **Vorschau und Kacheln**: Die Canvas-Seite zeigt die Zeichnung schreibgeschützt, die Canvas-Liste zeigt Kacheln mit
+  Bild, und ein **Dashboard-Widget** bringt eine Canvas live auf die NetBox-Startseite.
+- **Bild-Link zum Teilen**: ein öffentlicher, widerrufbarer SVG-Link der aktuellen Canvas, zum Einbetten in Wiki-
+  oder Jira-Seiten.
 - **In NetBox integriert**: Listen, Filter, CSV-Import, globale Suche, REST-API, GraphQL und Changelog für alle
   Objekte. Device-, VM-, Service- und Application-Seiten bekommen einen Tab *Connections* und einen Button *Show on
   canvas*.
@@ -277,6 +308,8 @@ selben Dialog angelegt oder verknüpft werden.
 | Hops | `add/change/delete` auf *connection hop* |
 | Neuer Service, „Läuft auf“, Schnell bearbeiten | `add` / `change` auf *ipam › service* |
 | Applications | `add` / `change` auf *application* |
+| Revisionen | `add` / `delete` auf *canvas revision* + `change` auf die Canvas |
+| Bild-Link zum Teilen | `change` auf die Canvas |
 
 Benutzer ohne Änderungsrecht sehen die Canvas im Modus „Nur Ansicht“.
 
@@ -316,6 +349,14 @@ So bleibt es wartbar: Jede Änderung durchläuft in der CI die Django-Tests gege
 Frontend-Tests, Abhängigkeiten werden über Dependabot aktualisiert, Sicherheitsmeldungen laufen über
 [SECURITY.md](../SECURITY.md), und jede Version steht im Changelog. Das Plugin nutzt nur NetBox' eigene Modelle,
 Berechtigungen und den Changelog und greift nicht in den NetBox-Core ein.
+
+## Danke
+
+Viele der Funktionen oben, von Linienformen, Netzen, VIPs und Circuits bis zu Revisionen, YAML-, draw.io- und
+Excalidraw-Export, Rückgängig/Wiederholen und dem Dashboard-Widget, hat **[sieteunoseis](https://github.com/sieteunoseis)**
+im Fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) gebaut. Mit Version 0.6.0 sind sie in dieses
+Plugin zurückgeflossen (siehe [#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)). Vielen Dank
+fürs Bauen und Teilen!
 
 ## Lizenz
 

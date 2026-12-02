@@ -6,7 +6,7 @@ import { flowLabel } from '../graph';
 import type { Cable, Flow, ObjectDescriptor } from '../types';
 import { parsePorts } from '../util';
 import { MultiObjectPicker } from './ObjectPicker';
-import { NODE_ICONS, NODE_TYPE_LABELS, statusColorVar } from './ObjectNode';
+import { nodeIcon, nodeTypeLabel, statusColorVar } from './ObjectNode';
 import { IconPicker } from './IconPicker';
 import { t } from '../i18n';
 
@@ -27,6 +27,8 @@ interface Props {
   onSelectObject: (key: string) => void;
   onToggleImpact: () => void;
   onNewService: () => void;
+  /** Replace the object behind the node (shown when the layout is editable). */
+  onReplace: () => void;
 }
 
 /** One-line explanation of each object type, shown in the panel. */
@@ -35,6 +37,11 @@ const TYPE_HINTS: Record<string, string> = {
   virtualmachine: 'Virtual machine from NetBox.',
   service: 'A port/protocol on exactly one host (NetBox service).',
   application: 'Software as a whole, made of one or more services.',
+  prefix: 'IP network from NetBox. Devices and VMs with an IP address in it are linked automatically.',
+  vlan: 'VLAN from NetBox. Devices and VMs with an interface in it are linked automatically.',
+  ipaddress: 'IP address from NetBox, e.g. a load balancer VIP. It runs on the device or VM it is configured on.',
+  circuit: 'Circuit from NetBox (provider, type and circuit ID). Draw connections to it or use it as a hop.',
+  canvas: 'Link to another canvas. Double-click to open it. Connections to objects that are only on that canvas are drawn to this node.',
 };
 
 function editUrl(desc: ObjectDescriptor): string {
@@ -222,7 +229,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
 
 export function NodePanel({
   desc, flows, cables, describe, layoutEditable, impactActive, onClose, onChanged, onRemove, onSelectFlow,
-  onSelectObject, onToggleImpact, onNewService,
+  onSelectObject, onToggleImpact, onNewService, onReplace,
 }: Props) {
   const { perms, readOnly, netboxBase } = useEditor();
   const [tab, setTab] = useState<'info' | 'edit'>('info');
@@ -259,9 +266,9 @@ export function NodePanel({
   return (
     <aside className="nsc-panel" aria-label={t('Details of {name}', { name: desc.name })}>
       <div className="nsc-panel-head nsc-node-panel-head" style={{ ['--nsc-status' as string]: statusColorVar(desc.status?.color) }}>
-        <span className="nsc-panel-icon"><i className={`mdi ${desc.application?.icon || NODE_ICONS[desc.type]}`} /></span>
+        <span className="nsc-panel-icon"><i className={`mdi ${nodeIcon(desc)}`} /></span>
         <div className="flex-grow-1 min-w-0">
-          <div className="small text-muted text-uppercase" title={t(TYPE_HINTS[desc.type])}>{NODE_TYPE_LABELS[desc.type]}</div>
+          <div className="small text-muted text-uppercase" title={t(TYPE_HINTS[desc.type])}>{nodeTypeLabel(desc)}</div>
           <h6 className="mb-0 text-truncate" title={desc.name}>{desc.name}</h6>
         </div>
         <button type="button" className="btn-close" aria-label={t('Close')} onClick={onClose} />
@@ -314,6 +321,12 @@ export function NodePanel({
                   <dd>{desc.application.service_keys.length}</dd>
                 </>
               )}
+              {desc.ip?.role_label && (<><dt>{t('Role')}</dt><dd>{desc.ip.role_label}</dd></>)}
+              {desc.ip?.dns_name && (<><dt>DNS</dt><dd className="text-truncate">{desc.ip.dns_name}</dd></>)}
+              {desc.ip?.interface && (<><dt>Interface</dt><dd className="text-truncate">{desc.ip.interface}</dd></>)}
+              {desc.ip?.vrf && (<><dt>VRF</dt><dd>{desc.ip.vrf}</dd></>)}
+              {desc.network?.vid != null && (<><dt>VID</dt><dd>{desc.network.vid}</dd></>)}
+              {desc.network?.vrf && (<><dt>VRF</dt><dd>{desc.network.vrf}</dd></>)}
               {desc.primary_ip && (<><dt>IP</dt><dd className="font-monospace">{desc.primary_ip}</dd></>)}
               {desc.subtitle && !desc.service && !desc.application && (<><dt>Info</dt><dd>{desc.subtitle}</dd></>)}
             </dl>
@@ -340,6 +353,11 @@ export function NodePanel({
               >
                 <i className="mdi mdi-lightning-bolt-outline" /> {impactActive ? t('Hide impact') : t('Impact analysis')}
               </button>
+              {layoutEditable && (
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={onReplace} title={t('Swap the NetBox object behind this node, e.g. after an upgrade')}>
+                  <i className="mdi mdi-swap-horizontal" /> {t('Replace…')}
+                </button>
+              )}
               {layoutEditable && (
                 <button type="button" className="btn btn-sm btn-outline-danger" onClick={onRemove} title={t('The object stays in NetBox')}>
                   <i className="mdi mdi-close-circle-outline" /> {t('Remove from this canvas')}

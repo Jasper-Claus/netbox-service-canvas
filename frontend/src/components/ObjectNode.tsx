@@ -1,7 +1,8 @@
-import { Handle, NodeToolbar, Position, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, NodeToolbar, Position, useStore, type NodeProps } from '@xyflow/react';
 import { memo } from 'react';
 import type { ObjectNode as ObjectNodeType } from '../graph';
 import { useEditor } from '../context';
+import { NO_CONNECTION_TYPES, type ObjectDescriptor } from '../types';
 import { t } from '../i18n';
 
 export const NODE_ICONS: Record<string, string> = {
@@ -9,13 +10,37 @@ export const NODE_ICONS: Record<string, string> = {
   virtualmachine: 'mdi-monitor',
   service: 'mdi-cog-outline',
   application: 'mdi-apps',
+  prefix: 'mdi-ip-network-outline',
+  vlan: 'mdi-lan',
+  ipaddress: 'mdi-ip-outline',
+  circuit: 'mdi-transit-connection-variant',
+  canvas: 'mdi-open-in-app',
 };
+
+/** Icon of a node: the application's own icon, a load balancer for VIPs, otherwise the icon of its type. */
+export function nodeIcon(desc: ObjectDescriptor): string {
+  if (desc.application?.icon) return desc.application.icon;
+  if (desc.icon) return desc.icon;
+  if (desc.ip?.role === 'vip') return 'mdi-scale-balance';
+  return NODE_ICONS[desc.type] || 'mdi-shape-outline';
+}
+
+/** Short type label of a node ("VIP" for IP addresses with the VIP role). */
+export function nodeTypeLabel(desc: ObjectDescriptor): string {
+  if (desc.ip?.role === 'vip') return 'VIP';
+  return NODE_TYPE_LABELS[desc.type] ?? desc.type;
+}
 
 export const NODE_TYPE_LABELS: Record<string, string> = {
   device: 'Device',
   virtualmachine: 'VM',
   service: 'Service',
   application: 'App',
+  prefix: 'Prefix',
+  vlan: 'VLAN',
+  ipaddress: 'IP',
+  circuit: 'Circuit',
+  canvas: 'Canvas',
 };
 
 /** NetBox color names (ColorChoices) used by status choices, mapped to Tabler CSS variables. */
@@ -25,18 +50,39 @@ export function statusColorVar(color: string | null | undefined): string {
   return `var(--tblr-${color}, ${color})`;
 }
 
-function ObjectNodeComponent({ data, selected }: NodeProps<ObjectNodeType>) {
-  const { readOnly, perms, removeNode } = useEditor();
+function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) {
+  const { readOnly, perms, removeNode, resetNodeSize } = useEditor();
   const desc = data.desc;
   const removable = !readOnly && perms.edit_layout;
+  // Only a size set by resizing counts (the node's own width/height); NodeProps also carries the measured size,
+  // which every node has, and treating that as "resized" let cards grow with their text.
+  const sized = useStore((s) => {
+    const node = s.nodeLookup.get(id);
+    return !!(node?.width && node?.height);
+  });
+  const resizer = (
+    <NodeResizer
+      isVisible={removable && selected}
+      minWidth={160}
+      minHeight={56}
+      shouldResize={() => removable}
+    />
+  );
   const toolbar = removable && (
     <NodeToolbar isVisible={selected} position={Position.Top} align="end" className="nsc-group-toolbar nsc-node-toolbar">
+      {sized && (
+        <button type="button" className="btn btn-sm btn-ghost-secondary" title={t('Back to the default size')} onClick={() => resetNodeSize(data.key)}>
+          <i className="mdi mdi-arrow-collapse" /> {t('Reset size')}
+        </button>
+      )}
       <button type="button" className="btn btn-sm btn-ghost-danger" title={t('Remove from this canvas (Del). The object stays in NetBox.')} onClick={() => removeNode(data.key)}>
         <i className="mdi mdi-close-circle-outline" /> {t('Remove')}
       </button>
     </NodeToolbar>
   );
-  const connectable = !readOnly && (perms.add_connection || perms.change_service);
+  // Networks only get derived "member of" edges, no connections
+  const connectable = !readOnly && (perms.add_connection || perms.change_service)
+    && !(desc && NO_CONNECTION_TYPES.has(desc.type));
   const impactClass = data.impact ? ` nsc-impact-${data.impact}` : '';
 
   if (!desc) {
@@ -61,16 +107,17 @@ function ObjectNodeComponent({ data, selected }: NodeProps<ObjectNodeType>) {
 
   return (
     <div
-      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}`}
+      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}${sized ? ' nsc-node-sized' : ''}`}
       style={{ ['--nsc-status' as string]: statusColorVar(desc.status?.color) }}
       title={desc.status ? t('Status: {status}. Click for details', { status: desc.status.label }) : t('Click for details')}
     >
       {toolbar}
+      {resizer}
       <Handle type="target" position={Position.Left} isConnectable={connectable} />
       <div className="nsc-node-head">
-        <i className={`mdi ${desc.application?.icon || NODE_ICONS[desc.type] || 'mdi-shape-outline'}`} />
+        <i className={`mdi ${nodeIcon(desc)}`} />
         <span className="nsc-node-name" title={desc.name}>{desc.name}</span>
-        <span className="nsc-node-type">{NODE_TYPE_LABELS[desc.type]}</span>
+        <span className="nsc-node-type">{nodeTypeLabel(desc)}</span>
       </div>
       <div className="nsc-node-sub">
         {ports && <span className="nsc-node-ports">{ports}</span>}

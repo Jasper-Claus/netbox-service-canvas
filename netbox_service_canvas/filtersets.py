@@ -18,7 +18,16 @@ from .choices import (
     ConnectionProtocolChoices,
     ConnectionStatusChoices,
 )
-from .models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from .models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 
 __all__ = (
     'ApplicationFilterSet',
@@ -26,6 +35,7 @@ __all__ = (
     'CanvasGroupFilterSet',
     'CanvasNodeFilterSet',
     'CanvasNoteFilterSet',
+    'CanvasRevisionFilterSet',
     'ConnectionHopFilterSet',
     'ServiceConnectionFilterSet',
 )
@@ -84,7 +94,7 @@ class ServiceConnectionFilterSet(PrimaryModelFilterSet):
     class Meta:
         model = ServiceConnection
         fields = (
-            'id', 'source_id', 'target_id', 'port', 'data_description', 'description',
+            'id', 'source_id', 'target_id', 'port', 'data_description', 'redundancy_group', 'description',
         )
 
     def search(self, queryset, name, value):
@@ -264,3 +274,20 @@ class CanvasNoteFilterSet(ChangeLoggedModelFilterSet):
         if not value.strip():
             return queryset
         return queryset.filter(text__icontains=value)
+
+
+@register_filterset
+class CanvasRevisionFilterSet(ChangeLoggedModelFilterSet):
+    canvas_id = django_filters.ModelMultipleChoiceFilter(
+        queryset=Canvas.objects.all(),
+        label=_('Canvas (ID)'),
+    )
+
+    class Meta:
+        model = CanvasRevision
+        fields = ('id', 'number', 'author', 'note')
+
+    def search(self, queryset, name, value):
+        if not value.strip():
+            return queryset
+        return queryset.filter(Q(note__icontains=value) | Q(author__icontains=value))

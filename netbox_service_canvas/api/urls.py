@@ -12,6 +12,7 @@ router.register('canvases', views.CanvasViewSet)
 router.register('canvas-groups', views.CanvasGroupViewSet)
 router.register('canvas-nodes', views.CanvasNodeViewSet)
 router.register('canvas-notes', views.CanvasNoteViewSet)
+router.register('canvas-revisions', views.CanvasRevisionViewSet)
 router.register('connections', views.ServiceConnectionViewSet)
 router.register('connection-hops', views.ConnectionHopViewSet)
 

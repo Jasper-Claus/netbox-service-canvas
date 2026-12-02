@@ -1,3 +1,5 @@
+import re
+
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -15,6 +17,7 @@ __all__ = (
     'CanvasGroup',
     'CanvasNode',
     'CanvasNote',
+    'CanvasRevision',
 )
 
 
@@ -54,6 +57,23 @@ class Canvas(PrimaryModel):
         default=dict,
         blank=True,
     )
+    # Title block below the drawing (editor, exports, picture): name, site and address of the canvas, plus number,
+    # date and author of its latest revision.
+    # db_default keeps older plugin versions on a shared database able to create canvases.
+    show_footer = models.BooleanField(
+        verbose_name=_('show footer'),
+        default=False,
+        db_default=False,
+        help_text=_('Show a title block with name, site, address and the latest revision below the drawing'),
+    )
+    share_key = models.CharField(
+        verbose_name=_('share key'),
+        max_length=64,
+        blank=True,
+        db_index=True,
+        editable=False,
+        help_text=_('SHA-256 of the token of the public share image link; empty = not shared'),
+    )
 
     clone_fields = ('site', 'cluster')
 
@@ -67,6 +87,25 @@ class Canvas(PrimaryModel):
 
     def get_absolute_url(self):
         return reverse('plugins:netbox_service_canvas:canvas', args=[self.pk])
+
+    def footer(self):
+        """Contents of the title block, or None when the canvas does not show one. Empty parts are left out."""
+        if not self.show_footer:
+            return None
+        site = self.site
+        # One line: address lines and parts joined by ", " (also tidies "RD,,Portland,OR" into "RD, Portland, OR")
+        parts = re.split(r'[,\n]', site.physical_address or '') if site else []
+        address = ', '.join(' '.join(p.split()) for p in parts if p.strip())
+        latest = self.revisions.order_by('-number').first() if self.pk else None
+        stamp = latest.created if latest else self.last_updated
+        return {
+            'title': self.name,
+            'revision': str(latest.number) if latest else '',
+            'date': stamp.date().isoformat() if stamp else '',
+            'site': site.name if site else '',
+            'address': address,
+            'author': latest.author if latest else '',
+        }
 
 
 #
@@ -142,7 +181,7 @@ class CanvasGroup(ChangeLoggedModel):
 
 class CanvasNode(ChangeLoggedModel):
     """
-    The placement of a Device, VirtualMachine or Service on a canvas.
+    The placement of a Device, VirtualMachine, Service, Application, IP address, Circuit, Prefix or VLAN on a canvas.
     """
     canvas = models.ForeignKey(
         to='netbox_service_canvas.Canvas',
@@ -203,6 +242,11 @@ class CanvasNode(ChangeLoggedModel):
         super().clean()
         if self.group_id and self.canvas_id and self.group.canvas_id != self.canvas_id:
             raise ValidationError({'group': _('The group belongs to a different canvas.')})
+        if (
+            self.canvas_id and self.object_id == self.canvas_id and self.object_type_id
+            and self.object_type.app_label == 'netbox_service_canvas' and self.object_type.model == 'canvas'
+        ):
+            raise ValidationError({'object_id': _('A canvas cannot link to itself.')})
 
 
 class CanvasNote(ChangeLoggedModel):
@@ -236,6 +280,55 @@ class CanvasNote(ChangeLoggedModel):
     def __str__(self):
         first_line = (self.text or '').strip().splitlines()[0] if (self.text or '').strip() else ''
         return first_line[:50] or f'{_("Note")} #{self.pk}'
+
+    def get_absolute_url(self):
+        return self.canvas.get_absolute_url()
+
+
+class CanvasRevision(ChangeLoggedModel):
+    """
+    A numbered, frozen copy of a canvas (its YAML export as data), with author and a note. The latest one is shown in
+    the canvas footer; any one can be downloaded, or restored onto the canvas.
+    """
+    canvas = models.ForeignKey(
+        to='netbox_service_canvas.Canvas',
+        on_delete=models.CASCADE,
+        related_name='revisions',
+        verbose_name=_('canvas'),
+    )
+    number = models.PositiveIntegerField(
+        verbose_name=_('number'),
+        editable=False,
+    )
+    note = models.CharField(
+        verbose_name=_('note'),
+        max_length=200,
+        blank=True,
+        help_text=_('What changed in this revision'),
+    )
+    author = models.CharField(
+        verbose_name=_('author'),
+        max_length=150,
+        blank=True,
+        editable=False,
+    )
+    content = models.JSONField(
+        verbose_name=_('content'),
+        default=dict,
+        editable=False,
+        help_text=_('The canvas as exported (same structure as the YAML export)'),
+    )
+
+    class Meta:
+        ordering = ('canvas', '-number')
+        constraints = (
+            models.UniqueConstraint(fields=('canvas', 'number'), name='%(app_label)s_%(class)s_unique_canvas_number'),
+        )
+        verbose_name = _('canvas revision')
+        verbose_name_plural = _('canvas revisions')
+
+    def __str__(self):
+        return f'{self.canvas} rev {self.number}'
 
     def get_absolute_url(self):
         return self.canvas.get_absolute_url()

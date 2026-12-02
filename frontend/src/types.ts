@@ -1,4 +1,13 @@
-export type ObjType = 'device' | 'virtualmachine' | 'service' | 'application';
+import type { Side } from './ends';
+
+export type ObjType =
+  | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit' | 'canvas';
+
+/** Object types that are networks: placed like other objects, linked by derived "member of" edges only. */
+export const NETWORK_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan']);
+
+/** Node types that cannot be connection endpoints: networks and links to other canvases. */
+export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan', 'canvas']);
 
 export interface Status {
   value: string;
@@ -28,6 +37,26 @@ export interface ApplicationInfo {
   service_keys: string[];
 }
 
+/** IP addresses, e.g. a load balancer VIP. */
+export interface IpInfo {
+  role: string;
+  role_label: string;
+  dns_name: string;
+  vrf: string | null;
+  vrf_id: number | null;
+  /** Interface the address is configured on ("" if unassigned). */
+  interface: string;
+}
+
+/** Prefixes and VLANs. */
+export interface NetworkInfo {
+  vrf: string | null;
+  /** Prefixes only: key of the VLAN the prefix is assigned to, if any. */
+  vlan_key: string | null;
+  /** VLANs only: the VLAN ID. */
+  vid: number | null;
+}
+
 /** Compact description of a NetBox object, as returned by the plugin's graph endpoint. */
 export interface ObjectDescriptor {
   key: string; // "<app_label>.<model>:<pk>"
@@ -40,7 +69,15 @@ export interface ObjectDescriptor {
   subtitle: string;
   service?: ServiceInfo;
   application?: ApplicationInfo;
-  /** VMs only: key of the device the VM is pinned to in NetBox, if any. */
+  network?: NetworkInfo;
+  ip?: IpInfo;
+  /** Devices and VMs: icon from the device role / VM platform (plugin setting `role_icons` overrides). */
+  icon?: string;
+  /** Devices: manufacturer of the device type. */
+  manufacturer?: string;
+  /** Links to other canvases: their detail page and how many nodes they hold. */
+  canvas_link?: { detail_url: string; node_count: number | null };
+  /** VMs and IP addresses: key of the device/VM they run on (VM pinned to a device, IP on an interface), if any. */
   host_key?: string | null;
 }
 
@@ -95,6 +132,11 @@ export interface Flow {
   hop_count: number | null;
   /** Kind for the impact analysis; older backends do not send it ("uses"). */
   kind?: ConnectionKind;
+  /**
+   * Connections from the same source with the same group are alternatives: the source only depends on all of them
+   * failing (for proxies: a target behind several proxies of one group stays reachable while one works).
+   */
+  redundancy_group?: string;
   /** Keys of the objects the connection passes through (hops). */
   hop_keys?: string[];
   url: string;
@@ -106,9 +148,22 @@ export interface Point {
 }
 
 /** Per-canvas look of a connection line: bend points (canvas coordinates) and an optional color (rrggbb). */
+/** How a connection line is drawn. */
+export type LineShape = 'curved' | 'straight' | 'step';
+
 export interface EdgeStyle {
   points: Point[];
   color?: string;
+  /** Line shape of this connection; unset = the canvas default (plugin setting `edge_line_style`). */
+  line?: LineShape;
+  /** Moving dashes along the line (direction of the traffic); disabled connections never move. */
+  animate?: boolean;
+  /** Side of the source box the line starts at; unset = the side facing the target. */
+  from?: Side;
+  /** Side of the target box the line ends at; unset = the side facing the source. */
+  to?: Side;
+  /** Order in the message path played on the canvas (1, 2, …; lines with the same number run together). */
+  step?: number;
 }
 
 export type EdgeStyles = Record<string, EdgeStyle>;
@@ -123,6 +178,25 @@ export interface PartOf {
   id: string;
   source: string; // service key
   target: string; // application key
+}
+
+/** A device/VM in a prefix or VLAN (from its IP addresses or interface VLANs), or a prefix assigned to a VLAN. */
+export interface MemberOf {
+  id: string;
+  source: string; // device, VM or prefix key
+  target: string; // prefix or VLAN key
+}
+
+/**
+ * A connection whose far end is only on a linked canvas: drawn between the near object and the canvas node ("portal").
+ */
+export interface Portal {
+  id: string;
+  source: string;
+  target: string;
+  far_key: string;
+  far_name: string;
+  flow: Flow;
 }
 
 /** Physical link between two devices, from the cables documented in NetBox (merged per device pair). */
@@ -144,6 +218,10 @@ export interface GraphEdges {
   part_of: PartOf[];
   flows: Flow[];
   cables?: Cable[];
+  /** Older backends do not send it. */
+  member_of?: MemberOf[];
+  /** Older backends do not send it. */
+  portals?: Portal[];
 }
 
 export interface GraphResponse {
@@ -174,12 +252,36 @@ export interface Perms {
   add_application: boolean;
   change_application: boolean;
   edit_notes: boolean;
+  /** Save the canvas as a revision (change on the canvas + add on revisions); older configs lack it */
+  add_revision?: boolean;
+}
+
+/** Title block below the drawing (Canvas.footer()); empty strings = not set. */
+export interface CanvasFooter {
+  title: string;
+  /** Number of the latest revision ('' = none yet) */
+  revision: string;
+  /** Date of the latest revision, else of the last change */
+  date: string;
+  site: string;
+  address: string;
+  author: string;
 }
 
 export interface EditorConfig {
-  canvas: { id: number; name: string; site_id: number | null; cluster_id: number | null };
-  urls: { api: string; plugin_api: string; canvas: string };
+  canvas: {
+    id: number; name: string; site_id: number | null; cluster_id: number | null;
+    /** null/absent = the canvas shows no footer */
+    footer?: CanvasFooter | null;
+  };
+  urls: { api: string; plugin_api: string; canvas: string; editor?: string };
   grid_size: number;
+  /** Default shape of connection lines (plugin setting). Older configs may not have it. */
+  edge_line_style?: LineShape;
+  /** Connection protocols [value, label], including FIELD_CHOICES extensions. Older backends do not send it. */
+  protocols?: Array<[string, string]>;
+  /** Read-only preview on the canvas detail page: no toolbar, sidebar or panels. */
+  preview?: boolean;
   perms: Perms;
   focus: string;
   /** NetBox UI language of the user, e.g. "en" or "de". Older configs may not have it. */

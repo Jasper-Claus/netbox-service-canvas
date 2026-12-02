@@ -1,16 +1,30 @@
+import yaml
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.urls import reverse
 from rest_framework import status
 
+from circuits.models import Circuit, CircuitType, Provider
 from core.models import ObjectChange
-from dcim.models import Cable, Interface
-from ipam.models import VRF
+from dcim.models import Cable, Interface, Site
+from ipam.choices import PrefixStatusChoices
+from ipam.models import VLAN, VRF, IPAddress, Prefix
 from users.models import ObjectPermission
 from utilities.testing import APITestCase, APIViewTestCases
-from virtualization.models import VirtualMachine
+from virtualization.models import VirtualMachine, VMInterface
 
-from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from ..models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 from .utils import create_base_objects, create_connection, create_test_device
+from ..thumbnail import canvas_svg
 
 NAMESPACE = 'plugins-api:netbox_service_canvas'
 
@@ -124,7 +138,7 @@ class CanvasAPITest(APIViewTestCases.APIViewTestCase):
     create_data = [
         {'name': 'Canvas 4'},
         {'name': 'Canvas 5', 'description': 'Storage'},
-        {'name': 'Canvas 6'},
+        {'name': 'Canvas 6', 'show_footer': True},
     ]
     bulk_update_data = {
         'description': 'New description',
@@ -345,6 +359,47 @@ class CanvasEdgeStylesAPITest(APITestCase):
         payload = {'edge_styles': {'abc': {'points': []}}}
         response = self.client.put(self.url(), payload, format='json', **self.header)
         self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
+    def test_edge_styles_line_shape(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        payload = {'edge_styles': {
+            '5': {'points': [], 'line': 'step'},  # a line shape alone keeps the entry
+            '6': {'points': [{'x': 1, 'y': 2}], 'line': ''},  # empty shape: not stored
+        }}
+        response = self.client.put(self.url(), payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        expected = {'5': {'points': [], 'line': 'step'}, '6': {'points': [{'x': 1.0, 'y': 2.0}]}}
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.edge_styles, expected)
+
+        response = self.client.put(
+            self.url(), {'edge_styles': {'5': {'points': [], 'line': 'zigzag'}}}, format='json', **self.header
+        )
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
+    def test_edge_styles_sides_and_step(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        payload = {'edge_styles': {'5': {'points': [], 'from': 'bottom', 'to': '', 'step': 2}}}
+        response = self.client.put(self.url(), payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.edge_styles, {'5': {'points': [], 'from': 'bottom', 'step': 2}})
+        for bad in ({'from': 'middle'}, {'step': -1}):
+            response = self.client.put(
+                self.url(), {'edge_styles': {'5': {'points': [], **bad}}}, format='json', **self.header
+            )
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
+    def test_edge_styles_animate(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        payload = {'edge_styles': {
+            '5': {'points': [], 'animate': True},  # animation alone keeps the entry
+            '6': {'points': [], 'animate': False},  # off: not stored
+        }}
+        response = self.client.put(self.url(), payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.edge_styles, {'5': {'points': [], 'animate': True}})
 
 
 class CanvasGraphAPITest(APITestCase):
@@ -632,3 +687,565 @@ class VirtualMachineHostGraphAPITest(APITestCase):
         self.grant_view()
         data = self.get(self.canvas_with(self.o['vm1']), 'missing')
         self.assertEqual(set(data['objects']), {self.device, f"ipam.service:{self.o['prometheus'].pk}"})
+
+
+class NetworkGraphAPITest(APITestCase):
+    """
+    Prefix and VLAN nodes: descriptors, derived "member of" edges and "add missing".
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.vlan = VLAN.objects.create(vid=370, name='UC-Servers')
+        cls.p16 = Prefix.objects.create(prefix='10.150.0.0/16', status=PrefixStatusChoices.STATUS_CONTAINER)
+        cls.p24 = Prefix.objects.create(prefix='10.150.20.0/24', vlan=cls.vlan, description='UC')
+        cls.other = Prefix.objects.create(prefix='10.80.20.0/24')
+        cls.iface = Interface.objects.create(
+            device=cls.o['device1'], name='eth0', type='1000base-t', mode='access', untagged_vlan=cls.vlan,
+        )
+        cls.vmiface = VMInterface.objects.create(virtual_machine=cls.o['vm1'], name='eth0', mode='tagged')
+        cls.vmiface.tagged_vlans.add(cls.vlan)
+        IPAddress.objects.create(address='10.150.20.10/24', assigned_object=cls.iface)
+        IPAddress.objects.create(address='10.150.20.11/24', assigned_object=cls.vmiface)
+        cls.device = f"dcim.device:{cls.o['device1'].pk}"
+        cls.vm = f"virtualization.virtualmachine:{cls.o['vm1'].pk}"
+        cls.k16 = f'ipam.prefix:{cls.p16.pk}'
+        cls.k24 = f'ipam.prefix:{cls.p24.pk}'
+        cls.kvlan = f'ipam.vlan:{cls.vlan.pk}'
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine',
+            'ipam.view_prefix', 'ipam.view_vlan', 'ipam.view_ipaddress',
+        )
+
+    def canvas_with(self, *objects):
+        canvas = Canvas.objects.create(name=f'Canvas {Canvas.objects.count() + 1}')
+        for obj in objects:
+            node = CanvasNode(canvas=canvas, object=obj, x=0, y=0)
+            node.full_clean()
+            node.save()
+        return canvas
+
+    def get(self, canvas, action):
+        url = reverse(f'{NAMESPACE}-api:canvas-{action}', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def member_of(self, data):
+        return {(e['source'], e['target']) for e in data['edges']['member_of']}
+
+    def test_descriptors(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.p24, self.vlan), 'graph')
+        prefix = data['objects'][self.k24]
+        self.assertEqual(prefix['type'], 'prefix')
+        self.assertEqual(prefix['name'], '10.150.20.0/24')
+        self.assertEqual(prefix['network']['vlan_key'], self.kvlan)
+        vlan = data['objects'][self.kvlan]
+        self.assertEqual(vlan['type'], 'vlan')
+        self.assertEqual(vlan['network']['vid'], 370)
+        self.assertIn('VLAN 370', vlan['subtitle'])
+
+    def test_member_of_most_specific_prefix(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.o['vm1'], self.p16, self.p24), 'graph')
+        self.assertEqual(self.member_of(data), {(self.device, self.k24), (self.vm, self.k24)})
+
+    def test_member_of_container_prefix(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.p16), 'graph')
+        self.assertEqual(self.member_of(data), {(self.device, self.k16)})
+
+    def test_member_of_respects_vrf(self):
+        self.grant_view()
+        IPAddress.objects.filter(assigned_object_id=self.iface.pk).update(vrf=VRF.objects.create(name='Other'))
+        data = self.get(self.canvas_with(self.o['device1'], self.p24, self.p16), 'graph')
+        # Not in the global /24 any more, but a global container matches every VRF
+        self.assertEqual(self.member_of(data), {(self.device, self.k16)})
+
+    def test_member_of_vlan(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.o['vm1'], self.p24, self.vlan), 'graph')
+        self.assertEqual(self.member_of(data), {
+            (self.device, self.k24), (self.vm, self.k24),
+            (self.device, self.kvlan), (self.vm, self.kvlan), (self.k24, self.kvlan),
+        })
+
+    def test_no_member_of_without_networks(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['device1'], self.o['vm1']), 'graph')
+        self.assertEqual(data['edges']['member_of'], [])
+
+    def test_missing_members_of_prefix(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.p24), 'missing')
+        self.assertEqual(set(data['objects']), {self.device, self.vm, self.kvlan})
+
+    def test_missing_members_of_vlan(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.vlan), 'missing')
+        self.assertEqual(set(data['objects']), {self.device, self.vm, self.k24})
+
+    def test_deleting_prefix_removes_node(self):
+        canvas = self.canvas_with(self.other)
+        self.other.delete()
+        self.assertFalse(canvas.nodes.exists())
+
+
+class IPAddressCircuitGraphAPITest(APITestCase):
+    """
+    IP addresses (e.g. load balancer VIPs) and circuits as nodes and connection endpoints.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.prefix = Prefix.objects.create(prefix='10.80.20.0/24')
+        cls.vmiface = VMInterface.objects.create(virtual_machine=cls.o['vm1'], name='eth0')
+        cls.vip = IPAddress.objects.create(
+            address='10.80.20.103/32', assigned_object=cls.vmiface, role='vip', dns_name='app.example.com',
+        )
+        provider = Provider.objects.create(name='Lumen', slug='lumen')
+        circuit_type = CircuitType.objects.create(name='PRI', slug='pri')
+        cls.circuit = Circuit.objects.create(cid='5035767960891', provider=provider, type=circuit_type)
+        cls.vm = f"virtualization.virtualmachine:{cls.o['vm1'].pk}"
+        cls.kvip = f'ipam.ipaddress:{cls.vip.pk}'
+        cls.kprefix = f'ipam.prefix:{cls.prefix.pk}'
+        cls.kcircuit = f'circuits.circuit:{cls.circuit.pk}'
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine',
+            'ipam.view_prefix', 'ipam.view_ipaddress', 'circuits.view_circuit',
+        )
+
+    def canvas_with(self, *objects):
+        canvas = Canvas.objects.create(name=f'Canvas {Canvas.objects.count() + 1}')
+        for obj in objects:
+            node = CanvasNode(canvas=canvas, object=obj, x=0, y=0)
+            node.full_clean()
+            node.save()
+        return canvas
+
+    def get(self, canvas, action):
+        url = reverse(f'{NAMESPACE}-api:canvas-{action}', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def test_vip_descriptor_and_edges(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.o['vm1'], self.vip, self.prefix), 'graph')
+        vip = data['objects'][self.kvip]
+        self.assertEqual(vip['type'], 'ipaddress')
+        self.assertEqual(vip['name'], '10.80.20.103/32')
+        self.assertEqual(vip['ip']['role'], 'vip')
+        self.assertEqual(vip['host_key'], self.vm)
+        self.assertIn({'id': f'runs_on:{self.kvip}', 'source': self.kvip, 'target': self.vm}, data['edges']['runs_on'])
+        member_of = {(e['source'], e['target']) for e in data['edges']['member_of']}
+        self.assertEqual(member_of, {(self.kvip, self.kprefix), (self.vm, self.kprefix)})
+
+    def test_vip_proxy_connection(self):
+        self.grant_view()
+        conn = create_connection(self.vip, self.o['grafana'], kind='proxy')
+        data = self.get(self.canvas_with(self.vip, self.o['grafana']), 'graph')
+        self.assertEqual([f['id'] for f in data['edges']['flows']], [conn.pk])
+        self.assertEqual(data['edges']['flows'][0]['source'], self.kvip)
+
+    def test_circuit_endpoint_and_hop(self):
+        self.grant_view()
+        conn = create_connection(self.o['device1'], self.circuit)
+        via = create_connection(self.o['device1'], self.o['device2'])
+        hop = ConnectionHop(connection=via, order=1, object=self.circuit)
+        hop.full_clean()
+        hop.save()
+        data = self.get(self.canvas_with(self.o['device1'], self.circuit), 'graph')
+        circuit = data['objects'][self.kcircuit]
+        self.assertEqual(circuit['type'], 'circuit')
+        self.assertEqual(circuit['name'], '5035767960891')
+        self.assertIn('Lumen', circuit['subtitle'])
+        self.assertEqual([f['id'] for f in data['edges']['flows']], [conn.pk])
+
+    def test_missing_adds_host_of_ip(self):
+        self.grant_view()
+        data = self.get(self.canvas_with(self.vip), 'missing')
+        self.assertIn(self.vm, data['objects'])
+
+    def test_deleting_circuit_removes_node_and_connection(self):
+        canvas = self.canvas_with(self.circuit)
+        create_connection(self.o['device1'], self.circuit)
+        self.circuit.delete()
+        self.assertFalse(canvas.nodes.exists())
+        self.assertFalse(ServiceConnection.objects.filter(target_id=self.circuit.pk).exists())
+
+
+class ReplaceObjectAPITest(APITestCase):
+    """Replace an object on canvases, keeping the node's place, and move its connections and hops."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.new_vm = VirtualMachine.objects.create(name='VM 1 (rebuilt)', cluster=cls.o['vm1'].cluster)
+        cls.group = None
+
+    def setUp(self):
+        super().setUp()
+        self.canvas = Canvas.objects.create(name='A')
+        self.group = CanvasGroup.objects.create(canvas=self.canvas, name='G', x=0, y=0, width=500, height=300)
+        self.node = CanvasNode.objects.create(canvas=self.canvas, object=self.o['vm1'], x=40, y=60, width=300,
+                                              height=100, group=self.group)
+        CanvasNode.objects.create(canvas=self.canvas, object=self.o['device1'], x=400, y=0)
+        self.other = Canvas.objects.create(name='B')
+        CanvasNode.objects.create(canvas=self.other, object=self.o['vm1'], x=0, y=0)
+        self.conn = create_connection(self.o['device1'], self.o['vm1'])
+        self.via = create_connection(self.o['device1'], self.o['device2'])
+        ConnectionHop.objects.create(connection=self.via, order=1, object=self.o['vm1'])
+        self.old = f"virtualization.virtualmachine:{self.o['vm1'].pk}"
+        self.new = f'virtualization.virtualmachine:{self.new_vm.pk}'
+
+    def grant(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
+            'netbox_service_canvas.view_canvasnode', 'netbox_service_canvas.change_canvasnode',
+            'netbox_service_canvas.view_serviceconnection', 'netbox_service_canvas.change_serviceconnection',
+            'netbox_service_canvas.view_connectionhop', 'netbox_service_canvas.change_connectionhop',
+            'virtualization.view_virtualmachine', 'dcim.view_device',
+        )
+
+    def post(self, **data):
+        url = reverse(f'{NAMESPACE}-api:canvas-replace-object', kwargs={'pk': self.canvas.pk})
+        return self.client.post(url, data, format='json', **self.header)
+
+    def test_everywhere(self):
+        self.grant()
+        response = self.post(old=self.old, new=self.new)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['canvases'], 2)
+        self.assertEqual(response.data['connections'], 1)
+        self.assertEqual(response.data['hops'], 1)
+        self.node.refresh_from_db()
+        self.assertEqual((self.node.object_id, self.node.x, self.node.y, self.node.width, self.node.group_id),
+                         (self.new_vm.pk, 40, 60, 300, self.group.pk))
+        self.assertTrue(self.other.nodes.filter(object_id=self.new_vm.pk).exists())
+        self.conn.refresh_from_db()
+        self.assertEqual(self.conn.target_id, self.new_vm.pk)
+        self.assertEqual(self.via.hops.get().object_id, self.new_vm.pk)
+
+    def test_this_canvas_only(self):
+        self.grant()
+        response = self.post(old=self.old, new=self.new, everywhere=False)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['canvases'], 1)
+        self.assertTrue(self.other.nodes.filter(object_id=self.o['vm1'].pk).exists())
+        self.conn.refresh_from_db()
+        self.assertEqual(self.conn.target_id, self.o['vm1'].pk)
+
+    def test_already_on_canvas(self):
+        self.grant()
+        response = self.post(old=self.old, new=f"dcim.device:{self.o['device1'].pk}")
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.node.refresh_from_db()
+        self.assertEqual(self.node.object_id, self.o['vm1'].pk)  # nothing changed
+
+    def test_requires_permission(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
+            'virtualization.view_virtualmachine',
+        )  # no change_canvasnode
+        self.assertHttpStatus(self.post(old=self.old, new=self.new), status.HTTP_403_FORBIDDEN)
+
+
+class CanvasLinkGraphAPITest(APITestCase):
+    """Canvases placed on other canvases: descriptor, self-link check and portal lines."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.side_a = Canvas.objects.create(name='Side A')
+        cls.side_b = Canvas.objects.create(name='Side B', description='DCW')
+        CanvasNode.objects.create(canvas=cls.side_a, object=cls.o['device1'], x=0, y=0)
+        CanvasNode.objects.create(canvas=cls.side_a, object=cls.side_b, x=400, y=0)
+        CanvasNode.objects.create(canvas=cls.side_b, object=cls.o['device2'], x=0, y=0)
+        cls.conn = create_connection(cls.o['device1'], cls.o['device2'])
+        cls.d1 = f"dcim.device:{cls.o['device1'].pk}"
+        cls.d2 = f"dcim.device:{cls.o['device2'].pk}"
+        cls.kb = f'netbox_service_canvas.canvas:{cls.side_b.pk}'
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection', 'dcim.view_device',
+        )
+
+    def get(self, canvas):
+        url = reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def test_link_descriptor(self):
+        self.grant_view()
+        link = self.get(self.side_a)['objects'][self.kb]
+        self.assertEqual(link['type'], 'canvas')
+        self.assertEqual(link['name'], 'Side B')
+        self.assertEqual(link['subtitle'], 'DCW')
+        self.assertEqual(link['url'], reverse('plugins:netbox_service_canvas:canvas_editor', args=[self.side_b.pk]))
+        self.assertEqual(link['canvas_link']['node_count'], 1)
+
+    def test_portal_line(self):
+        self.grant_view()
+        data = self.get(self.side_a)
+        self.assertEqual(data['edges']['flows'], [])  # device2 is not on side A
+        portal = data['edges']['portals'][0]
+        self.assertEqual((portal['source'], portal['target']), (self.d1, self.kb))
+        self.assertEqual((portal['far_key'], portal['far_name']), (self.d2, 'Device 2'))
+        self.assertEqual(portal['flow']['id'], self.conn.pk)
+
+    def test_no_portal_when_far_object_is_here(self):
+        self.grant_view()
+        CanvasNode.objects.create(canvas=self.side_a, object=self.o['device2'], x=0, y=200)
+        data = self.get(self.side_a)
+        self.assertEqual(data['edges']['portals'], [])
+        self.assertEqual(len(data['edges']['flows']), 1)
+
+    def test_no_portal_without_permission_on_far_object(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection')
+        self.assertEqual(self.get(self.side_a)['edges']['portals'], [])
+
+    def test_cannot_link_to_itself(self):
+        node = CanvasNode(canvas=self.side_b, object=self.side_b, x=0, y=0)
+        with self.assertRaises(DjangoValidationError):
+            node.full_clean()
+
+
+class CanvasYamlAPITest(APITestCase):
+    """Export a canvas as YAML, edit it as text and import it again."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.canvas = Canvas.objects.create(name='Homelab', description='before')
+        group = CanvasGroup.objects.create(canvas=cls.canvas, name='Rack', x=100, y=100, width=600, height=300)
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['device1'], x=20, y=40, group=group)
+        CanvasNode.objects.create(canvas=cls.canvas, object=cls.o['grafana'], x=800, y=0, width=300, height=100)
+        CanvasNote.objects.create(canvas=cls.canvas, text='hello', x=0, y=500)
+        cls.conn = create_connection(cls.o['device1'], cls.o['grafana'], port=3000)
+        cls.canvas.edge_styles = {str(cls.conn.pk): {'points': [{'x': 500, 'y': 70}], 'color': 'd63939'}}
+        cls.canvas.save()
+
+    def grant(self):
+        self.add_permissions(*[f'netbox_service_canvas.{a}_{m}' for a in ('view', 'add', 'change', 'delete') for m in (
+            'canvas', 'canvasnode', 'canvasgroup', 'canvasnote', 'serviceconnection', 'connectionhop')],
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine')
+
+    def export(self, canvas=None):
+        url = reverse(f'{NAMESPACE}-api:canvas-export', kwargs={'pk': (canvas or self.canvas).pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.content.decode()
+
+    def do_import(self, canvas, text, dry_run=False):
+        url = reverse(f'{NAMESPACE}-api:canvas-import', kwargs={'pk': canvas.pk})
+        return self.client.post(url, {'yaml': text, 'dry_run': dry_run}, format='json', **self.header)
+
+    def test_export_names_objects_and_uses_absolute_positions(self):
+        self.grant()
+        data = yaml.safe_load(self.export())
+        self.assertEqual(data['groups'][0]['name'], 'Rack')
+        device = next(n for n in data['nodes'] if 'device' in n)
+        self.assertEqual(device, {'device': 'Device 1', 'group': 'Rack', 'x': 120, 'y': 140})
+        service = next(n for n in data['nodes'] if 'service' in n)
+        self.assertEqual(service['service'], 'grafana@Device 2')
+        self.assertEqual((service['width'], service['height']), (300, 100))
+        conn = data['connections'][0]
+        self.assertEqual((conn['source'], conn['target'], conn['port']), ({'device': 'Device 1'},
+                                                                          {'service': 'grafana@Device 2'}, 3000))
+        self.assertEqual(conn['line'], {'points': [[500, 70]], 'color': 'd63939'})
+
+    def test_round_trip_into_a_new_canvas(self):
+        self.grant()
+        copy = Canvas.objects.create(name='Copy')
+        response = self.do_import(copy, self.export())
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['nodes']['added'], 2)
+        self.assertEqual(response.data['connections'], {'added': 0, 'changed': 0, 'unchanged': 1})
+        node = copy.nodes.get(object_id=self.o['device1'].pk)
+        self.assertEqual((node.x, node.y, node.group.name), (20, 40, 'Rack'))  # back to group-relative
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[str(self.conn.pk)]['color'], 'd63939')
+        self.assertEqual(yaml.safe_load(self.export(copy))['nodes'], yaml.safe_load(self.export())['nodes'])
+
+    def test_animated_line_round_trip_and_image(self):
+        self.grant()
+        key = str(self.conn.pk)
+        self.canvas.edge_styles = {key: {'points': [], 'animate': True}}
+        self.canvas.save()
+        data = yaml.safe_load(self.export())
+        self.assertEqual(data['connections'][0]['line'], {'animate': True})
+        copy = Canvas.objects.create(name='Copy')
+        self.assertHttpStatus(self.do_import(copy, self.export()), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[key], {'points': [], 'animate': True})
+        svg = canvas_svg(self.canvas, None)
+        self.assertIn('class="flow"', svg)
+        self.assertIn('@keyframes', svg)
+        self.canvas.edge_styles = {}
+        self.assertNotIn('@keyframes', canvas_svg(self.canvas, None))
+
+    def test_sides_and_message_path_round_trip_and_image(self):
+        self.grant()
+        key = str(self.conn.pk)
+        self.canvas.edge_styles = {key: {'points': [], 'from': 'bottom', 'to': 'top', 'step': 1}}
+        self.canvas.save()
+        line = yaml.safe_load(self.export())['connections'][0]['line']
+        self.assertEqual(line, {'from': 'bottom', 'to': 'top', 'step': 1})
+        copy = Canvas.objects.create(name='Copy')
+        self.assertHttpStatus(self.do_import(copy, self.export()), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[key], {'points': [], 'from': 'bottom', 'to': 'top', 'step': 1})
+        svg = canvas_svg(self.canvas, None)
+        self.assertIn('<animateMotion', svg)
+        self.assertIn('1. ', svg)
+
+    def test_footer_round_trip_and_image(self):
+        self.grant()
+        self.assertIsNone(self.canvas.footer())
+        self.assertNotIn('REVISION', canvas_svg(self.canvas, None))
+        site = Site.objects.create(name='Footer Site', slug='footer-site',
+                                   physical_address='1 Main St,,\nPortland,OR 97239 ')
+        self.canvas.site = site
+        self.canvas.show_footer = True
+        self.canvas.save()
+        footer = self.canvas.footer()
+        self.assertEqual((footer['address'], footer['site'], footer['revision']),
+                         ('1 Main St, Portland, OR 97239', 'Footer Site', ''))
+        CanvasRevision.objects.create(canvas=self.canvas, number=4, author='NetComm & Co', content={})
+        svg = canvas_svg(self.canvas, None)
+        for text in ('REVISION', '>4<', 'Footer Site', '1 Main St, Portland, OR 97239', 'NetComm &amp; Co', 'DATE'):
+            self.assertIn(text, svg)
+        data = yaml.safe_load(self.export())
+        self.assertEqual(data['canvas']['footer'], {'show': True})
+        copy = Canvas.objects.create(name='Copy')
+        self.assertFalse(copy.show_footer)
+        self.assertHttpStatus(self.do_import(copy, self.export()), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertTrue(copy.show_footer)
+
+    def grant_revisions(self):
+        self.grant()
+        self.add_permissions(
+            *[f'netbox_service_canvas.{a}_canvasrevision' for a in ('view', 'add', 'change', 'delete')],
+        )
+
+    def save_revision(self, note=''):
+        return self.client.post(reverse(f'{NAMESPACE}-api:canvasrevision-list'),
+                                {'canvas': self.canvas.pk, 'note': note}, format='json', **self.header)
+
+    def test_revisions_save_number_and_footer(self):
+        self.grant_revisions()
+        first = self.save_revision('first')
+        self.assertHttpStatus(first, status.HTTP_201_CREATED)
+        self.assertEqual((first.data['number'], first.data['note']), (1, 'first'))
+        self.assertEqual(first.data['author'], self.user.username)
+        self.assertEqual(first.data['content']['canvas']['name'], 'Homelab')
+        self.assertEqual(self.save_revision().data['number'], 2)
+        self.canvas.show_footer = True
+        self.canvas.save()
+        url = reverse(f'{NAMESPACE}-api:canvas-detail', kwargs={'pk': self.canvas.pk})
+        footer = self.client.get(url, **self.header).data['footer']
+        self.assertEqual((footer['revision'], footer['author']), ('2', self.user.username))
+
+    def test_revision_needs_change_on_canvas(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.add_canvasrevision')
+        self.assertHttpStatus(self.save_revision(), status.HTTP_403_FORBIDDEN)
+        self.assertFalse(CanvasRevision.objects.exists())
+
+    def test_revision_export_and_restore(self):
+        self.grant_revisions()
+        revision_id = self.save_revision('before move').data['id']
+        node = self.canvas.nodes.get(object_id=self.o['device1'].pk)
+        node.x = 999
+        node.save()
+        self.canvas.notes.all().delete()
+        url = reverse(f'{NAMESPACE}-api:canvasrevision-export', kwargs={'pk': revision_id})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertIn('revision 1', response.content.decode())
+        self.assertEqual(yaml.safe_load(response.content)['canvas']['name'], 'Homelab')
+        url = reverse(f'{NAMESPACE}-api:canvasrevision-restore', kwargs={'pk': revision_id})
+        self.assertHttpStatus(self.client.post(url, **self.header), status.HTTP_200_OK)
+        node.refresh_from_db()
+        self.assertEqual(node.x, 20)
+        self.assertEqual(self.canvas.notes.count(), 1)
+
+    def test_dry_run_then_apply_an_edit(self):
+        self.grant()
+        data = yaml.safe_load(self.export())
+        data['nodes'] = [n for n in data['nodes'] if 'service' not in n]
+        data['nodes'].append({'vm': 'VM 1', 'x': 0, 'y': 0})
+        data['connections'].append({'source': {'device': 'Device 1'}, 'target': {'vm': 'VM 1'}, 'protocol': 'tcp',
+                                    'port': 22})
+        data['canvas']['description'] = 'after'
+        text = yaml.safe_dump(data)
+        response = self.do_import(self.canvas, text, dry_run=True)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['nodes'], {'added': 1, 'changed': 0, 'removed': 1})
+        self.assertEqual(response.data['connections']['added'], 1)
+        self.assertFalse(self.canvas.nodes.filter(object_id=self.o['vm1'].pk).exists())  # rolled back
+        self.assertEqual(ServiceConnection.objects.count(), 1)
+        response = self.do_import(self.canvas, text)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertTrue(self.canvas.nodes.filter(object_id=self.o['vm1'].pk).exists())
+        self.assertEqual(ServiceConnection.objects.count(), 2)  # the old connection is kept
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.description, 'after')
+
+    def test_unknown_object_changes_nothing(self):
+        self.grant()
+        data = yaml.safe_load(self.export())
+        data['nodes'].append({'device': 'does-not-exist', 'x': 0, 'y': 0})
+        response = self.do_import(self.canvas, yaml.safe_dump(data))
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('does-not-exist', str(response.data))
+        self.assertEqual(self.canvas.nodes.count(), 2)
+
+    def test_not_yaml(self):
+        self.grant()
+        self.assertHttpStatus(self.do_import(self.canvas, 'just: [broken'), status.HTTP_400_BAD_REQUEST)
+
+    def test_requires_permission(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        self.assertHttpStatus(self.do_import(self.canvas, self.export()), status.HTTP_403_FORBIDDEN)
+
+
+class RedundancyGroupAPITest(APITestCase):
+    """The redundancy group is stored, exposed by the API and sent with the canvas graph."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+
+    def test_round_trip(self):
+        self.add_permissions(
+            'netbox_service_canvas.add_serviceconnection', 'netbox_service_canvas.view_serviceconnection',
+            'netbox_service_canvas.view_canvas', 'dcim.view_device',
+        )
+        url = reverse(f'{NAMESPACE}-api:serviceconnection-list')
+        data = {
+            'source_type': 'dcim.device', 'source_id': self.o['device1'].pk,
+            'target_type': 'dcim.device', 'target_id': self.o['device2'].pk,
+            'protocol': 'tcp', 'port': 2427, 'redundancy_group': 'MGCP call agents',
+        }
+        response = self.client.post(url, data, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['redundancy_group'], 'MGCP call agents')
+        canvas = Canvas.objects.create(name='R')
+        for device in (self.o['device1'], self.o['device2']):
+            CanvasNode.objects.create(canvas=canvas, object=device, x=0, y=0)
+        graph_url = reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': canvas.pk})
+        flows = self.client.get(graph_url, **self.header).data['edges']['flows']
+        self.assertEqual(flows[0]['redundancy_group'], 'MGCP call agents')

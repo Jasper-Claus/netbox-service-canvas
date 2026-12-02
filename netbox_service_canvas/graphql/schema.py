@@ -6,6 +6,7 @@ from .types import (
     CanvasGroupType,
     CanvasNodeType,
     CanvasNoteType,
+    CanvasRevisionType,
     CanvasType,
     ConnectionHopType,
     ServiceConnectionType,
@@ -34,6 +35,9 @@ class ServiceCanvasQuery:
 
     service_canvas_note: CanvasNoteType = strawberry_django.field()
     service_canvas_note_list: list[CanvasNoteType] = strawberry_django.field()
+
+    service_canvas_revision: CanvasRevisionType = strawberry_django.field()
+    service_canvas_revision_list: list[CanvasRevisionType] = strawberry_django.field()
 
 
 schema = [ServiceCanvasQuery]

@@ -6,6 +6,7 @@ from netbox.forms import NetBoxModelBulkEditForm, PrimaryModelBulkEditForm
 from utilities.forms import add_blank_choice
 from utilities.forms.fields import DynamicModelChoiceField
 from utilities.forms.rendering import FieldSet
+from utilities.forms.widgets import BulkEditNullBooleanSelect
 from virtualization.models import Cluster
 
 from ..choices import (
@@ -60,12 +61,18 @@ class ServiceConnectionBulkEditForm(PrimaryModelBulkEditForm):
         choices=add_blank_choice(ConnectionKindChoices),
         required=False,
     )
+    redundancy_group = forms.CharField(
+        label=_('Redundancy group'),
+        max_length=50,
+        required=False,
+    )
 
     model = ServiceConnection
     fieldsets = (
-        FieldSet('direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'description'),
+        FieldSet('direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'redundancy_group',
+                 'description'),
     )
-    nullable_fields = ('port', 'data_description', 'description', 'comments')
+    nullable_fields = ('port', 'data_description', 'redundancy_group', 'description', 'comments')
 
 
 class ConnectionHopBulkEditForm(NetBoxModelBulkEditForm):
@@ -94,9 +101,16 @@ class CanvasBulkEditForm(PrimaryModelBulkEditForm):
         required=False,
     )
 
+    show_footer = forms.NullBooleanField(
+        label=_('Show footer'),
+        required=False,
+        widget=BulkEditNullBooleanSelect(),
+    )
+
     model = Canvas
     fieldsets = (
         FieldSet('site', 'cluster', 'description'),
+        FieldSet('show_footer', name=_('Footer')),
     )
     nullable_fields = ('site', 'cluster', 'description', 'comments')
 

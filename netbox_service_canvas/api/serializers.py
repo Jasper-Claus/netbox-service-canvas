@@ -23,18 +23,30 @@ from ..choices import (
     ConnectionProtocolChoices,
     ConnectionStatusChoices,
 )
-from ..constants import CANVAS_NODE_MODELS, CONNECTION_ENDPOINT_MODELS, HOP_OBJECT_MODELS
-from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
+from ..constants import CANVAS_NODE_MODELS, CONNECTION_ENDPOINT_MODELS, EDGE_LINE_STYLES, EDGE_SIDES, HOP_OBJECT_MODELS
+from ..models import (
+    Application,
+    Canvas,
+    CanvasGroup,
+    CanvasNode,
+    CanvasNote,
+    CanvasRevision,
+    ConnectionHop,
+    ServiceConnection,
+)
 
 __all__ = (
     'ApplicationSerializer',
     'CanvasGroupSerializer',
+    'CanvasImportSerializer',
     'CanvasLayoutSerializer',
     'CanvasNodeSerializer',
     'CanvasNoteSerializer',
+    'CanvasRevisionSerializer',
     'CanvasSerializer',
     'ConnectionHopSerializer',
     'HopOrderSerializer',
+    'ReplaceObjectSerializer',
     'ServiceConnectionSerializer',
 )
 
@@ -77,8 +89,8 @@ class ServiceConnectionSerializer(PrimaryModelSerializer):
         model = ServiceConnection
         fields = (
             'id', 'url', 'display_url', 'display', 'source_type', 'source_id', 'source', 'target_type', 'target_id',
-            'target', 'direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'hop_count', 'description',
-            'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+            'target', 'direction', 'protocol', 'port', 'data_description', 'status', 'kind', 'redundancy_group',
+            'hop_count', 'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'direction', 'protocol', 'port', 'status', 'description')
 
@@ -117,14 +129,20 @@ class CanvasSerializer(PrimaryModelSerializer):
     site = SiteSerializer(nested=True, required=False, allow_null=True)
     cluster = ClusterSerializer(nested=True, required=False, allow_null=True)
     node_count = serializers.IntegerField(read_only=True, required=False)
+    footer = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Canvas
         fields = (
-            'id', 'url', 'display_url', 'display', 'name', 'site', 'cluster', 'node_count', 'description', 'owner',
-            'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+            'id', 'url', 'display_url', 'display', 'name', 'site', 'cluster', 'node_count', 'show_footer', 'footer',
+            'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'description')
+
+
+    def get_footer(self, obj) -> dict | None:
+        """Contents of the title block (null when the canvas shows none)."""
+        return obj.footer()
 
 
 class CanvasGroupSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer):
@@ -168,6 +186,20 @@ class CanvasNoteSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer)
             'id', 'url', 'display', 'canvas', 'text', 'color', 'x', 'y', 'width', 'height', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'color')
+
+
+class CanvasRevisionSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer):
+    """POST {"canvas": <id>, "note": "..."} saves the canvas as its next revision; number, author and content are set
+    by the server."""
+    canvas = CanvasSerializer(nested=True)
+
+    class Meta:
+        model = CanvasRevision
+        fields = (
+            'id', 'url', 'display', 'canvas', 'number', 'note', 'author', 'content', 'created', 'last_updated',
+        )
+        read_only_fields = ('number', 'author', 'content')
+        brief_fields = ('id', 'url', 'display', 'number', 'note')
 
 
 #
@@ -229,6 +261,20 @@ class LayoutEdgeStyleSerializer(serializers.Serializer):
     points = LayoutPointSerializer(many=True, required=False, default=list, max_length=50)
     # Line color; empty = color of the connection status
     color = serializers.RegexField(r'^([0-9a-f]{6})?$', required=False, allow_blank=True, default='')
+    # Line shape; empty = the default of the plugin setting `edge_line_style`
+    line = serializers.ChoiceField(choices=EDGE_LINE_STYLES, required=False, allow_blank=True, default='')
+    # Moving dashes along the line
+    animate = serializers.BooleanField(required=False, default=False)
+    # Side of the source/target box the line attaches to; empty = the side facing the other box
+    to = serializers.ChoiceField(choices=EDGE_SIDES, required=False, allow_blank=True, default='')
+    # Order of this line in the message path played on the canvas (1, 2, …); 0 = not part of it
+    step = serializers.IntegerField(required=False, default=0, min_value=0, max_value=99)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        # "from" is a Python keyword, so it cannot be a class attribute
+        fields['from'] = serializers.ChoiceField(choices=EDGE_SIDES, required=False, allow_blank=True, default='')
+        return fields
 
 
 class CanvasLayoutSerializer(serializers.Serializer):
@@ -255,3 +301,16 @@ class HopOrderSerializer(serializers.Serializer):
     Payload of POST /api/plugins/service-canvas/connections/<id>/reorder-hops/
     """
     hops = serializers.ListField(child=serializers.IntegerField(), allow_empty=True)
+
+
+class ReplaceObjectSerializer(serializers.Serializer):
+    old = serializers.CharField(help_text='Key of the object on the canvas, e.g. "dcim.device:1"')
+    new = serializers.CharField(help_text='Key of the replacement, e.g. "virtualization.virtualmachine:5"')
+    everywhere = serializers.BooleanField(
+        default=True, help_text='Replace on all canvases and move connections and hops to the new object',
+    )
+
+
+class CanvasImportSerializer(serializers.Serializer):
+    yaml = serializers.CharField(help_text='A canvas export (YAML or JSON)', trim_whitespace=False)
+    dry_run = serializers.BooleanField(default=True, help_text='Only report what would change')
