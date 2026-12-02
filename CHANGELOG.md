@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] – 2026-12-02
+
+### Added
+- **Dashboard widget** "Canvas": pick a canvas and the NetBox home page shows its live picture (follows light/dark, animated lines and message path play); click opens the editor. Respects view permission.
+
 ## [0.8.0] – 2026-12-02
 
 ### Added

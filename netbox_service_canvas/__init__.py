@@ -1,6 +1,6 @@
 from netbox.plugins import PluginConfig
 
-__version__ = '0.8.0'
+__version__ = '0.9.0'
 
 
 class ServiceCanvasConfig(PluginConfig):
@@ -28,6 +28,7 @@ class ServiceCanvasConfig(PluginConfig):
         super().ready()
         # Connect GFK cleanup handlers (see signals.py for details)
         from . import signals  # noqa: F401
+        from . import widgets  # noqa: F401  (registers the dashboard widget)
 
 
 config = ServiceCanvasConfig

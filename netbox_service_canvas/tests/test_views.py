@@ -490,6 +490,26 @@ class CanvasTilesTest(TestCase):
         self.assertNotContains(table, 'nsc-canvas-tiles')
         self.assertContains(table, 'Tiles')
 
+    def test_dashboard_widget(self):
+        from django.test import RequestFactory
+
+        from ..widgets import CanvasWidget
+
+        request = RequestFactory().get('/')
+        request.user = self.user
+        widget = CanvasWidget(config={'canvas': str(self.canvas.pk)})
+        self.assertEqual(widget.title, self.canvas.name)
+        self.assertIsInstance(str(CanvasWidget()), str)  # NetBox renders the widget with str()
+        self.assertNotIn('thumbnail.svg', widget.render(request))  # no view permission
+        self.add_permissions('netbox_service_canvas.view_canvas')
+        request.user = type(self.user).objects.get(pk=self.user.pk)  # fresh permission cache
+        html = widget.render(request)
+        thumb = reverse('plugins:netbox_service_canvas:canvas_thumbnail', kwargs={'pk': self.canvas.pk})
+        self.assertIn(thumb, html)
+        self.assertIn('theme=dark', html)
+        self.assertIn(str(self.canvas.pk), dict(CanvasWidget.ConfigForm().fields['canvas'].choices))
+        self.assertIn('No canvas selected', CanvasWidget(config={}).render(request))
+
     def test_thumbnail_requires_view_permission(self):
         thumb = reverse('plugins:netbox_service_canvas:canvas_thumbnail', kwargs={'pk': self.canvas.pk})
         self.assertHttpStatus(self.client.get(thumb), 404)
