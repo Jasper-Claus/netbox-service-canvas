@@ -159,14 +159,17 @@ def _normalize_edge_styles(styles):
     result = {}
     for key, style in styles.items():
         points = [{'x': round(p['x'], 1), 'y': round(p['y'], 1)} for p in style.get('points') or []]
-        color = style.get('color') or ''
-        line = style.get('line') or ''
-        if points or color or line:
-            entry = {'points': points}
-            if color:
-                entry['color'] = color
-            if line:
-                entry['line'] = line
+        extras = {
+            'color': style.get('color') or '',
+            'line': style.get('line') or '',
+            'animate': bool(style.get('animate')),
+            'from': style.get('from') or '',
+            'to': style.get('to') or '',
+            'step': int(style.get('step') or 0),
+        }
+        extras = {k: v for k, v in extras.items() if v}
+        if points or extras:
+            entry = {'points': points, **extras}
             result[str(key)] = entry
     return result
 

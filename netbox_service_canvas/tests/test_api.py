@@ -15,6 +15,7 @@ from virtualization.models import VirtualMachine, VMInterface
 
 from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 from .utils import create_base_objects, create_connection, create_test_device
+from ..thumbnail import canvas_svg
 
 NAMESPACE = 'plugins-api:netbox_service_canvas'
 
@@ -366,6 +367,30 @@ class CanvasEdgeStylesAPITest(APITestCase):
             self.url(), {'edge_styles': {'5': {'points': [], 'line': 'zigzag'}}}, format='json', **self.header
         )
         self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
+    def test_edge_styles_sides_and_step(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        payload = {'edge_styles': {'5': {'points': [], 'from': 'bottom', 'to': '', 'step': 2}}}
+        response = self.client.put(self.url(), payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.edge_styles, {'5': {'points': [], 'from': 'bottom', 'step': 2}})
+        for bad in ({'from': 'middle'}, {'step': -1}):
+            response = self.client.put(
+                self.url(), {'edge_styles': {'5': {'points': [], **bad}}}, format='json', **self.header
+            )
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
+    def test_edge_styles_animate(self):
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        payload = {'edge_styles': {
+            '5': {'points': [], 'animate': True},  # animation alone keeps the entry
+            '6': {'points': [], 'animate': False},  # off: not stored
+        }}
+        response = self.client.put(self.url(), payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.canvas.refresh_from_db()
+        self.assertEqual(self.canvas.edge_styles, {'5': {'points': [], 'animate': True}})
 
 
 class CanvasGraphAPITest(APITestCase):
@@ -1044,6 +1069,38 @@ class CanvasYamlAPITest(APITestCase):
         copy.refresh_from_db()
         self.assertEqual(copy.edge_styles[str(self.conn.pk)]['color'], 'd63939')
         self.assertEqual(yaml.safe_load(self.export(copy))['nodes'], yaml.safe_load(self.export())['nodes'])
+
+    def test_animated_line_round_trip_and_image(self):
+        self.grant()
+        key = str(self.conn.pk)
+        self.canvas.edge_styles = {key: {'points': [], 'animate': True}}
+        self.canvas.save()
+        data = yaml.safe_load(self.export())
+        self.assertEqual(data['connections'][0]['line'], {'animate': True})
+        copy = Canvas.objects.create(name='Copy')
+        self.assertHttpStatus(self.do_import(copy, self.export()), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[key], {'points': [], 'animate': True})
+        svg = canvas_svg(self.canvas, None)
+        self.assertIn('class="flow"', svg)
+        self.assertIn('@keyframes', svg)
+        self.canvas.edge_styles = {}
+        self.assertNotIn('@keyframes', canvas_svg(self.canvas, None))
+
+    def test_sides_and_message_path_round_trip_and_image(self):
+        self.grant()
+        key = str(self.conn.pk)
+        self.canvas.edge_styles = {key: {'points': [], 'from': 'bottom', 'to': 'top', 'step': 1}}
+        self.canvas.save()
+        line = yaml.safe_load(self.export())['connections'][0]['line']
+        self.assertEqual(line, {'from': 'bottom', 'to': 'top', 'step': 1})
+        copy = Canvas.objects.create(name='Copy')
+        self.assertHttpStatus(self.do_import(copy, self.export()), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[key], {'points': [], 'from': 'bottom', 'to': 'top', 'step': 1})
+        svg = canvas_svg(self.canvas, None)
+        self.assertIn('<animateMotion', svg)
+        self.assertIn('1. ', svg)
 
     def test_dry_run_then_apply_an_edit(self):
         self.grant()

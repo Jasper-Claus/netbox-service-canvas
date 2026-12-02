@@ -40,6 +40,10 @@ export interface EditorContextValue {
   /** Give a resized object node its default size again. */
   resetNodeSize: (key: string) => void;
   notify: (message: string, kind?: 'success' | 'danger' | 'info') => void;
+  /** Highest step of the message path on this canvas (0 = none). */
+  stepCount: number;
+  /** The message path is playing (a dot travels the lines in step order). */
+  playing: boolean;
 }
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

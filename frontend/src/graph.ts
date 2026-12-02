@@ -2,6 +2,7 @@
  * Pure helpers (no React) for converting between the backend layout, React Flow nodes/edges and the
  * diff-only layout payload. Covered by graph.test.ts.
  */
+import { lanes, type Side } from './ends';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import type {
   EdgeStyle,
@@ -62,7 +63,7 @@ export type NoteNode = Node<NoteNodeData, 'note'>;
 export type CanvasNode = ObjectNode | GroupNode | NoteNode;
 
 export type FlowEdgeData =
-  | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line'] }
+  | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
   | { kind: 'runs_on'; runsOn: RunsOn }
   | { kind: 'part_of'; partOf: PartOf }
   | { kind: 'member_of'; memberOf: MemberOf }
@@ -281,26 +282,36 @@ export function flowLabel(flow: Flow): string {
   return label;
 }
 
-export function flowEdge(flow: Flow, style?: EdgeStyle): CanvasEdge {
+/** z-index of connection lines: above every node, including nodes inside groups. */
+export const EDGE_FRONT = 1000;
+
+export function flowEdge(flow: Flow, style?: EdgeStyle, lane = 0): CanvasEdge {
   const color = style?.color ? `#${style.color}` : (STATUS_COLORS[flow.status] ?? STATUS_COLORS.active);
   const marker = { type: MarkerType.ArrowClosed, color, width: 18, height: 18 };
+  const moving = !!style?.animate && flow.status !== 'disabled';
+  const motion = moving ? (flow.direction === 'bi' ? ' nsc-edge-pulse' : ' nsc-edge-animate') : '';
   return {
     id: `flow:${flow.id}`,
     source: flow.source,
     target: flow.target,
     type: 'flow',
-    label: flowLabel(flow),
-    className: `nsc-edge-flow nsc-edge-${flow.status}${flow.kind === 'proxy' ? ' nsc-edge-proxy' : ''}`,
+    label: style?.step ? `${style.step}. ${flowLabel(flow)}` : flowLabel(flow),
+    className: `nsc-edge-flow nsc-edge-${flow.status}${flow.kind === 'proxy' ? ' nsc-edge-proxy' : ''}${motion}`,
     style: {
       stroke: color,
       strokeWidth: 2,
-      strokeDasharray: flow.status === 'planned' ? '6 4' : flow.status === 'disabled' ? '2 4' : undefined,
+      strokeDasharray: flow.status === 'planned' ? '6 4' : flow.status === 'disabled' ? '2 4' : motion === ' nsc-edge-animate' ? '8 4' : undefined,
     },
     markerEnd: marker,
     markerStart: flow.direction === 'bi' ? marker : undefined,
     animated: false,
     deletable: false,
-    data: { kind: 'flow', flow, points: style?.points ?? [], color: style?.color, line: style?.line },
+    // In front of the boxes, so arrowheads and lines are never hidden behind a node (or a node inside a group)
+    zIndex: EDGE_FRONT,
+    data: {
+      kind: 'flow', flow, points: style?.points ?? [], color: style?.color, line: style?.line, animate: style?.animate,
+      from: style?.from, to: style?.to, lane, step: style?.step,
+    },
   };
 }
 
@@ -367,6 +378,7 @@ export function portalEdge(p: Portal): CanvasEdge {
     markerStart: p.flow.direction === 'bi' ? marker : undefined,
     selectable: false,
     focusable: false,
+    zIndex: EDGE_FRONT,
     deletable: false,
     data: { kind: 'portal', portal: p },
   };
@@ -421,9 +433,10 @@ export function buildEdges(
       if (present.has(m.source) && present.has(m.target)) result.push(memberOfEdge(m));
     }
   }
-  for (const f of edges.flows) {
-    if (present.has(f.source) && present.has(f.target)) result.push(flowEdge(f, styles[String(f.id)]));
-  }
+  // Several connections between the same two boxes are drawn side by side
+  const shown = edges.flows.filter((f) => present.has(f.source) && present.has(f.target));
+  const lane = lanes(shown.map((f) => ({ id: String(f.id), source: f.source, target: f.target })));
+  for (const f of shown) result.push(flowEdge(f, styles[String(f.id)], lane.get(String(f.id))));
   for (const p of edges.portals ?? []) {
     if (present.has(p.source) && present.has(p.target)) result.push(portalEdge(p));
   }

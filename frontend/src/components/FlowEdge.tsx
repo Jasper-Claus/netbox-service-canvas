@@ -1,8 +1,10 @@
 import {
-  BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, useReactFlow, useStore, type Edge, type EdgeProps,
+  BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, Position, useInternalNode, useReactFlow, useStore,
+  type Edge, type EdgeProps, type InternalNode,
 } from '@xyflow/react';
 import { memo, useCallback, type PointerEvent as ReactPointerEvent } from 'react';
 import { useEditor } from '../context';
+import { labelFraction, lineEnds, type Rect } from '../ends';
 import type { FlowEdgeData } from '../graph';
 import { t } from '../i18n';
 import type { LineShape, Point } from '../types';
@@ -149,20 +151,72 @@ export function addHandles(
   });
 }
 
+/** Seconds a message takes along one step of the path. */
+export const STEP_SECONDS = 1.4;
+
+/**
+ * Key times of step `step` of `steps` in one loop of the message path: the dot runs during its own slot only, and the
+ * loop ends with a short pause. All dots use the same document clock, so the steps follow each other.
+ */
+export function stepTiming(step: number, steps: number): { dur: number; start: number; end: number } {
+  const dur = (steps + 0.5) * STEP_SECONDS;
+  const clamp = (v: number) => Math.min(1, Math.max(0.0001, v));
+  return { dur, start: clamp(((step - 1) * STEP_SECONDS) / dur), end: clamp((step * STEP_SECONDS) / dur) };
+}
+
+/** A dot travelling along the line during its step of the message path. */
+function MessageDot({ path, step, steps, color }: { path: string; step: number; steps: number; color: string }) {
+  const { dur, start, end } = stepTiming(step, steps);
+  const times = `0;${start.toFixed(4)};${end.toFixed(4)};1`;
+  return (
+    <circle r={6} fill={color} stroke="#fff" strokeWidth={2} opacity={0} className="nsc-message-dot">
+      <animateMotion dur={`${dur}s`} repeatCount="indefinite" path={path} keyPoints="0;0;1;1" keyTimes={times} calcMode="linear" />
+      <animate
+        attributeName="opacity"
+        dur={`${dur}s`}
+        repeatCount="indefinite"
+        values="0;1;0"
+        keyTimes={`0;${start.toFixed(4)};${end.toFixed(4)}`}
+        calcMode="discrete"
+      />
+    </circle>
+  );
+}
+
+/** Box of a node in canvas coordinates, once React Flow has measured it. */
+function nodeRect(node: InternalNode | undefined): Rect | null {
+  const width = node?.measured?.width;
+  const height = node?.measured?.height;
+  if (!node || !width || !height) return null;
+  return { ...node.internals.positionAbsolute, width, height };
+}
+
 const round = (p: Point): Point => ({ x: Math.round(p.x / 5) * 5, y: Math.round(p.y / 5) * 5 });
 
 function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
   const {
-    id, data, selected, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd,
+    id, source, target, data, selected, style, markerEnd,
     markerStart, label, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, interactionWidth,
   } = props;
-  const { edgesEditable, setEdgeStyle, defaultLine } = useEditor();
+  const { edgesEditable, setEdgeStyle, defaultLine, stepCount, playing } = useEditor();
   const { screenToFlowPosition } = useReactFlow();
   // Handles keep the same size on screen at every zoom level
   const zoom = useStore((s) => s.transform[2]);
   const flowId = data?.flow.id;
   const points = data?.points ?? [];
   const shape: LineShape = data?.line ?? defaultLine;
+
+  // Ends sit on the side of each box that faces the other one (or the side chosen for this line), not on fixed handles
+  const sourceRect = nodeRect(useInternalNode(source));
+  const targetRect = nodeRect(useInternalNode(target));
+  let { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = props;
+  if (sourceRect && targetRect) {
+    const ends = lineEnds(sourceRect, targetRect, points, data?.from, data?.to, data?.lane ?? 0);
+    ({ x: sourceX, y: sourceY } = ends.source);
+    ({ x: targetX, y: targetY } = ends.target);
+    sourcePosition = ends.sourceSide as Position;
+    targetPosition = ends.targetSide as Position;
+  }
 
   const ends = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
   const [bezier, bezierX, bezierY] = getBezierPath(ends);
@@ -173,7 +227,11 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     step: step ? [step[0], step[1], step[2]] : [bezier, bezierX, bezierY],
   });
   const path = geometry.path;
-  const { x: labelX, y: labelY } = geometry.label;
+  // Parallel lines between the same two boxes: labels spread along the lines instead of all in the middle
+  const at = labelFraction(data?.lane ?? 0, source, target);
+  const spread = at === 0.5 ? null
+    : geometry.guide.length >= 2 ? pointAlong(geometry.guide, at) : bezierPoint(path, at);
+  const { x: labelX, y: labelY } = spread ?? geometry.label;
 
   /** Drag the bend point at `index` (inserted first when `insert` is set) until the pointer is released. */
   const startDrag = useCallback((event: ReactPointerEvent, index: number, insert: boolean) => {
@@ -225,6 +283,9 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
         labelBgBorderRadius={labelBgBorderRadius}
         interactionWidth={interactionWidth ?? 20}
       />
+      {playing && data?.step && data.flow.status !== 'disabled' ? (
+        <MessageDot path={path} step={data.step} steps={stepCount} color={(style?.stroke as string) ?? 'currentColor'} />
+      ) : null}
       {showHandles && (
         <EdgeLabelRenderer>
           {adds.map((h, i) => (

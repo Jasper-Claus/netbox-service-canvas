@@ -14,6 +14,10 @@ interface Props {
   autosave: boolean;
   onToggleAutosave: () => void;
   onSave: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   snap: boolean;
   guides: boolean;
   onToggleGuides: () => void;
@@ -183,6 +187,14 @@ export function Toolbar(p: Props) {
       <div className="ms-auto d-flex align-items-center gap-2">
         {p.canEditLayout && !p.readOnly && (
           <>
+            <div className="btn-group btn-group-sm" role="group" aria-label={t('Undo')}>
+              <button type="button" className="btn btn-outline-secondary" disabled={!p.canUndo} onClick={p.onUndo} title={t('Undo (Ctrl+Z)')} aria-label={t('Undo')}>
+                <i className="mdi mdi-undo" />
+              </button>
+              <button type="button" className="btn btn-outline-secondary" disabled={!p.canRedo} onClick={p.onRedo} title={t('Redo (Ctrl+Shift+Z)')} aria-label={t('Redo')}>
+                <i className="mdi mdi-redo" />
+              </button>
+            </div>
             <span className={`small ${save.cls}`}>
               <i className={`mdi ${save.icon}`} /> {t(save.text)}
             </span>

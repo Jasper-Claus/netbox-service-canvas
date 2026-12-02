@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] – 2026-12-02
+
+### Added
+- **Undo / redo** in the editor: toolbar buttons and Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y). Covers moves, resizes, removed boxes, groups, notes and line styles (up to 100 steps); a removed box comes back on the next save.
+- Animated lines: per-connection "Animate line" switch in the line panel. Dashes move from source to target; two-way lines pulse; disabled connections stay still; honours reduced-motion. Stored in the canvas line styles (no migration), kept in YAML export/import (`line: {animate: true}`) and animated in the tile picture and share image.
+- **Message path**: number lines 1, 2, … ("Step in the message path" in the line panel) and a dot travels them in order, looping; lines with the same number run together. Play/pause button on the canvas; also plays in the tile picture and share image. Labels show the step number.
+- Line ends: choose the side a line starts and ends at ("Starts at" / "Ends at"), stored per connection on the canvas and in YAML (`from`, `to`, `step`).
+
+### Changed
+- Lines attach to the side of each box that faces the other box (or the nearest bend point) instead of always right → left, in the editor, the Excalidraw export and the server picture. Several lines between the same two boxes are drawn side by side with their labels spread out. Connect dots show only on hover or selection.
+- Connection lines (and lines to linked canvases) are drawn in front of the boxes, so arrowheads are never hidden behind a node.
+
 ## [0.7.0] – 2026-12-01
 
 ### Added

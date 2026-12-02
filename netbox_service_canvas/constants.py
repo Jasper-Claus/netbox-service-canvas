@@ -61,5 +61,8 @@ CANVAS_NODE_MODELS = _q(CANVAS_NODE_TYPES)
 # plugin setting `edge_line_style`). Mirrors LINE_SHAPES in frontend/src/choices.ts.
 EDGE_LINE_STYLES = ('curved', 'straight', 'step')
 
+# Sides of a box a connection line can attach to (Canvas.edge_styles "from"/"to"; unset = the side facing the other box)
+EDGE_SIDES = ('top', 'right', 'bottom', 'left')
+
 PORT_MIN = 1
 PORT_MAX = 65535

@@ -2,6 +2,7 @@ import {
   Background,
   BackgroundVariant,
   ConnectionMode,
+  Panel,
   Controls,
   MiniMap,
   ReactFlow,
@@ -70,6 +71,7 @@ import {
   type ObjectNode as ObjectNodeType,
 } from './graph';
 import { autoLayout } from './layout';
+import { undoKey, useUndoHistory } from './history';
 import { LINE_SHAPES, PROTOCOLS } from './choices';
 import type {
   EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
@@ -184,6 +186,8 @@ function Editor({ config }: { config: EditorConfig }) {
   const pendingSaveRef = useRef(false);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [edgeStyles, setEdgeStyles] = useState<EdgeStyles>({});
+  const [playing, setPlaying] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const stepCount = useMemo(() => Math.max(0, ...Object.values(edgeStyles).map((s) => s.step ?? 0)), [edgeStyles]);
   const edgeStylesRef = useRef<EdgeStyles>({});
   edgeStylesRef.current = edgeStyles;
   const savedStylesRef = useRef('{}');
@@ -342,7 +346,11 @@ function Editor({ config }: { config: EditorConfig }) {
       const next: EdgeStyle = { ...styles[key], ...update, points: update.points ?? styles[key]?.points ?? [] };
       const copy = { ...styles };
       if (!next.line) delete next.line;
-      if (next.points.length || next.color || next.line) copy[key] = next;
+      if (!next.animate) delete next.animate;
+      if (!next.from) delete next.from;
+      if (!next.to) delete next.to;
+      if (!next.step) delete next.step;
+      if (next.points.length || next.color || next.line || next.animate || next.from || next.to || next.step) copy[key] = next;
       else delete copy[key];
       return copy;
     });
@@ -939,6 +947,28 @@ function Editor({ config }: { config: EditorConfig }) {
     }));
   }, [setNodes]);
 
+  const applyHistory = useCallback((ns: CanvasNode[], styles: EdgeStyles) => {
+    setNodes(ns);
+    setEdgeStyles(styles);
+    setSelectedNodeKey(null);
+    setSelectedFlowId(null);
+  }, [setNodes]);
+  const history = useUndoHistory({
+    nodes, styles: edgeStyles, grid, enabled: !loading && layoutEditable, savedRef, apply: applyHistory,
+  });
+  useEffect(() => {
+    if (!layoutEditable) return;
+    const onKey = (e: KeyboardEvent) => {
+      const action = undoKey(e);
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'undo') history.undo();
+      else history.redo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [layoutEditable, history]);
+
   const removeFromCanvas = useCallback((key: string) => {
     setNodes((ns) => ns.filter((n) => n.id !== key));
     setSelectedNodeKey(null);
@@ -975,7 +1005,8 @@ function Editor({ config }: { config: EditorConfig }) {
   const contextValue: EditorContextValue = useMemo(() => ({
     api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeNode: removeFromCanvas,
     resetNodeSize, notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine, protocols,
-  }), [api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
+    stepCount, playing,
+  }), [stepCount, playing, api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
     layoutEditable, canSaveLayout, setEdgeStyle, defaultLine, protocols]);
 
   if (loadError) {
@@ -1002,6 +1033,10 @@ function Editor({ config }: { config: EditorConfig }) {
           autosave={autosave}
           onToggleAutosave={toggleAutosave}
           onSave={() => void save()}
+          canUndo={history.canUndo}
+          canRedo={history.canRedo}
+          onUndo={history.undo}
+          onRedo={history.redo}
           snap={snapToGrid}
           onToggleSnap={toggleSnap}
           guides={showGuides}
@@ -1117,6 +1152,19 @@ function Editor({ config }: { config: EditorConfig }) {
                 </ViewportPortal>
               )}
               <Controls showInteractive={false} />
+              {stepCount > 0 && (
+                <Panel position="bottom-center">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary nsc-play-button"
+                    title={playing ? t('Pause the message path') : t('Play the message path')}
+                    onClick={() => setPlaying((p) => !p)}
+                  >
+                    <i className={`mdi ${playing ? 'mdi-pause' : 'mdi-play'}`} />
+                    {' '}{t('Message path ({count} steps)', { count: stepCount })}
+                  </button>
+                </Panel>
+              )}
               {minimap && !preview && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
             </ReactFlow>
           </div>

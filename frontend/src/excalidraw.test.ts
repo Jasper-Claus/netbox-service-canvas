@@ -29,9 +29,9 @@ describe('excalidraw export', () => {
     const arrows = scene.elements.filter((e) => e.type === 'arrow');
     expect(arrows).toHaveLength(1); // the line to a missing box is skipped
     const arrow = arrows[0];
-    // Leaves A on the right side, passes the bend point, enters B on the left side (points relative to the start)
+    // Leaves A on the side facing the bend point, passes it, enters B on the side facing the bend point (top)
     expect([arrow.x, arrow.y]).toEqual([220, 32]);
-    expect(arrow.points).toEqual([[0, 0], [80, 0], [180, 100]]);
+    expect(arrow.points).toEqual([[0, 0], [80, 0], [290, 68]]);
     expect(arrow.startBinding).toMatchObject({ elementId: rectA.id });
     expect(arrow.endBinding).toMatchObject({ elementId: rectB.id });
     expect(rectA.boundElements).toEqual([{ id: 'text-dcim_device_1', type: 'text' }, { id: arrow.id, type: 'arrow' }]);

@@ -23,7 +23,7 @@ from ..choices import (
     ConnectionProtocolChoices,
     ConnectionStatusChoices,
 )
-from ..constants import CANVAS_NODE_MODELS, CONNECTION_ENDPOINT_MODELS, EDGE_LINE_STYLES, HOP_OBJECT_MODELS
+from ..constants import CANVAS_NODE_MODELS, CONNECTION_ENDPOINT_MODELS, EDGE_LINE_STYLES, EDGE_SIDES, HOP_OBJECT_MODELS
 from ..models import Application, Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 
 __all__ = (
@@ -233,6 +233,18 @@ class LayoutEdgeStyleSerializer(serializers.Serializer):
     color = serializers.RegexField(r'^([0-9a-f]{6})?$', required=False, allow_blank=True, default='')
     # Line shape; empty = the default of the plugin setting `edge_line_style`
     line = serializers.ChoiceField(choices=EDGE_LINE_STYLES, required=False, allow_blank=True, default='')
+    # Moving dashes along the line
+    animate = serializers.BooleanField(required=False, default=False)
+    # Side of the source/target box the line attaches to; empty = the side facing the other box
+    to = serializers.ChoiceField(choices=EDGE_SIDES, required=False, allow_blank=True, default='')
+    # Order of this line in the message path played on the canvas (1, 2, …); 0 = not part of it
+    step = serializers.IntegerField(required=False, default=0, min_value=0, max_value=99)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        # "from" is a Python keyword, so it cannot be a class attribute
+        fields['from'] = serializers.ChoiceField(choices=EDGE_SIDES, required=False, allow_blank=True, default='')
+        return fields
 
 
 class CanvasLayoutSerializer(serializers.Serializer):

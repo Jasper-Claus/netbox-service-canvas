@@ -20,6 +20,7 @@ from django.utils.translation import gettext as _
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from . import graph
+from .constants import EDGE_SIDES
 from .models import Canvas, CanvasGroup, CanvasNode, CanvasNote, ConnectionHop, ServiceConnection
 
 FORMAT_VERSION = 1
@@ -197,6 +198,9 @@ def export_canvas(canvas, user):
                 for field in ('color', 'line'):
                     if style.get(field):
                         line['shape' if field == 'line' else field] = style[field]
+                for field in ('animate', 'from', 'to', 'step'):
+                    if style.get(field):
+                        line[field] = style[field]
                 if line:
                     item['line'] = line
             connections.append(item)
@@ -452,6 +456,13 @@ def _import_connections(canvas, user, items, placed, summary):
             style['color'] = str(line['color']).lstrip('#')
         if line.get('shape'):
             style['line'] = str(line['shape'])
+        if line.get('animate'):
+            style['animate'] = True
+        for field in ('from', 'to'):
+            if line.get(field) in EDGE_SIDES:
+                style[field] = line[field]
+        if line.get('step'):
+            style['step'] = int(line['step'])
         if style:
             style.setdefault('points', [])
             styles[str(conn.pk)] = style

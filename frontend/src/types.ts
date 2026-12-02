@@ -1,3 +1,5 @@
+import type { Side } from './ends';
+
 export type ObjType =
   | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit' | 'canvas';
 
@@ -154,6 +156,14 @@ export interface EdgeStyle {
   color?: string;
   /** Line shape of this connection; unset = the canvas default (plugin setting `edge_line_style`). */
   line?: LineShape;
+  /** Moving dashes along the line (direction of the traffic); disabled connections never move. */
+  animate?: boolean;
+  /** Side of the source box the line starts at; unset = the side facing the target. */
+  from?: Side;
+  /** Side of the target box the line ends at; unset = the side facing the source. */
+  to?: Side;
+  /** Order in the message path played on the canvas (1, 2, …; lines with the same number run together). */
+  step?: number;
 }
 
 export type EdgeStyles = Record<string, EdgeStyle>;

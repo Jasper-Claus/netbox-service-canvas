@@ -114,6 +114,28 @@
   stroke-width: 4 !important;
   filter: drop-shadow(0 0 3px var(--nsc-primary));
 }
+/* Animated lines: dashes move from source to target; two-way lines pulse instead (no single direction).
+   60px = a whole number of dash periods for both "8 4" (active) and "6 4" (planned), so the loop does not jump. */
+@keyframes nsc-dash-flow {
+  from { stroke-dashoffset: 60; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes nsc-line-pulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.35; }
+}
+.nsc-root .nsc-edge-animate .react-flow__edge-path {
+  animation: nsc-dash-flow 1.5s linear infinite;
+}
+.nsc-root .nsc-edge-pulse .react-flow__edge-path {
+  animation: nsc-line-pulse 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nsc-root .nsc-edge-animate .react-flow__edge-path,
+  .nsc-root .nsc-edge-pulse .react-flow__edge-path {
+    animation: none;
+  }
+}
 .nsc-root .nsc-edge-runs-on .react-flow__edge-path {
   stroke: var(--nsc-muted);
   opacity: 0.7;
@@ -202,6 +224,13 @@
 .nsc-root .nsc-node .react-flow__handle {
   width: 10px;
   height: 10px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+/* Lines attach to the nearest side, so the connect dots only show where they are used: hovering or selecting a box */
+.nsc-root .react-flow__node:hover .nsc-node .react-flow__handle,
+.nsc-root .react-flow__node.selected .nsc-node .react-flow__handle {
+  opacity: 1;
 }
 .nsc-root .nsc-readonly .nsc-node .react-flow__handle {
   opacity: 0;

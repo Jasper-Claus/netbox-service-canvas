@@ -7,7 +7,7 @@ import {
   computeImpact,
   diffLayout,
   findGroupAt,
-  flowEdge,
+  EDGE_FRONT, flowEdge,
   flowLabel,
   impactRole,
   isNetworkKey,
@@ -25,7 +25,7 @@ import { runsOnPair } from './components/ConnectDialog';
 import { nodeIcon, nodeTypeLabel } from './components/ObjectNode';
 import { searchObjects } from './components/CanvasSearch';
 import {
-  addHandles, bezierPoint, halfway, lineGeometry, pointAlong, polylinePath, smoothPath, stepPoints,
+  addHandles, bezierPoint, halfway, lineGeometry, pointAlong, polylinePath, smoothPath, stepPoints, stepTiming,
 } from './components/FlowEdge';
 import type { Flow, GraphResponse, ObjectDescriptor } from './types';
 import { parsePorts, slugify } from './util';
@@ -138,6 +138,30 @@ describe('buildNodes / buildEdges', () => {
     expect(path.endsWith('100,0')).toBe(true);
     expect(halfway([{ x: 0, y: 0 }, { x: 100, y: 0 }])).toEqual({ x: 50, y: 0 });
     expect(halfway([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 30 }])).toEqual({ x: 10, y: 10 });
+  });
+
+  it('draws connection lines in front of the boxes', () => {
+    expect(flowEdge(flow).zIndex).toBe(EDGE_FRONT);
+  });
+
+  it('numbers message path steps and gives each its own time slot', () => {
+    expect(flowEdge(flow, { points: [], step: 2 }).label).toBe('2. HTTPS 443 · Metriken');
+    const one = stepTiming(1, 2);
+    const two = stepTiming(2, 2);
+    expect(one.dur).toBeCloseTo(3.5);
+    expect(one.start).toBeCloseTo(0.0001);
+    expect(one.end).toBeCloseTo(two.start);
+    expect(two.end).toBeLessThan(1);
+  });
+
+  it('animates lines: dashes one way, a pulse for two-way, never for disabled', () => {
+    const uni = flowEdge(flow, { points: [], animate: true });
+    expect(uni.className).toContain('nsc-edge-animate');
+    expect(uni.style?.strokeDasharray).toBe('8 4');
+    expect(flowEdge({ ...flow, direction: 'bi' }, { points: [], animate: true }).className).toContain('nsc-edge-pulse');
+    const off = flowEdge({ ...flow, status: 'disabled' }, { points: [], animate: true });
+    expect(off.className).not.toMatch(/nsc-edge-(animate|pulse)/);
+    expect(flowEdge(flow).className).not.toMatch(/nsc-edge-(animate|pulse)/);
   });
 
   it('passes the line shape of the per-canvas style to the edge', () => {

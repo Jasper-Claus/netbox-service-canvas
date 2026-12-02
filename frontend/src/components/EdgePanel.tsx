@@ -17,6 +17,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../api';
+import { SIDES, type Side } from '../ends';
 import { DIRECTIONS, HOP_TYPES, KINDS, LINE_COLORS, LINE_SHAPES, STATUSES } from '../choices';
 import { useEditor } from '../context';
 import type { EdgeStyle, Flow, Hop, ObjectDescriptor } from '../types';
@@ -77,6 +78,8 @@ function SortableHop({ hop, canMove, canDelete, onDelete }: {
     </li>
   );
 }
+
+const SIDE_LABELS: Record<Side, string> = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
 
 export function EdgePanel({
   flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged, groupSuggestions = [],
@@ -363,6 +366,51 @@ export function EdgePanel({
               <i className={`mdi ${icon}`} />
             </button>
           ))}
+        </div>
+        <div className="d-flex gap-2 mb-2">
+          {([['from', t('Starts at')], ['to', t('Ends at')]] as const).map(([end, label]) => (
+            <label key={end} className="small flex-fill">
+              <span className="text-muted">{label}</span>
+              <select
+                className="form-select form-select-sm"
+                value={edgeStyle?.[end] ?? ''}
+                disabled={!edgesEditable}
+                onChange={(e) => onEdgeStyle({ [end]: (e.target.value || undefined) as Side | undefined })}
+              >
+                <option value="">{t('Nearest side')}</option>
+                {SIDES.map((side) => <option key={side} value={side}>{t(SIDE_LABELS[side])}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+        <label className="small d-flex align-items-center gap-2 mb-2">
+          <span className="text-muted flex-grow-1">{t('Step in the message path')}</span>
+          <input
+            type="number"
+            className="form-control form-control-sm"
+            style={{ width: '5rem' }}
+            min={0}
+            max={99}
+            placeholder="–"
+            value={edgeStyle?.step ?? ''}
+            disabled={!edgesEditable}
+            onChange={(e) => onEdgeStyle({ step: Math.max(0, Math.min(99, Number(e.target.value) || 0)) || undefined })}
+          />
+        </label>
+        <div className="form-check form-switch mb-2">
+          <input
+            id="nsc-edge-animate"
+            type="checkbox"
+            className="form-check-input"
+            role="switch"
+            checked={!!edgeStyle?.animate}
+            disabled={!edgesEditable}
+            onChange={(e) => onEdgeStyle({ animate: e.target.checked || undefined })}
+          />
+          <label className="form-check-label small" htmlFor="nsc-edge-animate">
+            {t('Animate line')}
+            <span className="text-muted"> · {t('two-way lines pulse, disabled ones stay still')}</span>
+          </label>
         </div>
         {edgesEditable && (
           <div className="d-flex align-items-center gap-2 mb-3">

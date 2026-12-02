@@ -135,6 +135,80 @@ def _node_icon(desc):
         desc.get('type'), 'mdi-shape-outline')
 
 
+LANE_GAP = 16
+STEP_SECONDS = 1.4
+
+
+def _facing(box, toward):
+    """Side of a box (x, y, w, h) facing a point, like the editor (ends.ts)."""
+    x, y, w, h = box
+    dx = (toward[0] - (x + w / 2)) / max(w, 1)
+    dy = (toward[1] - (y + h / 2)) / max(h, 1)
+    if abs(dx) >= abs(dy):
+        return 'right' if dx >= 0 else 'left'
+    return 'bottom' if dy >= 0 else 'top'
+
+
+def _anchor(box, side, shift=0):
+    x, y, w, h = box
+    sx = max(-w / 2 + 6, min(w / 2 - 6, shift))
+    sy = max(-h / 2 + 6, min(h / 2 - 6, shift))
+    return {
+        'top': (x + w / 2 + sx, y),
+        'bottom': (x + w / 2 + sx, y + h),
+        'left': (x, y + h / 2 + sy),
+    }.get(side, (x + w, y + h / 2 + sy))
+
+
+def _label_fraction(lane, source, target):
+    """Where the label of a line sits along it; parallel lines spread their labels (ends.ts labelFraction)."""
+    if not lane:
+        return 0.5
+    forward = sorted((source, target))[0] == source
+    return min(0.85, max(0.15, 0.5 + lane * 0.3 * (1 if forward else -1)))
+
+
+def _along(pts, f):
+    """Point at fraction f of the length of a polyline."""
+    lengths = [((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(pts, pts[1:])]
+    rest = sum(lengths) * f
+    for (a, b), length in zip(zip(pts, pts[1:]), lengths):
+        if rest <= length and length:
+            g = rest / length
+            return a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g
+        rest -= length
+    return pts[len(pts) // 2]
+
+
+def _center(box):
+    return box[0] + box[2] / 2, box[1] + box[3] / 2
+
+
+def _message_dot(d, color, step, steps):
+    """SMIL dot running along the path during its step (same timing as the editor's message path)."""
+    dur = (steps + 0.5) * STEP_SECONDS
+    start = max(0.0001, (step - 1) * STEP_SECONDS / dur)
+    end = min(1, step * STEP_SECONDS / dur)
+    return (
+        f'<circle r="6" fill="{color}" stroke="#fff" stroke-width="2" opacity="0">'
+        f'<animateMotion dur="{dur:.2f}s" repeatCount="indefinite" path="{d}" keyPoints="0;0;1;1" '
+        f'keyTimes="0;{start:.4f};{end:.4f};1" calcMode="linear"/>'
+        f'<animate attributeName="opacity" dur="{dur:.2f}s" repeatCount="indefinite" values="0;1;0" '
+        f'keyTimes="0;{start:.4f};{end:.4f}" calcMode="discrete"/></circle>'
+    )
+
+
+# Same motion as the editor (styles.css); browsers run CSS animations in an SVG shown as <img>, e.g. in a wiki page
+ANIMATION_CSS = (
+    '<style>'
+    '@keyframes f{from{stroke-dashoffset:60}to{stroke-dashoffset:0}}'
+    '@keyframes p{0%,100%{stroke-opacity:1}50%{stroke-opacity:.35}}'
+    '.flow{animation:f 1.5s linear infinite}.pulse{animation:p 2s ease-in-out infinite}'
+    '@media (prefers-reduced-motion:reduce){.flow,.pulse{animation:none}}'
+    '</style>'
+)
+
+
 def canvas_svg(canvas, user, theme='light'):
     """
     The canvas as an SVG document. `user` limits it to the objects that user may view; None means unrestricted
@@ -192,15 +266,29 @@ def canvas_svg(canvas, user, theme='light'):
     styles = canvas.edge_styles or {}
     markers = {}
     labels = []
+    moving = set()
+    dots = []
+    shown = [f for f in edges.get('flows', []) if f['source'] in boxes and f['target'] in boxes]
+    pairs = {}
+    for flow in shown:
+        pairs.setdefault(tuple(sorted((flow['source'], flow['target']))), []).append(flow['id'])
+    lanes = {i: (n - (len(ids) - 1) / 2 if len(ids) > 1 else 0) for ids in pairs.values() for n, i in enumerate(ids)}
+    max_step = max([int((styles.get(str(f['id'])) or {}).get('step') or 0) for f in shown] or [0])
 
-    def line(source, target, color, width=2, dash=None, arrow=False, points=(), label=None, both=False):
+    def line(source, target, color, width=2, dash=None, arrow=False, points=(), label=None, both=False, motion='',
+             sides=(None, None), lane=0, step=0):
         if source not in boxes or target not in boxes:
             return
-        sx, sy, sw, sh = boxes[source]
-        tx, ty, _tw, th = boxes[target]
-        pts = [(sx + sw, sy + sh / 2), *[(p['x'], p['y']) for p in points], (tx, ty + th / 2)]
+        sbox, tbox = boxes[source], boxes[target]
+        bends = [(p['x'], p['y']) for p in points]
+        from_side = sides[0] or _facing(sbox, bends[0] if bends else _center(tbox))
+        to_side = sides[1] or _facing(tbox, bends[-1] if bends else _center(sbox))
+        pts = [_anchor(sbox, from_side, lane * LANE_GAP), *bends, _anchor(tbox, to_side, lane * LANE_GAP)]
         d = 'M ' + ' L '.join(f'{x:.0f},{y:.0f}' for x, y in pts)
         extra = f' stroke-dasharray="{dash}"' if dash else ''
+        if motion:
+            extra += f' class="{motion}"'
+            moving.add(motion)
         if arrow:
             marker = markers.setdefault(color, f'a{len(markers)}')
             extra += f' marker-end="url(#{marker})"'
@@ -208,9 +296,10 @@ def canvas_svg(canvas, user, theme='light'):
                 extra += f' marker-start="url(#{marker})"'
         out.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round"'
                    f'{extra}/>')
+        if step:
+            dots.append(_message_dot(d, color, step, max_step))
         if label:
-            (x1, y1), (x2, y2) = pts[len(pts) // 2 - 1], pts[len(pts) // 2]
-            labels.append(((x1 + x2) / 2, (y1 + y2) / 2, label))
+            labels.append((*_along(pts, _label_fraction(lane, source, target)), label))
 
     for kind, spec in DERIVED.items():
         for edge in edges.get(kind, []):
@@ -220,13 +309,21 @@ def canvas_svg(canvas, user, theme='light'):
         style = styles.get(str(flow['id'])) or {}
         color = _color(style.get('color'), STATUS_COLORS.get(flow['status'], STATUS_COLORS['active']))
         dash = {'planned': '6 4', 'disabled': '2 4'}.get(flow['status'])
+        motion = ''
+        if style.get('animate') and flow['status'] != 'disabled':
+            motion = 'pulse' if flow.get('direction') == 'bi' else 'flow'
+            dash = dash or ('8 4' if motion == 'flow' else None)
+        step = int(style.get('step') or 0) if flow['status'] != 'disabled' else 0
         label = flow.get('protocol_label') or flow['protocol'].upper()
+        if style.get('step'):
+            label = f"{style['step']}. {label}"
         if flow.get('port'):
             label += f" {flow['port']}"
         if flow.get('data_description'):
             label += f" · {flow['data_description']}"
         line(flow['source'], flow['target'], color, 2, dash, True, style.get('points') or (), label,
-             both=flow.get('direction') == 'bi')
+             both=flow.get('direction') == 'bi', motion=motion, sides=(style.get('from'), style.get('to')),
+             lane=lanes.get(flow['id'], 0), step=step)
 
     # Connections to linked canvases: one line per object → link node, labelled with the far objects
     portal_groups = {}
@@ -300,11 +397,12 @@ def canvas_svg(canvas, user, theme='light'):
             f'<text x="{n.x + 11:.0f}" y="{n.y + 22:.0f}" font-size="13" fill="#2b2b2b">{body}</text>'
         )
 
+    out.extend(dots)  # message path on top of everything
     out[1] = '<defs>' + ''.join(
         f'<marker id="{marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
         f'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{color}"/></marker>'
         for color, marker in markers.items()
-    ) + '</defs>'
+    ) + (ANIMATION_CSS if moving else '') + '</defs>'
     out.append('</svg>')
     return '\n'.join(out)
 

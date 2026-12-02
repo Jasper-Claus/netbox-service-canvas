@@ -3,6 +3,7 @@
  * Pure functions, covered by excalidraw.test.ts. The export is a snapshot: nothing links back to NetBox except the
  * element links to the objects' pages.
  */
+import { lineEnds, type Side } from './ends';
 import { absolutePosition, isGroupNode, isNoteNode, nodeSize, type CanvasEdge, type CanvasNode } from './graph';
 import type { Point } from './types';
 
@@ -29,6 +30,9 @@ export interface SceneLine {
   target: string;
   /** Bend points in canvas coordinates. */
   points?: Point[];
+  from?: Side;
+  to?: Side;
+  lane?: number;
   label?: string;
   color?: string;
   dashed?: boolean;
@@ -112,10 +116,6 @@ function textElement(id: string, text: string, x: number, y: number, width: numb
   };
 }
 
-/** Where a line leaves or enters a box: like on the canvas, out on the right side, in on the left side. */
-function anchor(box: SceneBox, side: 'out' | 'in'): Point {
-  return { x: side === 'out' ? box.x + box.width : box.x, y: box.y + box.height / 2 };
-}
 
 function bind(box: Element, id: string, type: string) {
   box.boundElements = [...(box.boundElements ?? []), { id, type }];
@@ -167,7 +167,9 @@ export function toExcalidraw(boxes: SceneBox[], lines: SceneLine[], source = 'ne
     const to = shapes.get(line.target);
     if (!from || !to) continue;
     const id = elementId('line', line.id);
-    const path = [anchor(from.box, 'out'), ...(line.points ?? []), anchor(to.box, 'in')];
+    // Same ends as on the canvas: the facing side (or the chosen one), parallel lines side by side
+    const ends = lineEnds(from.box, to.box, line.points ?? [], line.from, line.to, line.lane ?? 0);
+    const path = [ends.source, ...(line.points ?? []), ends.target];
     const x0 = path[0].x;
     const y0 = path[0].y;
     const rel = path.map((p) => [p.x - x0, p.y - y0]);
@@ -275,7 +277,7 @@ export function sceneFromCanvas(nodes: CanvasNode[], edges: CanvasEdge[], origin
     if (data?.kind === 'flow') {
       const stroke = (e.style?.stroke as string | undefined) ?? '#1e1e1e';
       return {
-        id: e.id, source: e.source, target: e.target, label, points: data.points ?? [],
+        id: e.id, source: e.source, target: e.target, label, points: data.points ?? [], from: data.from, to: data.to, lane: data.lane,
         color: stroke.startsWith('#') ? stroke : '#1e1e1e',
         dashed: data.flow.status !== 'active',
         arrows: data.flow.direction === 'bi' ? 'both' : 'end',
