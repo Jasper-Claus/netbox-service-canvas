@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] – 2026-12-03
+
+### Fixed
+- Release of 0.11.0 failed: `__version__` was double-quoted, which the CI/release version check does not read. 0.11.0 was never published; 0.11.1 contains the same changes.
+
 ## [0.11.0] – 2026-12-02
 
 ### Added
