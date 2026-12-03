@@ -1,4 +1,4 @@
-import type { CanvasFooter, EditorConfig, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
+import type { CanvasFooter, EditorConfig, ExtraType, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
 import type { ImportSummary } from './components/ImportModal';
 import type { ReplaceResult } from './components/ReplaceModal';
 
@@ -118,10 +118,13 @@ export interface ApplicationData {
 export class Api {
   private root: string;
   private plugin: string;
+  /** Node types of other installed plugins (editor config `extra_types`). */
+  readonly extraTypes: ExtraType[];
   readonly canvasId: number;
 
   constructor(config: EditorConfig) {
     this.root = config.urls.api;
+    this.extraTypes = config.extra_types ?? [];
     this.plugin = config.urls.plugin_api;
     this.canvasId = config.canvas.id;
   }
@@ -181,6 +184,8 @@ export class Api {
 
   /** List URL for an "app.model" label (NetBox core or this plugin). */
   listUrl(label: string): string {
+    const extra = this.extraTypes.find((e) => e.label === label);
+    if (extra) return extra.list_url;
     if (PLUGIN_ENDPOINTS[label]) return `${this.plugin}${PLUGIN_ENDPOINTS[label]}`;
     return `${this.root}${CORE_ENDPOINTS[label]}`;
   }

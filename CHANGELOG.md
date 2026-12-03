@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] – 2026-12-03
+
+Brings in [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) 0.11.1 by
+[sieteunoseis](https://github.com/sieteunoseis). Thanks again! NetBox 4.5 to 4.7 stay supported.
+Migrations `0011` and `0012` run on update (no database change).
+
+### Added
+- **DNS records** as canvas nodes, together with the plugin
+  [netbox-vitalqip](https://github.com/sieteunoseis/netbox-vitalqip) 0.3.0 or later: a record is linked to the IP
+  addresses it resolves to and only becomes unreachable when all of them are down. **Add missing** adds the IPs of a
+  record and the records of an IP. Without that plugin the type is not offered.
+- **Endpoints** (badges, phones, PCs) as canvas nodes and connection endpoints, together with the plugin
+  [netbox-endpoints](https://github.com/sieteunoseis/netbox-endpoints): a wired endpoint runs on the switch it is
+  plugged into. Without that plugin the type is not offered.
+- Sidebar tabs for node types of other installed plugins.
+
 ## [0.6.0] – 2026-12-02
 
 This release brings back everything from [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas), the fork

@@ -228,6 +228,9 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **Networks, VIPs and circuits**: prefixes and VLANs can be placed on the canvas. Their "member of" lines come from
   NetBox (IP addresses in the prefix, interfaces in the VLAN), so a network works like a shared bus. IP addresses
   (for example a load balancer VIP) and circuits are connection endpoints like hosts and services.
+- **DNS records and endpoints** (badges, phones, PCs) as nodes, with sieteunoseis' plugins
+  [netbox-vitalqip](https://github.com/sieteunoseis/netbox-vitalqip) and
+  [netbox-endpoints](https://github.com/sieteunoseis/netbox-endpoints) installed.
 - **Redundancy groups**: connections in the same group are alternatives, for example a primary and a backup server.
   The impact analysis marks the source only when all of them are broken.
 - Protocols include SIP and MGCP, and the list can be extended with NetBox's `FIELD_CHOICES`.
@@ -364,7 +367,7 @@ core.
 
 Many of the features above, from line shapes, networks, VIPs and circuits to revisions, YAML, draw.io and Excalidraw
 export, undo/redo and the dashboard widget, were built by **[sieteunoseis](https://github.com/sieteunoseis)** in the
-fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) and came back into this plugin with version 0.6.0
+fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) and came back into this plugin with versions 0.6.0 and 0.7.0
 (see [#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)). Thank you for building it and sharing
 it.
 

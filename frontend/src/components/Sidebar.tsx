@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { BriefObject } from '../api';
 import { useEditor } from '../context';
 import { APPLICATION_LABEL, makeKey } from '../graph';
@@ -7,7 +7,8 @@ import { t } from '../i18n';
 export const DRAG_MIME = 'application/x-nsc-object-key';
 
 /** `params`: extra list filters, e.g. only VIPs; `full`: load the full representation (for the second line). */
-const TYPES: Array<{ label: string; title: string; icon: string; params?: Record<string, string>; full?: boolean }> = [
+type TypeSpec = { label: string; title: string; icon: string; params?: Record<string, string>; full?: boolean };
+const TYPES: TypeSpec[] = [
   { label: 'dcim.device', title: 'Devices', icon: 'mdi-server' },
   { label: 'virtualization.virtualmachine', title: 'VMs', icon: 'mdi-monitor' },
   { label: 'ipam.service', title: 'Services', icon: 'mdi-cog-outline', full: true },
@@ -68,6 +69,14 @@ function secondLine(type: string, r: Result): string {
   if (type === 'circuits.circuit') {
     return [r.provider?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');
   }
+  if (type === 'netbox_endpoints.endpoint') {
+    const ep = r as { endpoint_type?: { display?: string }; mac_address?: string };
+    return [ep.endpoint_type?.display ?? '', ep.mac_address ?? '', r.description ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'netbox_vitalqip.dnsrecord') {
+    // display is already "name TYPE"
+    return [(r as { target?: string }).target ?? '', r.description ?? ''].filter(Boolean).join(' · ');
+  }
   if (type === 'ipam.prefix') {
     return [r.vrf?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');
   }
@@ -76,6 +85,11 @@ function secondLine(type: string, r: Result): string {
 
 export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNote, canEdit }: Props) {
   const { api, perms, readOnly, netboxBase } = useEditor();
+  // Types of other installed plugins (e.g. DNS records of netbox-vitalqip) after the built-in ones
+  const types = useMemo<TypeSpec[]>(
+    () => [...TYPES, ...api.extraTypes.map((e) => ({ label: e.label, title: e.title, icon: e.icon }))],
+    [api],
+  );
   // Reload the list when the user comes back from a NetBox tab (e.g. after creating a device there)
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -90,14 +104,14 @@ export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
-  const icon = TYPES.find((ty) => ty.label === type)?.icon ?? 'mdi-shape-outline';
+  const icon = types.find((ty) => ty.label === type)?.icon ?? 'mdi-shape-outline';
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     const timer = window.setTimeout(() => {
       // Services are loaded in full representation to show their parent
-      const spec = TYPES.find((ty) => ty.label === type);
+      const spec = types.find((ty) => ty.label === type);
       api.search(type, q, 30, { ...(spec?.full ? { brief: undefined } : {}), ...(spec?.params ?? {}) })
         .then((data) => {
           if (cancelled) return;
@@ -112,7 +126,7 @@ export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNo
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [api, type, q, reload]);
+  }, [api, type, q, reload, types]);
 
   const showDeviceButton = !readOnly && perms.add_device;
   const showVmButton = !readOnly && perms.add_virtualmachine;
@@ -124,7 +138,7 @@ export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNo
     <aside className="nsc-sidebar">
       <div className="nsc-sidebar-head">
         <div className="nsc-type-grid" role="tablist" aria-label={t('Object type')}>
-          {TYPES.map((ty) => (
+          {types.map((ty) => (
             <button
               key={ty.label}
               type="button"
