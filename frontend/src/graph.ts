@@ -119,7 +119,14 @@ export const LABEL_TO_TYPE: Record<string, ObjectDescriptor['type']> = {
   'ipam.ipaddress': 'ipaddress',
   'circuits.circuit': 'circuit',
   'netbox_service_canvas.canvas': 'canvas',
+  'netbox_vitalqip.dnsrecord': 'dnsrecord',
+  'netbox_endpoints.endpoint': 'endpoint',
 };
+
+/** DNS record keys (netbox-vitalqip). */
+export function isDnsRecordKey(key: string): boolean {
+  return key.startsWith('netbox_vitalqip.dnsrecord:');
+}
 
 /** Prefix and VLAN keys. */
 export function isNetworkKey(key: string): boolean {
@@ -685,6 +692,7 @@ export interface Impact {
  *   5. Networks: a prefix fails together with its VLAN. A device/VM whose networks (on the canvas) have all failed is
  *      unreachable. A failing member never affects the network; connections passing through a failed network (hop)
  *      break as in 2.
+ *   6. DNS records: unreachable once all IP addresses they resolve to (on the canvas) have failed or are unreachable.
  */
 export function computeImpact(root: string, edges: GraphEdges): Impact {
   // Links to other canvases: their connections count too, with the far object standing behind the link node.
@@ -806,7 +814,11 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
     }
     for (const [member, networks] of networksOf) {
       if (direct.has(member)) continue;
-      if ([...networks].every((n) => direct.has(n)) && markUnreachable(member)) changed = true;
+      // DNS records: unreachable once every IP they resolve to has failed or is unreachable (GSLB: one per site)
+      const down = isDnsRecordKey(member)
+        ? (n: string) => failed.has(n) || unreachable.has(n)
+        : (n: string) => direct.has(n);
+      if ([...networks].every(down) && markUnreachable(member)) changed = true;
     }
     for (const r of edges.runs_on) {
       if (unreachable.has(r.target) && markUnreachable(r.source)) changed = true;

@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] – 2026-12-02
+
+### Added
+- **DNS records** (with [netbox-vitalqip](https://github.com/sieteunoseis/netbox-vitalqip) 0.3.0 or later, which syncs them from VitalQIP): a "DNS records" sidebar tab places a record (e.g. a CNAME) as its own box. It is linked to the IP addresses (VIPs) it resolves to, and impact analysis marks it unreachable only once all of them are down (GSLB: one VIP per site). **Add missing** adds the IPs of a record and the records of an IP. Shown in exports, the share image and YAML (`dnsrecord:`, `@TYPE` when a name has several records). Without netbox-vitalqip the type is not offered; record boxes already on a canvas show as "not available".
+- **Endpoints** (with [netbox-endpoints](https://github.com/sieteunoseis/netbox-endpoints)): an "Endpoints" sidebar tab places badges, phones or PCs as boxes, and they can be the source or target of a connection. A wired endpoint gets a "runs on" line to the switch it is plugged into and fails with it in impact analysis. **Add missing** adds the switch of an endpoint and the wired endpoints of a switch. YAML kind `endpoint:` (name, or MAC address for unnamed ones). Without netbox-endpoints the type is not offered and new connections to endpoints are refused. Migration 0012 (state only).
+
 ## [0.10.0] – 2026-12-02
 
 ### Added
@@ -272,7 +278,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.7.0...v0.8.0

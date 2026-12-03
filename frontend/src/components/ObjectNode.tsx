@@ -15,6 +15,8 @@ export const NODE_ICONS: Record<string, string> = {
   ipaddress: 'mdi-ip-outline',
   circuit: 'mdi-transit-connection-variant',
   canvas: 'mdi-open-in-app',
+  dnsrecord: 'mdi-dns',
+  endpoint: 'mdi-cellphone-link',
 };
 
 /** Icon of a node: the application's own icon, a load balancer for VIPs, otherwise the icon of its type. */
@@ -41,6 +43,8 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   ipaddress: 'IP',
   circuit: 'Circuit',
   canvas: 'Canvas',
+  dnsrecord: 'DNS',
+  endpoint: 'Endpoint',
 };
 
 /** NetBox color names (ColorChoices) used by status choices, mapped to Tabler CSS variables. */

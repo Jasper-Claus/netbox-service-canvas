@@ -41,6 +41,8 @@ const TYPE_HINTS: Record<string, string> = {
   vlan: 'VLAN from NetBox. Devices and VMs with an interface in it are linked automatically.',
   ipaddress: 'IP address from NetBox, e.g. a load balancer VIP. It runs on the device or VM it is configured on.',
   circuit: 'Circuit from NetBox (provider, type and circuit ID). Draw connections to it or use it as a hop.',
+  dnsrecord: 'DNS record (netbox-vitalqip, synced from QIP), e.g. a CNAME for a GSLB name. Linked to the IP addresses (VIPs) it resolves to; unreachable once all of them are down.',
+  endpoint: 'Endpoint (netbox-endpoints), e.g. a badge, phone or operator PC. Can be a connection source or target; a wired endpoint is drawn on the switch it is plugged into and fails with it.',
   canvas: 'Link to another canvas. Double-click to open it. Connections to objects that are only on that canvas are drawn to this node.',
 };
 
