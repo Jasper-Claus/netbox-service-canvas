@@ -1,3 +1,4 @@
+from dcim.models import Device
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
@@ -7,10 +8,6 @@ from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.translation import get_language, gettext_lazy as _
 from django.views import View
-from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
-from rest_framework.exceptions import ValidationError
-
-from dcim.models import Device
 from extras.ui.panels import CustomFieldsPanel, TagsPanel
 from ipam.models import Service
 from ipam.tables import ServiceTable
@@ -18,21 +15,25 @@ from netbox.plugins import get_plugin_config
 from netbox.ui import actions, layout
 from netbox.ui.panels import CommentsPanel, ObjectsTablePanel
 from netbox.views import generic
-from utilities.views import ConditionalLoginRequiredMixin, ViewTab, register_model_view
+from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
+from rest_framework.exceptions import ValidationError
+from utilities.views import (ConditionalLoginRequiredMixin, ViewTab,
+                             register_model_view)
 from virtualization.models import VirtualMachine
 
-from . import filtersets, forms, revisions, sharing, tables, thumbnail
+from . import filtersets, forms, graph, revisions, sharing, tables, thumbnail
 from .choices import ConnectionDirectionChoices, ConnectionProtocolChoices
 from .compat import TitledTemplatePanel
 from .constants import EDGE_LINE_STYLES
-from .models import Application, Canvas, CanvasRevision, ConnectionHop, ServiceConnection
+from .models import (Application, Canvas, CanvasRevision, ConnectionHop,
+                     ServiceConnection)
 from .ui import panels
 
 
 def _edge_line_style():
     """Default shape of connection lines from the plugin settings; unknown values fall back to "curved"."""
-    value = get_plugin_config('netbox_service_canvas', 'edge_line_style')
-    return value if value in EDGE_LINE_STYLES else 'curved'
+    value = get_plugin_config("netbox_service_canvas", "edge_line_style")
+    return value if value in EDGE_LINE_STYLES else "curved"
 
 
 #
@@ -40,9 +41,11 @@ def _edge_line_style():
 #
 
 
-@register_model_view(ServiceConnection, 'list', path='', detail=False)
+@register_model_view(ServiceConnection, "list", path="", detail=False)
 class ServiceConnectionListView(generic.ObjectListView):
-    queryset = ServiceConnection.objects.prefetch_related('source', 'target').annotate(hop_count=Count('hops'))
+    queryset = ServiceConnection.objects.prefetch_related("source", "target").annotate(
+        hop_count=Count("hops")
+    )
     filterset = filtersets.ServiceConnectionFilterSet
     filterset_form = forms.ServiceConnectionFilterForm
     table = tables.ServiceConnectionTable
@@ -51,7 +54,7 @@ class ServiceConnectionListView(generic.ObjectListView):
 @register_model_view(ServiceConnection)
 class ServiceConnectionView(generic.ObjectView):
     queryset = ServiceConnection.objects.all()
-    template_name = 'generic/object.html'
+    template_name = "generic/object.html"
     layout = layout.SimpleLayout(
         left_panels=[
             panels.ServiceConnectionPanel(),
@@ -63,14 +66,14 @@ class ServiceConnectionView(generic.ObjectView):
         ],
         bottom_panels=[
             ObjectsTablePanel(
-                'netbox_service_canvas.connectionhop',
-                filters={'connection_id': lambda ctx: ctx['object'].pk},
-                title=_('Hops (via)'),
+                "netbox_service_canvas.connectionhop",
+                filters={"connection_id": lambda ctx: ctx["object"].pk},
+                title=_("Hops (via)"),
                 actions=[
                     actions.AddObject(
-                        'netbox_service_canvas.connectionhop',
-                        url_params={'connection': lambda ctx: ctx['object'].pk},
-                        label=_('Add hop'),
+                        "netbox_service_canvas.connectionhop",
+                        url_params={"connection": lambda ctx: ctx["object"].pk},
+                        label=_("Add hop"),
                     ),
                 ],
             ),
@@ -78,35 +81,39 @@ class ServiceConnectionView(generic.ObjectView):
     )
 
 
-@register_model_view(ServiceConnection, 'add', detail=False)
-@register_model_view(ServiceConnection, 'edit')
+@register_model_view(ServiceConnection, "add", detail=False)
+@register_model_view(ServiceConnection, "edit")
 class ServiceConnectionEditView(generic.ObjectEditView):
     queryset = ServiceConnection.objects.all()
     form = forms.ServiceConnectionForm
 
 
-@register_model_view(ServiceConnection, 'delete')
+@register_model_view(ServiceConnection, "delete")
 class ServiceConnectionDeleteView(generic.ObjectDeleteView):
     queryset = ServiceConnection.objects.all()
 
 
-@register_model_view(ServiceConnection, 'bulk_import', path='import', detail=False)
+@register_model_view(ServiceConnection, "bulk_import", path="import", detail=False)
 class ServiceConnectionBulkImportView(generic.BulkImportView):
     queryset = ServiceConnection.objects.all()
     model_form = forms.ServiceConnectionImportForm
 
 
-@register_model_view(ServiceConnection, 'bulk_edit', path='edit', detail=False)
+@register_model_view(ServiceConnection, "bulk_edit", path="edit", detail=False)
 class ServiceConnectionBulkEditView(generic.BulkEditView):
-    queryset = ServiceConnection.objects.prefetch_related('source', 'target').annotate(hop_count=Count('hops'))
+    queryset = ServiceConnection.objects.prefetch_related("source", "target").annotate(
+        hop_count=Count("hops")
+    )
     filterset = filtersets.ServiceConnectionFilterSet
     table = tables.ServiceConnectionTable
     form = forms.ServiceConnectionBulkEditForm
 
 
-@register_model_view(ServiceConnection, 'bulk_delete', path='delete', detail=False)
+@register_model_view(ServiceConnection, "bulk_delete", path="delete", detail=False)
 class ServiceConnectionBulkDeleteView(generic.BulkDeleteView):
-    queryset = ServiceConnection.objects.prefetch_related('source', 'target').annotate(hop_count=Count('hops'))
+    queryset = ServiceConnection.objects.prefetch_related("source", "target").annotate(
+        hop_count=Count("hops")
+    )
     filterset = filtersets.ServiceConnectionFilterSet
     table = tables.ServiceConnectionTable
 
@@ -115,9 +122,10 @@ class ServiceConnectionBulkDeleteView(generic.BulkDeleteView):
 # Connection hops
 #
 
-@register_model_view(ConnectionHop, 'list', path='', detail=False)
+
+@register_model_view(ConnectionHop, "list", path="", detail=False)
 class ConnectionHopListView(generic.ObjectListView):
-    queryset = ConnectionHop.objects.prefetch_related('object')
+    queryset = ConnectionHop.objects.prefetch_related("object")
     filterset = filtersets.ConnectionHopFilterSet
     filterset_form = forms.ConnectionHopFilterForm
     table = tables.ConnectionHopTable
@@ -126,7 +134,7 @@ class ConnectionHopListView(generic.ObjectListView):
 @register_model_view(ConnectionHop)
 class ConnectionHopView(generic.ObjectView):
     queryset = ConnectionHop.objects.all()
-    template_name = 'generic/object.html'
+    template_name = "generic/object.html"
     layout = layout.SimpleLayout(
         left_panels=[
             panels.ConnectionHopPanel(),
@@ -138,35 +146,35 @@ class ConnectionHopView(generic.ObjectView):
     )
 
 
-@register_model_view(ConnectionHop, 'add', detail=False)
-@register_model_view(ConnectionHop, 'edit')
+@register_model_view(ConnectionHop, "add", detail=False)
+@register_model_view(ConnectionHop, "edit")
 class ConnectionHopEditView(generic.ObjectEditView):
     queryset = ConnectionHop.objects.all()
     form = forms.ConnectionHopForm
 
 
-@register_model_view(ConnectionHop, 'delete')
+@register_model_view(ConnectionHop, "delete")
 class ConnectionHopDeleteView(generic.ObjectDeleteView):
     queryset = ConnectionHop.objects.all()
 
 
-@register_model_view(ConnectionHop, 'bulk_import', path='import', detail=False)
+@register_model_view(ConnectionHop, "bulk_import", path="import", detail=False)
 class ConnectionHopBulkImportView(generic.BulkImportView):
     queryset = ConnectionHop.objects.all()
     model_form = forms.ConnectionHopImportForm
 
 
-@register_model_view(ConnectionHop, 'bulk_edit', path='edit', detail=False)
+@register_model_view(ConnectionHop, "bulk_edit", path="edit", detail=False)
 class ConnectionHopBulkEditView(generic.BulkEditView):
-    queryset = ConnectionHop.objects.prefetch_related('object')
+    queryset = ConnectionHop.objects.prefetch_related("object")
     filterset = filtersets.ConnectionHopFilterSet
     table = tables.ConnectionHopTable
     form = forms.ConnectionHopBulkEditForm
 
 
-@register_model_view(ConnectionHop, 'bulk_delete', path='delete', detail=False)
+@register_model_view(ConnectionHop, "bulk_delete", path="delete", detail=False)
 class ConnectionHopBulkDeleteView(generic.BulkDeleteView):
-    queryset = ConnectionHop.objects.prefetch_related('object')
+    queryset = ConnectionHop.objects.prefetch_related("object")
     filterset = filtersets.ConnectionHopFilterSet
     table = tables.ConnectionHopTable
 
@@ -175,9 +183,12 @@ class ConnectionHopBulkDeleteView(generic.BulkDeleteView):
 # Applications
 #
 
-@register_model_view(Application, 'list', path='', detail=False)
+
+@register_model_view(Application, "list", path="", detail=False)
 class ApplicationListView(generic.ObjectListView):
-    queryset = Application.objects.prefetch_related('services').annotate(service_count=Count('services'))
+    queryset = Application.objects.prefetch_related("services").annotate(
+        service_count=Count("services")
+    )
     filterset = filtersets.ApplicationFilterSet
     filterset_form = forms.ApplicationFilterForm
     table = tables.ApplicationTable
@@ -186,7 +197,7 @@ class ApplicationListView(generic.ObjectListView):
 @register_model_view(Application)
 class ApplicationView(generic.ObjectView):
     queryset = Application.objects.all()
-    template_name = 'generic/object.html'
+    template_name = "generic/object.html"
     layout = layout.SimpleLayout(
         left_panels=[
             panels.ApplicationPanel(),
@@ -199,89 +210,98 @@ class ApplicationView(generic.ObjectView):
     )
 
 
-@register_model_view(Application, 'add', detail=False)
-@register_model_view(Application, 'edit')
+@register_model_view(Application, "add", detail=False)
+@register_model_view(Application, "edit")
 class ApplicationEditView(generic.ObjectEditView):
     queryset = Application.objects.all()
     form = forms.ApplicationForm
 
 
-@register_model_view(Application, 'delete')
+@register_model_view(Application, "delete")
 class ApplicationDeleteView(generic.ObjectDeleteView):
     queryset = Application.objects.all()
 
 
-@register_model_view(Application, 'bulk_import', path='import', detail=False)
+@register_model_view(Application, "bulk_import", path="import", detail=False)
 class ApplicationBulkImportView(generic.BulkImportView):
     queryset = Application.objects.all()
     model_form = forms.ApplicationImportForm
 
 
-@register_model_view(Application, 'bulk_edit', path='edit', detail=False)
+@register_model_view(Application, "bulk_edit", path="edit", detail=False)
 class ApplicationBulkEditView(generic.BulkEditView):
-    queryset = Application.objects.prefetch_related('services').annotate(service_count=Count('services'))
+    queryset = Application.objects.prefetch_related("services").annotate(
+        service_count=Count("services")
+    )
     filterset = filtersets.ApplicationFilterSet
     table = tables.ApplicationTable
     form = forms.ApplicationBulkEditForm
 
 
-@register_model_view(Application, 'bulk_delete', path='delete', detail=False)
+@register_model_view(Application, "bulk_delete", path="delete", detail=False)
 class ApplicationBulkDeleteView(generic.BulkDeleteView):
-    queryset = Application.objects.prefetch_related('services').annotate(service_count=Count('services'))
+    queryset = Application.objects.prefetch_related("services").annotate(
+        service_count=Count("services")
+    )
     filterset = filtersets.ApplicationFilterSet
     table = tables.ApplicationTable
 
 
-@register_model_view(Application, 'services', path='services')
+@register_model_view(Application, "services", path="services")
 class ApplicationServicesView(generic.ObjectChildrenView):
     queryset = Application.objects.all()
     child_model = Service
     table = ServiceTable
     tab = ViewTab(
-        label=_('Services'),
+        label=_("Services"),
         badge=lambda obj: obj.services.count(),
-        permission='ipam.view_service',
+        permission="ipam.view_service",
         weight=500,
     )
 
     def get_children(self, request, parent):
-        return parent.services.restrict(request.user, 'view').prefetch_related('parent', 'ipaddresses')
+        return parent.services.restrict(request.user, "view").prefetch_related(
+            "parent", "ipaddresses"
+        )
 
 
 #
 # Canvases
 #
 
-@register_model_view(Canvas, 'list', path='', detail=False)
+
+@register_model_view(Canvas, "list", path="", detail=False)
 class CanvasListView(generic.ObjectListView):
-    queryset = Canvas.objects.select_related('site').annotate(node_count=Count('nodes'))
+    queryset = Canvas.objects.select_related("site").annotate(node_count=Count("nodes"))
     filterset = filtersets.CanvasFilterSet
     filterset_form = forms.CanvasFilterForm
     table = tables.CanvasTable
-    template_name = 'netbox_service_canvas/canvas_list.html'
+    template_name = "netbox_service_canvas/canvas_list.html"
 
 
 class CanvasThumbnailView(ConditionalLoginRequiredMixin, View):
     """Picture of a canvas for the tiles of the canvas list (same drawing as the share image, but behind login)."""
 
     def get(self, request, pk):
-        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=pk)
-        theme = 'dark' if request.GET.get('theme') == 'dark' else 'light'
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, "view"), pk=pk)
+        theme = "dark" if request.GET.get("theme") == "dark" else "light"
         svg = thumbnail.canvas_svg(canvas, request.user, theme)
-        width = request.GET.get('width', '')
+        width = request.GET.get("width", "")
         if width.isdigit() and 100 <= int(width) <= 4000:
             svg = thumbnail.scale(svg, int(width))
-        response = HttpResponse(svg, content_type='image/svg+xml')
-        response['Cache-Control'] = 'private, max-age=60'
-        response['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
-        response['X-Content-Type-Options'] = 'nosniff'
+        response = HttpResponse(svg, content_type="image/svg+xml")
+        response["Cache-Control"] = "private, max-age=60"
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'"
+        )
+        response["X-Content-Type-Options"] = "nosniff"
         return response
 
 
 @register_model_view(Canvas)
 class CanvasView(generic.ObjectView):
     queryset = Canvas.objects.all()
-    template_name = 'generic/object.html'
+    template_name = "generic/object.html"
     layout = layout.SimpleLayout(
         left_panels=[
             panels.CanvasPanel(),
@@ -299,75 +319,112 @@ class CanvasView(generic.ObjectView):
     )
 
     def get_extra_context(self, request, instance):
-        can_change = Canvas.objects.restrict(request.user, 'change').filter(pk=instance.pk).exists()
+        can_change = (
+            Canvas.objects.restrict(request.user, "change")
+            .filter(pk=instance.pk)
+            .exists()
+        )
         return {
-            'editor_config': editor_config(request, instance, preview=True),
-            'can_share': can_change,
-            'new_share_url': request.session.pop(f'nsc_share_url_{instance.pk}', None),
-            'revisions': instance.revisions.order_by('-number'),
-            'can_add_revision': can_change and request.user.has_perm('netbox_service_canvas.add_canvasrevision'),
-            'can_delete_revision': request.user.has_perm('netbox_service_canvas.delete_canvasrevision'),
+            "editor_config": editor_config(request, instance, preview=True),
+            "can_share": can_change,
+            "new_share_url": request.session.pop(f"nsc_share_url_{instance.pk}", None),
+            "revisions": instance.revisions.order_by("-number"),
+            "can_add_revision": can_change
+            and request.user.has_perm("netbox_service_canvas.add_canvasrevision"),
+            "can_delete_revision": request.user.has_perm(
+                "netbox_service_canvas.delete_canvasrevision"
+            ),
         }
 
 
-@register_model_view(Canvas, 'revisions', path='revisions')
+@register_model_view(Canvas, "revisions", path="revisions")
 class CanvasRevisionsView(ConditionalLoginRequiredMixin, View):
     """POST action=save (with note), action=restore or action=delete (with revision) from the Revisions panel."""
 
     def post(self, request, pk):
-        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=pk)
-        action = request.POST.get('action')
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, "view"), pk=pk)
+        action = request.POST.get("action")
         try:
-            if action == 'save':
-                revision = revisions.create_revision(canvas, request.user, request.POST.get('note', ''))
-                messages.success(request, _('Saved revision {number}.').format(number=revision.number))
-            elif action in ('restore', 'delete'):
-                revision = get_object_or_404(
-                    CanvasRevision.objects.restrict(request.user, 'view' if action == 'restore' else 'delete'),
-                    canvas=canvas, pk=request.POST.get('revision'),
+            if action == "save":
+                revision = revisions.create_revision(
+                    canvas, request.user, request.POST.get("note", "")
                 )
-                if action == 'restore':
+                messages.success(
+                    request,
+                    _("Saved revision {number}.").format(number=revision.number),
+                )
+            elif action in ("restore", "delete"):
+                revision = get_object_or_404(
+                    CanvasRevision.objects.restrict(
+                        request.user, "view" if action == "restore" else "delete"
+                    ),
+                    canvas=canvas,
+                    pk=request.POST.get("revision"),
+                )
+                if action == "restore":
                     revisions.restore_revision(revision, request.user)
-                    messages.success(request, _('Restored revision {number}.').format(number=revision.number))
+                    messages.success(
+                        request,
+                        _("Restored revision {number}.").format(number=revision.number),
+                    )
                 else:
                     revision._changelog_message = revisions.CHANGELOG_MESSAGE
                     revision.delete()
-                    messages.info(request, _('Deleted revision {number}.').format(number=revision.number))
+                    messages.info(
+                        request,
+                        _("Deleted revision {number}.").format(number=revision.number),
+                    )
         except (PermissionDenied, DRFPermissionDenied):
-            messages.error(request, _('You may not change this canvas or its revisions.'))
+            messages.error(
+                request, _("You may not change this canvas or its revisions.")
+            )
         except ValidationError as e:
-            messages.error(request, _('Could not restore: {error}').format(error=_flatten(e.detail)))
+            messages.error(
+                request,
+                _("Could not restore: {error}").format(error=_flatten(e.detail)),
+            )
         return redirect(canvas.get_absolute_url())
 
 
 def _flatten(detail):
     if isinstance(detail, dict):
-        return '; '.join(f'{k}: {_flatten(v)}' for k, v in detail.items())
+        return "; ".join(f"{k}: {_flatten(v)}" for k, v in detail.items())
     if isinstance(detail, (list, tuple)):
-        return '; '.join(_flatten(v) for v in detail)
+        return "; ".join(_flatten(v) for v in detail)
     return str(detail)
 
 
-@register_model_view(Canvas, 'share', path='share')
+@register_model_view(Canvas, "share", path="share")
 class CanvasShareView(ConditionalLoginRequiredMixin, View):
     """POST action=create (also regenerates) or action=revoke the public share image link of a canvas."""
 
     def post(self, request, pk):
-        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'change'), pk=pk)
-        action = request.POST.get('action')
+        canvas = get_object_or_404(
+            Canvas.objects.restrict(request.user, "change"), pk=pk
+        )
+        action = request.POST.get("action")
         canvas.snapshot()
-        if action == 'create':
+        if action == "create":
             token, key = sharing.new_token()
             canvas.share_key = key
             canvas.save()
-            url = request.build_absolute_uri(reverse('plugins:netbox_service_canvas:canvas_share_image', args=[token]))
+            url = request.build_absolute_uri(
+                reverse(
+                    "plugins:netbox_service_canvas:canvas_share_image", args=[token]
+                )
+            )
             # Shown once in the Share image panel (with a copy button), then gone: only the hash is stored
-            request.session[f'nsc_share_url_{canvas.pk}'] = url
-            messages.success(request, _('Share image link created. Copy it from the Share image panel below.'))
-        elif action == 'revoke' and canvas.share_key:
-            canvas.share_key = ''
+            request.session[f"nsc_share_url_{canvas.pk}"] = url
+            messages.success(
+                request,
+                _(
+                    "Share image link created. Copy it from the Share image panel below."
+                ),
+            )
+        elif action == "revoke" and canvas.share_key:
+            canvas.share_key = ""
             canvas.save()
-            messages.info(request, _('Share image link revoked.'))
+            messages.info(request, _("Share image link revoked."))
         return redirect(canvas.get_absolute_url())
 
 
@@ -391,51 +448,55 @@ class CanvasShareImageView(View):
         if len(token) >= 20:
             canvas = Canvas.objects.filter(share_key=sharing.hash_token(token)).first()
         if canvas is None:
-            response = HttpResponse(self.NOT_FOUND_SVG, content_type='image/svg+xml', status=404)
-            response['Cache-Control'] = 'no-cache, max-age=0'
-            response['X-Content-Type-Options'] = 'nosniff'
+            response = HttpResponse(
+                self.NOT_FOUND_SVG, content_type="image/svg+xml", status=404
+            )
+            response["Cache-Control"] = "no-cache, max-age=0"
+            response["X-Content-Type-Options"] = "nosniff"
             return response
         svg = thumbnail.canvas_svg(canvas, None)
-        width = request.GET.get('width', '')
+        width = request.GET.get("width", "")
         if width.isdigit() and 100 <= int(width) <= 8000:
             svg = thumbnail.scale(svg, int(width))
-        response = HttpResponse(svg, content_type='image/svg+xml')
-        response['Cache-Control'] = 'no-cache, max-age=0'
-        response['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
-        response['X-Content-Type-Options'] = 'nosniff'
-        response['Referrer-Policy'] = 'no-referrer'
+        response = HttpResponse(svg, content_type="image/svg+xml")
+        response["Cache-Control"] = "no-cache, max-age=0"
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'"
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Referrer-Policy"] = "no-referrer"
         return response
 
 
-@register_model_view(Canvas, 'add', detail=False)
-@register_model_view(Canvas, 'edit')
+@register_model_view(Canvas, "add", detail=False)
+@register_model_view(Canvas, "edit")
 class CanvasEditView(generic.ObjectEditView):
     queryset = Canvas.objects.all()
     form = forms.CanvasForm
 
 
-@register_model_view(Canvas, 'delete')
+@register_model_view(Canvas, "delete")
 class CanvasDeleteView(generic.ObjectDeleteView):
     queryset = Canvas.objects.all()
 
 
-@register_model_view(Canvas, 'bulk_import', path='import', detail=False)
+@register_model_view(Canvas, "bulk_import", path="import", detail=False)
 class CanvasBulkImportView(generic.BulkImportView):
     queryset = Canvas.objects.all()
     model_form = forms.CanvasImportForm
 
 
-@register_model_view(Canvas, 'bulk_edit', path='edit', detail=False)
+@register_model_view(Canvas, "bulk_edit", path="edit", detail=False)
 class CanvasBulkEditView(generic.BulkEditView):
-    queryset = Canvas.objects.annotate(node_count=Count('nodes'))
+    queryset = Canvas.objects.annotate(node_count=Count("nodes"))
     filterset = filtersets.CanvasFilterSet
     table = tables.CanvasTable
     form = forms.CanvasBulkEditForm
 
 
-@register_model_view(Canvas, 'bulk_delete', path='delete', detail=False)
+@register_model_view(Canvas, "bulk_delete", path="delete", detail=False)
 class CanvasBulkDeleteView(generic.BulkDeleteView):
-    queryset = Canvas.objects.annotate(node_count=Count('nodes'))
+    queryset = Canvas.objects.annotate(node_count=Count("nodes"))
     filterset = filtersets.CanvasFilterSet
     table = tables.CanvasTable
 
@@ -443,6 +504,7 @@ class CanvasBulkDeleteView(generic.BulkDeleteView):
 #
 # "Connections" tab on Device, VirtualMachine and Service (Phase 2)
 #
+
 
 def _member_services(obj):
     """
@@ -470,8 +532,11 @@ def _connection_q(obj):
 def _source_q(obj):
     """Q matching connections whose *source* is `obj` (or one of its services)."""
     q = Q(source_type=ContentType.objects.get_for_model(obj), source_id=obj.pk)
-    service_ids = _member_services(obj).values_list('pk')
-    return q | Q(source_type=ContentType.objects.get_for_model(Service), source_id__in=service_ids)
+    service_ids = _member_services(obj).values_list("pk")
+    return q | Q(
+        source_type=ContentType.objects.get_for_model(Service),
+        source_id__in=service_ids,
+    )
 
 
 def connection_count(obj):
@@ -484,47 +549,55 @@ class ObjectConnectionsView(generic.ObjectChildrenView):
     filterset = filtersets.ServiceConnectionFilterSet
     filterset_form = forms.ServiceConnectionFilterForm
     tab = ViewTab(
-        label=_('Connections'),
+        label=_("Connections"),
         badge=connection_count,
-        permission='netbox_service_canvas.view_serviceconnection',
+        permission="netbox_service_canvas.view_serviceconnection",
         weight=2100,
         hide_if_empty=True,
     )
 
     def get_children(self, request, parent):
-        return ServiceConnection.objects.restrict(request.user, 'view').filter(_connection_q(parent)).annotate(
-            relation=Case(
-                When(direction=ConnectionDirectionChoices.DIRECTION_BI, then=Value('bidirectional')),
-                When(_source_q(parent), then=Value('outgoing')),
-                default=Value('incoming'),
-                output_field=CharField(),
-            ),
-            hop_count=Count('hops'),
-        ).prefetch_related('source', 'target')
+        return (
+            ServiceConnection.objects.restrict(request.user, "view")
+            .filter(_connection_q(parent))
+            .annotate(
+                relation=Case(
+                    When(
+                        direction=ConnectionDirectionChoices.DIRECTION_BI,
+                        then=Value("bidirectional"),
+                    ),
+                    When(_source_q(parent), then=Value("outgoing")),
+                    default=Value("incoming"),
+                    output_field=CharField(),
+                ),
+                hop_count=Count("hops"),
+            )
+            .prefetch_related("source", "target")
+        )
 
 
-@register_model_view(Device, 'service_connections', path='service-connections')
+@register_model_view(Device, "service_connections", path="service-connections")
 class DeviceConnectionsView(ObjectConnectionsView):
     queryset = Device.objects.all()
 
 
-@register_model_view(VirtualMachine, 'service_connections', path='service-connections')
+@register_model_view(VirtualMachine, "service_connections", path="service-connections")
 class VirtualMachineConnectionsView(ObjectConnectionsView):
     queryset = VirtualMachine.objects.all()
 
 
-@register_model_view(Service, 'service_connections', path='service-connections')
+@register_model_view(Service, "service_connections", path="service-connections")
 class ServiceConnectionsView(ObjectConnectionsView):
     queryset = Service.objects.all()
 
 
-@register_model_view(Application, 'service_connections', path='connections')
+@register_model_view(Application, "service_connections", path="connections")
 class ApplicationConnectionsView(ObjectConnectionsView):
     queryset = Application.objects.all()
     tab = ViewTab(
-        label=_('Connections'),
+        label=_("Connections"),
         badge=connection_count,
-        permission='netbox_service_canvas.view_serviceconnection',
+        permission="netbox_service_canvas.view_serviceconnection",
         weight=600,
     )
 
@@ -533,22 +606,52 @@ class ApplicationConnectionsView(ObjectConnectionsView):
 # Canvas editor (Phase 3+)
 #
 
-@register_model_view(Canvas, 'editor', path='editor')
+
+@register_model_view(Canvas, "editor", path="editor")
 class CanvasEditorView(generic.ObjectView):
     """
     Hosts the React canvas editor. All data is loaded by the frontend through the REST API using the user's session,
     so permissions are enforced by the API; the flags passed here only control which UI elements are shown.
     """
+
     queryset = Canvas.objects.all()
-    template_name = 'netbox_service_canvas/canvas_editor.html'
+    template_name = "netbox_service_canvas/canvas_editor.html"
     tab = ViewTab(
-        label=_('Editor'),
+        label=_("Editor"),
         weight=50,
-        permission='netbox_service_canvas.view_canvas',
+        permission="netbox_service_canvas.view_canvas",
     )
 
     def get_extra_context(self, request, instance):
-        return {'editor_config': editor_config(request, instance)}
+        return {"editor_config": editor_config(request, instance)}
+
+
+def _extra_types(user):
+    """Sidebar entries for node types of optional plugins (see graph.register_optional_types)."""
+    result = []
+    if graph.DNS_RECORD in graph.MODELS and user.has_perm(
+        "netbox_vitalqip.view_dnsrecord"
+    ):
+        result.append(
+            {
+                "label": graph.DNS_RECORD,
+                "title": "DNS records",
+                "icon": "mdi-dns",
+                "list_url": reverse("plugins-api:netbox_vitalqip-api:dnsrecord-list"),
+            }
+        )
+    if graph.ENDPOINT in graph.MODELS and user.has_perm(
+        "netbox_endpoints.view_endpoint"
+    ):
+        result.append(
+            {
+                "label": graph.ENDPOINT,
+                "title": "Endpoints",
+                "icon": "mdi-cellphone-link",
+                "list_url": reverse("plugins-api:netbox_endpoints-api:endpoint-list"),
+            }
+        )
+    return result
 
 
 def editor_config(request, instance, preview=False):
@@ -557,57 +660,84 @@ def editor_config(request, instance, preview=False):
     sidebar and panels, for the preview on the canvas detail page.
     """
     user = request.user
-    can_change_canvas = Canvas.objects.restrict(user, 'change').filter(pk=instance.pk).exists()
+    can_change_canvas = (
+        Canvas.objects.restrict(user, "change").filter(pk=instance.pk).exists()
+    )
 
     def has(perm):
         return user.has_perm(perm)
 
     config = {
-        'canvas': {
-            'id': instance.pk,
-            'name': instance.name,
-            'site_id': instance.site_id,
-            'cluster_id': instance.cluster_id,
-            'footer': instance.footer(),
+        "canvas": {
+            "id": instance.pk,
+            "name": instance.name,
+            "site_id": instance.site_id,
+            "cluster_id": instance.cluster_id,
+            "footer": instance.footer(),
         },
-        'urls': {
-            'api': reverse('api-root'),
-            'plugin_api': reverse('plugins-api:netbox_service_canvas-api:api-root'),
-            'canvas': instance.get_absolute_url(),
+        "urls": {
+            "api": reverse("api-root"),
+            "plugin_api": reverse("plugins-api:netbox_service_canvas-api:api-root"),
+            "canvas": instance.get_absolute_url(),
         },
+        # Node types of other plugins that are installed: label, sidebar title, icon and REST list URL
+        'extra_types': _extra_types(user),
         'grid_size': get_plugin_config('netbox_service_canvas', 'grid_size'),
         # Active NetBox UI language (user preference); the editor ships English and German texts
         'language': get_language() or 'en',
         'edge_line_style': _edge_line_style(),
         # Connection protocols including FIELD_CHOICES extensions from the NetBox configuration
-        'protocols': [[value, str(label)] for value, label in ConnectionProtocolChoices],
-        'perms': {
-            'change_canvas': can_change_canvas,
-            'edit_layout': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
-                'add_canvasnode', 'change_canvasnode', 'delete_canvasnode',
-            )),
-            'edit_groups': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
-                'add_canvasgroup', 'change_canvasgroup', 'delete_canvasgroup',
-            )),
-            'add_connection': has('netbox_service_canvas.add_serviceconnection'),
-            'change_connection': has('netbox_service_canvas.change_serviceconnection'),
-            'delete_connection': has('netbox_service_canvas.delete_serviceconnection'),
-            'add_hop': has('netbox_service_canvas.add_connectionhop'),
-            'change_hop': has('netbox_service_canvas.change_connectionhop'),
-            'delete_hop': has('netbox_service_canvas.delete_connectionhop'),
-            'add_service': has('ipam.add_service'),
-            'change_service': has('ipam.change_service'),
-            'add_device': has('dcim.add_device'),
-            'add_virtualmachine': has('virtualization.add_virtualmachine'),
-            'add_application': has('netbox_service_canvas.add_application'),
-            'change_application': has('netbox_service_canvas.change_application'),
-            'edit_notes': can_change_canvas and all(has(f'netbox_service_canvas.{p}') for p in (
-                'add_canvasnote', 'change_canvasnote', 'delete_canvasnote',
-            )),
-            'add_revision': can_change_canvas and has('netbox_service_canvas.add_canvasrevision'),
+        "protocols": [
+            [value, str(label)] for value, label in ConnectionProtocolChoices
+        ],
+        "perms": {
+            "change_canvas": can_change_canvas,
+            "edit_layout": can_change_canvas
+            and all(
+                has(f"netbox_service_canvas.{p}")
+                for p in (
+                    "add_canvasnode",
+                    "change_canvasnode",
+                    "delete_canvasnode",
+                )
+            ),
+            "edit_groups": can_change_canvas
+            and all(
+                has(f"netbox_service_canvas.{p}")
+                for p in (
+                    "add_canvasgroup",
+                    "change_canvasgroup",
+                    "delete_canvasgroup",
+                )
+            ),
+            "add_connection": has("netbox_service_canvas.add_serviceconnection"),
+            "change_connection": has("netbox_service_canvas.change_serviceconnection"),
+            "delete_connection": has("netbox_service_canvas.delete_serviceconnection"),
+            "add_hop": has("netbox_service_canvas.add_connectionhop"),
+            "change_hop": has("netbox_service_canvas.change_connectionhop"),
+            "delete_hop": has("netbox_service_canvas.delete_connectionhop"),
+            "add_service": has("ipam.add_service"),
+            "change_service": has("ipam.change_service"),
+            "add_device": has("dcim.add_device"),
+            "add_virtualmachine": has("virtualization.add_virtualmachine"),
+            "add_application": has("netbox_service_canvas.add_application"),
+            "change_application": has("netbox_service_canvas.change_application"),
+            "edit_notes": can_change_canvas
+            and all(
+                has(f"netbox_service_canvas.{p}")
+                for p in (
+                    "add_canvasnote",
+                    "change_canvasnote",
+                    "delete_canvasnote",
+                )
+            ),
+            "add_revision": can_change_canvas
+            and has("netbox_service_canvas.add_canvasrevision"),
         },
-        'focus': request.GET.get('focus', ''),
+        "focus": request.GET.get("focus", ""),
     }
-    config['urls']['editor'] = reverse('plugins:netbox_service_canvas:canvas_editor', args=[instance.pk])
-    config['preview'] = preview
+    config["urls"]["editor"] = reverse(
+        "plugins:netbox_service_canvas:canvas_editor", args=[instance.pk]
+    )
+    config["preview"] = preview
     return config

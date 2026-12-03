@@ -764,3 +764,71 @@ describe('physical layer (cables)', () => {
     expect([...impact.direct].sort()).toEqual([SVC, VM, APP].sort());
   });
 });
+
+describe('DNS records', () => {
+  const ALIAS = 'netbox_vitalqip.dnsrecord:1';
+  const VIP1 = 'ipam.ipaddress:1';
+  const VIP2 = 'ipam.ipaddress:2';
+  const D1 = 'dcim.device:1';
+  const D2 = 'dcim.device:2';
+  const edges = (vip2Host: string, cables: Array<{ source: string; target: string }> = []) => ({
+    runs_on: [
+      { id: 'r1', source: VIP1, target: D1 },
+      { id: 'r2', source: VIP2, target: vip2Host },
+    ],
+    part_of: [],
+    flows: [],
+    cables: cables.map((c, i) => ({
+      id: `c${i}`, ...c, interfaces: [] as [string, string][], cable_ids: [], active: true, patched: false,
+    })),
+    member_of: [
+      { id: `resolves_to:${ALIAS}:${VIP1}`, source: ALIAS, target: VIP1 },
+      { id: `resolves_to:${ALIAS}:${VIP2}`, source: ALIAS, target: VIP2 },
+    ],
+  });
+
+  it('maps the label and is no network', () => {
+    expect(LABEL_TO_TYPE['netbox_vitalqip.dnsrecord']).toBe('dnsrecord');
+    expect(isNetworkKey(ALIAS)).toBe(false);
+  });
+
+  it('stays up while one of its VIPs works (GSLB)', () => {
+    const impact = computeImpact(D1, edges(D2));
+    expect(impactRole(impact, VIP1)).not.toBe('none');
+    expect(impactRole(impact, ALIAS)).toBe('none');
+  });
+
+  it('is unreachable once all its VIPs failed', () => {
+    const impact = computeImpact(D1, edges(D1));
+    expect(impact.unreachable.has(ALIAS)).toBe(true);
+  });
+
+  it('counts a VIP on an unreachable host as down', () => {
+    // D2 is only cabled to D1: it becomes unreachable, and so does VIP2
+    const impact = computeImpact(D1, edges(D2, [{ source: D1, target: D2 }]));
+    expect(impact.unreachable.has(VIP2)).toBe(true);
+    expect(impact.unreachable.has(ALIAS)).toBe(true);
+  });
+
+  it('never fails the VIPs when the alias is analysed', () => {
+    const impact = computeImpact(ALIAS, edges(D2));
+    expect(impactRole(impact, VIP1)).toBe('none');
+    expect(impactRole(impact, VIP2)).toBe('none');
+  });
+});
+
+describe('Endpoints', () => {
+  const EP = 'netbox_endpoints.endpoint:1';
+  const SW = 'dcim.device:1';
+  it('maps the label and is no network', () => {
+    expect(LABEL_TO_TYPE['netbox_endpoints.endpoint']).toBe('endpoint');
+    expect(isNetworkKey(EP)).toBe(false);
+  });
+  it('fails with the switch it is plugged into', () => {
+    const impact = computeImpact(SW, {
+      runs_on: [{ id: `runs_on:${EP}`, source: EP, target: SW }],
+      part_of: [], flows: [], cables: [], member_of: [],
+    });
+    expect(impactRole(impact, EP)).not.toBe('none');
+  });
+});

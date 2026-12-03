@@ -221,6 +221,9 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **Netze, VIPs und Leitungen**: Prefixes und VLANs lassen sich auf die Canvas legen. Ihre „Mitglied von“-Linien kommen
   aus NetBox (IP-Adressen im Prefix, Interfaces im VLAN), ein Netz wirkt so wie ein gemeinsamer Bus. IP-Adressen (zum
   Beispiel eine Load-Balancer-VIP) und Circuits sind Verbindungsendpunkte wie Hosts und Services.
+- **DNS-Records und Endpoints** (Badges, Telefone, PCs) als Knoten, wenn die Plugins von sieteunoseis
+  [netbox-vitalqip](https://github.com/sieteunoseis/netbox-vitalqip) und
+  [netbox-endpoints](https://github.com/sieteunoseis/netbox-endpoints) installiert sind.
 - **Redundanzgruppen**: Verbindungen in derselben Gruppe sind Alternativen, zum Beispiel ein primärer und ein
   Backup-Server. Die Impact-Analyse markiert die Quelle erst, wenn alle ausgefallen sind.
 - Protokolle umfassen SIP und MGCP, die Liste lässt sich über NetBox' `FIELD_CHOICES` erweitern.
@@ -354,7 +357,7 @@ Berechtigungen und den Changelog und greift nicht in den NetBox-Core ein.
 
 Viele der Funktionen oben, von Linienformen, Netzen, VIPs und Circuits bis zu Revisionen, YAML-, draw.io- und
 Excalidraw-Export, Rückgängig/Wiederholen und dem Dashboard-Widget, hat **[sieteunoseis](https://github.com/sieteunoseis)**
-im Fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) gebaut. Mit Version 0.6.0 sind sie in dieses
+im Fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) gebaut. Mit den Versionen 0.6.0 und 0.7.0 sind sie in dieses
 Plugin zurückgeflossen (siehe [#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)). Vielen Dank
 fürs Bauen und Teilen!
 

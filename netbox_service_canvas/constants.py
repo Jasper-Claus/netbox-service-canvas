@@ -6,6 +6,7 @@ from django.db.models import Q
 # and as queryset filters for ContentType selection in forms and serializers.
 #
 
+
 def _q(models):
     query = Q()
     for app_label, model in models:
@@ -13,56 +14,71 @@ def _q(models):
     return query
 
 
+# Endpoints of other plugins (netbox-endpoints: badges, phones, operator PCs, ...). Placed on a canvas and used as
+# connection endpoints only while that plugin is installed (see graph.MODELS); listed unconditionally so the
+# migration state does not depend on which plugins are installed.
+OPTIONAL_ENDPOINT_TYPES = (("netbox_endpoints", "endpoint"),)
+
 # Endpoints of a ServiceConnection
 CONNECTION_ENDPOINT_TYPES = (
-    ('ipam', 'service'),
-    ('dcim', 'device'),
-    ('virtualization', 'virtualmachine'),
-    ('netbox_service_canvas', 'application'),
-    ('ipam', 'ipaddress'),  # e.g. a load balancer VIP
-    ('circuits', 'circuit'),
-)
+    ("ipam", "service"),
+    ("dcim", "device"),
+    ("virtualization", "virtualmachine"),
+    ("netbox_service_canvas", "application"),
+    ("ipam", "ipaddress"),  # e.g. a load balancer VIP
+    ("circuits", "circuit"),
+) + OPTIONAL_ENDPOINT_TYPES
 CONNECTION_ENDPOINT_MODELS = _q(CONNECTION_ENDPOINT_TYPES)
 
 # Intermediate stations ("via") of a ServiceConnection
 HOP_OBJECT_TYPES = (
-    ('ipam', 'service'),
-    ('dcim', 'interface'),
-    ('virtualization', 'vminterface'),
-    ('ipam', 'vlan'),
-    ('ipam', 'vrf'),
-    ('ipam', 'prefix'),
-    ('ipam', 'ipaddress'),
-    ('vpn', 'tunnel'),
-    ('dcim', 'device'),
-    ('virtualization', 'virtualmachine'),
-    ('circuits', 'circuit'),
+    ("ipam", "service"),
+    ("dcim", "interface"),
+    ("virtualization", "vminterface"),
+    ("ipam", "vlan"),
+    ("ipam", "vrf"),
+    ("ipam", "prefix"),
+    ("ipam", "ipaddress"),
+    ("vpn", "tunnel"),
+    ("dcim", "device"),
+    ("virtualization", "virtualmachine"),
+    ("circuits", "circuit"),
 )
 HOP_OBJECT_MODELS = _q(HOP_OBJECT_TYPES)
 
 # Networks that can be placed on a canvas. They are not connection endpoints: their edges ("member of") are derived
 # from IP addresses, interface VLANs and Prefix.vlan.
 NETWORK_NODE_TYPES = (
-    ('ipam', 'prefix'),
-    ('ipam', 'vlan'),
+    ("ipam", "prefix"),
+    ("ipam", "vlan"),
 )
 
 # Other canvases, placed as "portal" nodes: click to open; connections to objects that are only on the linked canvas are
 # drawn to the portal (derived, never stored)
-CANVAS_LINK_TYPES = (
-    ('netbox_service_canvas', 'canvas'),
-)
+CANVAS_LINK_TYPES = (("netbox_service_canvas", "canvas"),)
+
+# Objects of other plugins, placed only while that plugin is installed (see graph.MODELS): DNS records of
+# netbox-vitalqip, linked by derived "resolves to" edges to the IP addresses (VIPs) they point at, and the endpoints
+# above. Listed here unconditionally so the migration state does not depend on which plugins are installed.
+OPTIONAL_NODE_TYPES = (("netbox_vitalqip", "dnsrecord"),) + OPTIONAL_ENDPOINT_TYPES
 
 # Objects that can be placed on a canvas
-CANVAS_NODE_TYPES = CONNECTION_ENDPOINT_TYPES + NETWORK_NODE_TYPES + CANVAS_LINK_TYPES
+CANVAS_NODE_TYPES = tuple(
+    dict.fromkeys(
+        CONNECTION_ENDPOINT_TYPES
+        + NETWORK_NODE_TYPES
+        + CANVAS_LINK_TYPES
+        + OPTIONAL_NODE_TYPES
+    )
+)
 CANVAS_NODE_MODELS = _q(CANVAS_NODE_TYPES)
 
 # Shapes of connection lines in the editor (stored per connection in Canvas.edge_styles; default from the
 # plugin setting `edge_line_style`). Mirrors LINE_SHAPES in frontend/src/choices.ts.
-EDGE_LINE_STYLES = ('curved', 'straight', 'step')
+EDGE_LINE_STYLES = ("curved", "straight", "step")
 
 # Sides of a box a connection line can attach to (Canvas.edge_styles "from"/"to"; unset = the side facing the other box)
-EDGE_SIDES = ('top', 'right', 'bottom', 'left')
+EDGE_SIDES = ("top", "right", "bottom", "left")
 
 PORT_MIN = 1
 PORT_MAX = 65535

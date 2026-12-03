@@ -1,13 +1,14 @@
 import type { Side } from './ends';
 
 export type ObjType =
-  | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit' | 'canvas';
+  | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit' | 'canvas'
+  | 'dnsrecord' | 'endpoint';
 
 /** Object types that are networks: placed like other objects, linked by derived "member of" edges only. */
 export const NETWORK_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan']);
 
-/** Node types that cannot be connection endpoints: networks and links to other canvases. */
-export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan', 'canvas']);
+/** Node types that cannot be connection endpoints: networks, links to other canvases and DNS records. */
+export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan', 'canvas', 'dnsrecord']);
 
 export interface Status {
   value: string;
@@ -77,6 +78,10 @@ export interface ObjectDescriptor {
   manufacturer?: string;
   /** Links to other canvases: their detail page and how many nodes they hold. */
   canvas_link?: { detail_url: string; node_count: number | null };
+  /** DNS records (netbox-vitalqip): record type, target host/address and the IP addresses the name resolves to. */
+  dns_record?: { rr_type: string; target: string; ip_keys: string[] };
+  /** Endpoints (netbox-endpoints): MAC address, wired/wireless and the switch port of a wired one. */
+  endpoint?: { mac_address: string; connection_type: string; interface: string };
   /** VMs and IP addresses: key of the device/VM they run on (VM pinned to a device, IP on an interface), if any. */
   host_key?: string | null;
 }
@@ -180,7 +185,10 @@ export interface PartOf {
   target: string; // application key
 }
 
-/** A device/VM in a prefix or VLAN (from its IP addresses or interface VLANs), or a prefix assigned to a VLAN. */
+/**
+ * A device/VM in a prefix or VLAN (from its IP addresses or interface VLANs), a prefix assigned to a VLAN, or a DNS
+ * alias and an IP address it resolves to (id "resolves_to:…").
+ */
 export interface MemberOf {
   id: string;
   source: string; // device, VM or prefix key
@@ -286,6 +294,16 @@ export interface EditorConfig {
   focus: string;
   /** NetBox UI language of the user, e.g. "en" or "de". Older configs may not have it. */
   language?: string;
+  /** Node types of other installed plugins (sidebar tabs). Older backends do not send it. */
+  extra_types?: ExtraType[];
+}
+
+export interface ExtraType {
+  label: string;
+  title: string;
+  icon: string;
+  /** Absolute REST list URL */
+  list_url: string;
 }
 
 /** Layout state as stored by the backend (x/y relative to the group if a node belongs to one). */

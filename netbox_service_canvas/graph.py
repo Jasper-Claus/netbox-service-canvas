@@ -6,200 +6,277 @@ IP addresses and interface VLANs of the devices/VMs ("member of").
 
 Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 """
-from collections import defaultdict
 
-from django.contrib.contenttypes.models import ContentType
-from django.db.models import Count, Q
-from django.urls import reverse
+from collections import defaultdict
 
 from circuits.models import Circuit
 from dcim.models import Device, Interface
+from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
+from django.db.models import Count, Q
+from django.urls import reverse
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, IPAddress, Prefix, Service
 from virtualization.models import VirtualMachine, VMInterface
 
 from .compat import service_ports
 from .icons import device_icon, vm_icon
-from .constants import CANVAS_NODE_TYPES
 from .models import Application, Canvas, CanvasNode, ServiceConnection
 
 MODELS = {
-    'dcim.device': Device,
-    'virtualization.virtualmachine': VirtualMachine,
-    'ipam.service': Service,
-    'netbox_service_canvas.application': Application,
-    'ipam.prefix': Prefix,
-    'ipam.vlan': VLAN,
-    'ipam.ipaddress': IPAddress,
-    'circuits.circuit': Circuit,
-    'netbox_service_canvas.canvas': Canvas,
+    "dcim.device": Device,
+    "virtualization.virtualmachine": VirtualMachine,
+    "ipam.service": Service,
+    "netbox_service_canvas.application": Application,
+    "ipam.prefix": Prefix,
+    "ipam.vlan": VLAN,
+    "ipam.ipaddress": IPAddress,
+    "circuits.circuit": Circuit,
+    "netbox_service_canvas.canvas": Canvas,
 }
 NODE_TYPE = {
-    'dcim.device': 'device',
-    'virtualization.virtualmachine': 'virtualmachine',
-    'ipam.service': 'service',
-    'netbox_service_canvas.application': 'application',
-    'ipam.prefix': 'prefix',
-    'ipam.vlan': 'vlan',
-    'ipam.ipaddress': 'ipaddress',
-    'circuits.circuit': 'circuit',
-    'netbox_service_canvas.canvas': 'canvas',
+    "dcim.device": "device",
+    "virtualization.virtualmachine": "virtualmachine",
+    "ipam.service": "service",
+    "netbox_service_canvas.application": "application",
+    "ipam.prefix": "prefix",
+    "ipam.vlan": "vlan",
+    "ipam.ipaddress": "ipaddress",
+    "circuits.circuit": "circuit",
+    "netbox_service_canvas.canvas": "canvas",
 }
-APPLICATION = 'netbox_service_canvas.application'
-SERVICE = 'ipam.service'
-PREFIX = 'ipam.prefix'
-VLAN_LABEL = 'ipam.vlan'
-DEVICE = 'dcim.device'
-VM = 'virtualization.virtualmachine'
-IP_LABEL = 'ipam.ipaddress'
-CIRCUIT = 'circuits.circuit'
-CANVAS_LABEL = 'netbox_service_canvas.canvas'
+APPLICATION = "netbox_service_canvas.application"
+SERVICE = "ipam.service"
+PREFIX = "ipam.prefix"
+VLAN_LABEL = "ipam.vlan"
+DEVICE = "dcim.device"
+VM = "virtualization.virtualmachine"
+IP_LABEL = "ipam.ipaddress"
+CIRCUIT = "circuits.circuit"
+CANVAS_LABEL = "netbox_service_canvas.canvas"
+DNS_RECORD = "netbox_vitalqip.dnsrecord"
+ENDPOINT = "netbox_endpoints.endpoint"
+
+
+def register_optional_types():
+    """
+    Node types of optional plugins, only usable while the plugin is installed (called from the plugin's ready()).
+    """
+    if apps.is_installed("netbox_vitalqip"):
+        try:
+            MODELS[DNS_RECORD] = apps.get_model("netbox_vitalqip", "DnsRecord")
+            NODE_TYPE[DNS_RECORD] = "dnsrecord"
+        except LookupError:  # netbox-vitalqip older than 0.3.0
+            pass
+    if apps.is_installed("netbox_endpoints"):
+        try:
+            MODELS[ENDPOINT] = apps.get_model("netbox_endpoints", "Endpoint")
+            NODE_TYPE[ENDPOINT] = "endpoint"
+        except LookupError:
+            pass
+
+
+def node_labels():
+    """The "app.model" labels that can be placed on a canvas right now (optional plugins included if installed)."""
+    return set(MODELS)
+
+
 # Interface models an IP address can be assigned to, with the field pointing to their host
-INTERFACE_HOSTS = {'dcim.interface': (DEVICE, 'device_id'), 'virtualization.vminterface': (VM, 'virtual_machine_id')}
+INTERFACE_HOSTS = {
+    "dcim.interface": (DEVICE, "device_id"),
+    "virtualization.vminterface": (VM, "virtual_machine_id"),
+}
 
 
 def _visible(queryset, user):
     """Objects `user` may view; `user=None` means unrestricted (only used for a canvas's public share image)."""
-    return queryset if user is None else queryset.restrict(user, 'view')
+    return queryset if user is None else queryset.restrict(user, "view")
 
 
 def make_key(label, pk):
-    return f'{label}:{pk}'
+    return f"{label}:{pk}"
 
 
 def ct_label(ct):
-    return f'{ct.app_label}.{ct.model}'
+    return f"{ct.app_label}.{ct.model}"
 
 
 def parse_keys(raw_keys):
     """
     Parse "app.model:pk" strings into {label: {pk, ...}}. Invalid or unsupported keys are ignored.
     """
-    allowed = {f'{app}.{model}' for app, model in CANVAS_NODE_TYPES}
+    allowed = node_labels()
     result = defaultdict(set)
     for raw in raw_keys:
-        for key in str(raw).split(','):
-            label, _, pk = key.strip().partition(':')
+        for key in str(raw).split(","):
+            label, _, pk = key.strip().partition(":")
             if label in allowed and pk.isdigit():
                 result[label].add(int(pk))
     return result
 
 
 def _status(obj):
-    if not hasattr(obj, 'get_status_color'):
+    if not hasattr(obj, "get_status_color"):
         return None
     return {
-        'value': obj.status,
-        'label': str(obj.get_status_display()),
-        'color': obj.get_status_color(),
+        "value": obj.status,
+        "label": str(obj.get_status_display()),
+        "color": obj.get_status_color(),
     }
 
 
 def _primary_ip(obj):
-    ip = getattr(obj, 'primary_ip', None)
+    ip = getattr(obj, "primary_ip", None)
     return str(ip.address.ip) if ip else None
 
 
 def describe(obj, label=None):
     label = label or obj._meta.label_lower
     data = {
-        'key': make_key(label, obj.pk),
-        'type': NODE_TYPE[label],
-        'id': obj.pk,
-        'name': getattr(obj, 'name', None) or str(obj),
-        'url': obj.get_absolute_url(),
-        'status': None,
-        'primary_ip': None,
-        'subtitle': '',
+        "key": make_key(label, obj.pk),
+        "type": NODE_TYPE[label],
+        "id": obj.pk,
+        "name": getattr(obj, "name", None) or str(obj),
+        "url": obj.get_absolute_url(),
+        "status": None,
+        "primary_ip": None,
+        "subtitle": "",
     }
-    if label == 'dcim.device':
-        data['status'] = _status(obj)
-        data['primary_ip'] = _primary_ip(obj)
+    if label == "dcim.device":
+        data["status"] = _status(obj)
+        data["primary_ip"] = _primary_ip(obj)
         role = str(obj.role) if obj.role_id else str(obj.device_type)
-        manufacturer = obj.device_type.manufacturer.name if obj.device_type_id else ''
-        data['subtitle'] = ' · '.join(x for x in (manufacturer, role) if x)
-        data['icon'] = device_icon(obj)
-        data['manufacturer'] = manufacturer
-    elif label == 'virtualization.virtualmachine':
-        data['status'] = _status(obj)
-        data['primary_ip'] = _primary_ip(obj)
-        data['subtitle'] = str(obj.cluster) if obj.cluster_id else ''
-        data['icon'] = vm_icon(obj)
+        manufacturer = obj.device_type.manufacturer.name if obj.device_type_id else ""
+        data["subtitle"] = " · ".join(x for x in (manufacturer, role) if x)
+        data["icon"] = device_icon(obj)
+        data["manufacturer"] = manufacturer
+    elif label == "virtualization.virtualmachine":
+        data["status"] = _status(obj)
+        data["primary_ip"] = _primary_ip(obj)
+        data["subtitle"] = str(obj.cluster) if obj.cluster_id else ""
+        data["icon"] = vm_icon(obj)
         # The device the VM is pinned to (optional in NetBox), used for "runs on" and impact analysis
-        data['host_key'] = make_key('dcim.device', obj.device_id) if obj.device_id else None
-    elif label == 'ipam.service':
+        data["host_key"] = (
+            make_key("dcim.device", obj.device_id) if obj.device_id else None
+        )
+    elif label == "ipam.service":
         parent = obj.parent
-        parent_label = obj.parent_object_type.app_label + '.' + obj.parent_object_type.model
-        data['status'] = _status(parent) if parent is not None else None  # services inherit the parent's status
-        data['subtitle'] = str(parent) if parent is not None else ''
-        ports = service_ports(obj)  # NetBox 4.7 stores port_mappings, older versions protocol/ports
-        data['service'] = {
-            'protocol': ports['protocol'],
-            'protocol_label': ports['protocol_label'],
-            'ports': ports['ports'],
-            'ports_label': ports['label'],
-            'multi_protocol': ports['multi_protocol'],
-            'parent_key': make_key(parent_label, obj.parent_object_id),
-            'parent_type': parent_label,
-            'parent_name': str(parent) if parent is not None else '',
+        parent_label = (
+            obj.parent_object_type.app_label + "." + obj.parent_object_type.model
+        )
+        data["status"] = (
+            _status(parent) if parent is not None else None
+        )  # services inherit the parent's status
+        data["subtitle"] = str(parent) if parent is not None else ""
+        ports = service_ports(
+            obj
+        )  # NetBox 4.7 stores port_mappings, older versions protocol/ports
+        data["service"] = {
+            "protocol": ports["protocol"],
+            "protocol_label": ports["protocol_label"],
+            "ports": ports["ports"],
+            "ports_label": ports["label"],
+            "multi_protocol": ports["multi_protocol"],
+            "parent_key": make_key(parent_label, obj.parent_object_id),
+            "parent_type": parent_label,
+            "parent_name": str(parent) if parent is not None else "",
         }
     elif label == APPLICATION:
-        data['status'] = _status(obj)
+        data["status"] = _status(obj)
         service_ids = [s.pk for s in obj.services.all()]  # prefetched
-        data['subtitle'] = obj.version
-        data['application'] = {
-            'version': obj.version,
-            'icon': obj.icon,
-            'web_url': obj.web_url,
-            'description': obj.description,
-            'service_keys': [make_key(SERVICE, pk) for pk in sorted(service_ids)],
+        data["subtitle"] = obj.version
+        data["application"] = {
+            "version": obj.version,
+            "icon": obj.icon,
+            "web_url": obj.web_url,
+            "description": obj.description,
+            "service_keys": [make_key(SERVICE, pk) for pk in sorted(service_ids)],
         }
     elif label == PREFIX:
-        data['status'] = _status(obj)
-        data['name'] = str(obj.prefix)
-        data['subtitle'] = ' · '.join(str(x) for x in (obj.vrf, obj.vlan, obj.description) if x)
-        data['network'] = {
-            'vrf': str(obj.vrf) if obj.vrf_id else None,
-            'vlan_key': make_key(VLAN_LABEL, obj.vlan_id) if obj.vlan_id else None,
-            'vid': None,
+        data["status"] = _status(obj)
+        data["name"] = str(obj.prefix)
+        data["subtitle"] = " · ".join(
+            str(x) for x in (obj.vrf, obj.vlan, obj.description) if x
+        )
+        data["network"] = {
+            "vrf": str(obj.vrf) if obj.vrf_id else None,
+            "vlan_key": make_key(VLAN_LABEL, obj.vlan_id) if obj.vlan_id else None,
+            "vid": None,
         }
     elif label == VLAN_LABEL:
-        data['status'] = _status(obj)
-        data['subtitle'] = ' · '.join(
-            str(x) for x in (f'VLAN {obj.vid}', obj.group or obj.site, obj.description) if x
+        data["status"] = _status(obj)
+        data["subtitle"] = " · ".join(
+            str(x)
+            for x in (f"VLAN {obj.vid}", obj.group or obj.site, obj.description)
+            if x
         )
-        data['network'] = {'vrf': None, 'vlan_key': None, 'vid': obj.vid}
+        data["network"] = {"vrf": None, "vlan_key": None, "vid": obj.vid}
     elif label == IP_LABEL:
-        data['status'] = _status(obj)
-        data['name'] = str(obj.address)
-        data['subtitle'] = ' · '.join(str(x) for x in (obj.dns_name, obj.description) if x)
+        data["status"] = _status(obj)
+        data["name"] = str(obj.address)
+        data["subtitle"] = " · ".join(
+            str(x) for x in (obj.dns_name, obj.description) if x
+        )
         iface = obj.assigned_object
         host = None
         if iface is not None and obj.assigned_object_type_id:
-            host_label, host_field = INTERFACE_HOSTS.get(ct_label(obj.assigned_object_type), (None, None))
+            host_label, host_field = INTERFACE_HOSTS.get(
+                ct_label(obj.assigned_object_type), (None, None)
+            )
             if host_label:
                 host = make_key(host_label, getattr(iface, host_field))
         # The device/VM the address is configured on ("runs on" and impact analysis, like a pinned VM)
-        data['host_key'] = host
-        data['ip'] = {
-            'role': obj.role or '',
-            'role_label': str(obj.get_role_display()) if obj.role else '',
-            'dns_name': obj.dns_name,
-            'vrf': str(obj.vrf) if obj.vrf_id else None,
-            'vrf_id': obj.vrf_id,
-            'interface': str(iface) if iface is not None else '',
+        data["host_key"] = host
+        data["ip"] = {
+            "role": obj.role or "",
+            "role_label": str(obj.get_role_display()) if obj.role else "",
+            "dns_name": obj.dns_name,
+            "vrf": str(obj.vrf) if obj.vrf_id else None,
+            "vrf_id": obj.vrf_id,
+            "interface": str(iface) if iface is not None else "",
         }
     elif label == CIRCUIT:
-        data['status'] = _status(obj)
-        data['name'] = obj.cid
-        data['subtitle'] = ' · '.join(str(x) for x in (obj.provider, obj.type, obj.description) if x)
+        data["status"] = _status(obj)
+        data["name"] = obj.cid
+        data["subtitle"] = " · ".join(
+            str(x) for x in (obj.provider, obj.type, obj.description) if x
+        )
+    elif label == ENDPOINT:
+        iface = obj.connected_interface
+        data["status"] = _status(obj)
+        data["primary_ip"] = _primary_ip(obj)
+        data["subtitle"] = " · ".join(
+            str(x) for x in (obj.endpoint_type, obj.site, iface) if x
+        )
+        data["endpoint"] = {
+            "mac_address": obj.mac_address,
+            "connection_type": obj.connection_type,
+            "interface": f"{iface.name}@{iface.device}" if iface is not None else "",
+        }
+        # The switch it is plugged into: "runs on" line, and the endpoint fails with the switch
+        data["host_key"] = (
+            make_key(DEVICE, iface.device_id) if iface is not None else None
+        )
+    elif label == DNS_RECORD:
+        ip_pks = sorted(ip.pk for ip in obj.ip_addresses.all())  # prefetched
+        data["subtitle"] = (
+            " ".join(x for x in (obj.rr_type, obj.target or obj.value) if x)
+            or obj.description
+        )
+        data["dns_record"] = {
+            "rr_type": obj.rr_type,
+            "target": obj.target,
+            "ip_keys": [make_key(IP_LABEL, pk) for pk in ip_pks],
+        }
     elif label == CANVAS_LABEL:
         # A link to another canvas: "open" goes to its editor
-        data['url'] = reverse('plugins:netbox_service_canvas:canvas_editor', args=[obj.pk])
-        data['subtitle'] = obj.description or (str(obj.site) if obj.site_id else '')
-        data['canvas_link'] = {
-            'detail_url': obj.get_absolute_url(),
-            'node_count': getattr(obj, 'node_count', None),
+        data["url"] = reverse(
+            "plugins:netbox_service_canvas:canvas_editor", args=[obj.pk]
+        )
+        data["subtitle"] = obj.description or (str(obj.site) if obj.site_id else "")
+        data["canvas_link"] = {
+            "detail_url": obj.get_absolute_url(),
+            "node_count": getattr(obj, "node_count", None),
         }
     return data
 
@@ -213,65 +290,89 @@ def fetch_objects(user, keys_by_label):
         if not pks:
             continue
         qs = _visible(MODELS[label].objects.all(), user).filter(pk__in=pks)
-        if label == 'dcim.device':
-            qs = qs.select_related('role', 'device_type__manufacturer', 'platform', 'primary_ip4', 'primary_ip6')
-        elif label == 'virtualization.virtualmachine':
-            qs = qs.select_related('cluster', 'platform', 'primary_ip4', 'primary_ip6')
-        elif label == 'ipam.service':
-            qs = qs.select_related('parent_object_type').prefetch_related('parent')
+        if label == "dcim.device":
+            qs = qs.select_related(
+                "role",
+                "device_type__manufacturer",
+                "platform",
+                "primary_ip4",
+                "primary_ip6",
+            )
+        elif label == "virtualization.virtualmachine":
+            qs = qs.select_related("cluster", "platform", "primary_ip4", "primary_ip6")
+        elif label == "ipam.service":
+            qs = qs.select_related("parent_object_type").prefetch_related("parent")
         elif label == APPLICATION:
-            qs = qs.prefetch_related('services')
+            qs = qs.prefetch_related("services")
         elif label == PREFIX:
-            qs = qs.select_related('vrf', 'vlan')
+            qs = qs.select_related("vrf", "vlan")
         elif label == VLAN_LABEL:
-            qs = qs.select_related('site', 'group')
+            qs = qs.select_related("site", "group")
         elif label == IP_LABEL:
-            qs = qs.select_related('vrf', 'assigned_object_type').prefetch_related('assigned_object')
+            qs = qs.select_related("vrf", "assigned_object_type").prefetch_related(
+                "assigned_object"
+            )
         elif label == CIRCUIT:
-            qs = qs.select_related('provider', 'type')
+            qs = qs.select_related("provider", "type")
         elif label == CANVAS_LABEL:
-            qs = qs.select_related('site').annotate(node_count=Count('nodes'))
+            qs = qs.select_related("site").annotate(node_count=Count("nodes"))
+        elif label == DNS_RECORD:
+            qs = qs.prefetch_related("ip_addresses")
+        elif label == ENDPOINT:
+            qs = qs.select_related(
+                "endpoint_type",
+                "site",
+                "primary_ip4",
+                "primary_ip6",
+                "connected_interface__device",
+            )
         for obj in qs:
             objects[make_key(label, obj.pk)] = obj
     return objects
 
 
 def describe_keys(user, keys_by_label):
-    return {key: describe(obj) for key, obj in fetch_objects(user, keys_by_label).items()}
+    return {
+        key: describe(obj) for key, obj in fetch_objects(user, keys_by_label).items()
+    }
 
 
 def _endpoint_filter(keys_by_label, prefix):
     q = Q()
     for label, pks in keys_by_label.items():
         if pks:
-            app_label, model = label.split('.')
-            q |= Q(**{
-                f'{prefix}_type__app_label': app_label,
-                f'{prefix}_type__model': model,
-                f'{prefix}_id__in': pks,
-            })
+            app_label, model = label.split(".")
+            q |= Q(
+                **{
+                    f"{prefix}_type__app_label": app_label,
+                    f"{prefix}_type__model": model,
+                    f"{prefix}_id__in": pks,
+                }
+            )
     return q
 
 
 def connection_data(conn):
     return {
-        'id': conn.pk,
-        'source': make_key(ct_label(conn.source_type), conn.source_id),
-        'target': make_key(ct_label(conn.target_type), conn.target_id),
-        'direction': conn.direction,
-        'protocol': conn.protocol,
-        'protocol_label': str(conn.get_protocol_display()),
-        'port': conn.port,
-        'status': conn.status,
-        'status_label': str(conn.get_status_display()),
-        'kind': conn.kind,
-        'data_description': conn.data_description,
-        'redundancy_group': conn.redundancy_group,
-        'description': conn.description,
-        'hop_count': getattr(conn, 'hop_count', None),
+        "id": conn.pk,
+        "source": make_key(ct_label(conn.source_type), conn.source_id),
+        "target": make_key(ct_label(conn.target_type), conn.target_id),
+        "direction": conn.direction,
+        "protocol": conn.protocol,
+        "protocol_label": str(conn.get_protocol_display()),
+        "port": conn.port,
+        "status": conn.status,
+        "status_label": str(conn.get_status_display()),
+        "kind": conn.kind,
+        "data_description": conn.data_description,
+        "redundancy_group": conn.redundancy_group,
+        "description": conn.description,
+        "hop_count": getattr(conn, "hop_count", None),
         # Objects the connection passes through; if one of them fails, the connection breaks (impact analysis)
-        'hop_keys': [make_key(ct_label(h.object_type), h.object_id) for h in conn.hops.all()],
-        'url': conn.get_absolute_url(),
+        "hop_keys": [
+            make_key(ct_label(h.object_type), h.object_id) for h in conn.hops.all()
+        ],
+        "url": conn.get_absolute_url(),
     }
 
 
@@ -280,7 +381,7 @@ def _far_interfaces(path):
     iface_ct = ContentType.objects.get_for_model(Interface).pk
     result = []
     for node in (path or [[]])[-1]:
-        ct_id, _, obj_id = str(node).partition(':')
+        ct_id, _, obj_id = str(node).partition(":")
         if ct_id.isdigit() and obj_id.isdigit() and int(ct_id) == iface_ct:
             result.append(int(obj_id))
     return result
@@ -288,11 +389,11 @@ def _far_interfaces(path):
 
 def _cable_ids(path):
     """Cable pks along a cable path (every second step of the path holds the cables)."""
-    cable_ct = ContentType.objects.get_by_natural_key('dcim', 'cable').pk
+    cable_ct = ContentType.objects.get_by_natural_key("dcim", "cable").pk
     result = []
     for step in (path or [])[1::2]:
         for node in step:
-            ct_id, _, obj_id = str(node).partition(':')
+            ct_id, _, obj_id = str(node).partition(":")
             if ct_id.isdigit() and obj_id.isdigit() and int(ct_id) == cable_ct:
                 result.append(int(obj_id))
     return result
@@ -306,15 +407,21 @@ def cable_links(user, device_pks):
     """
     if not device_pks:
         return []
-    rows = list(_visible(Interface.objects.all(), user).filter(
-        device_id__in=device_pks, _path__isnull=False, _path__is_complete=True,
-    ).values_list('pk', 'name', 'device_id', '_path__path', '_path__is_active'))
+    rows = list(
+        _visible(Interface.objects.all(), user)
+        .filter(
+            device_id__in=device_pks,
+            _path__isnull=False,
+            _path__is_complete=True,
+        )
+        .values_list("pk", "name", "device_id", "_path__path", "_path__is_active")
+    )
     far_pks = {pk for row in rows for pk in _far_interfaces(row[3])}
     far = {
         pk: (name, device_id)
-        for pk, name, device_id in _visible(Interface.objects.all(), user).filter(pk__in=far_pks).values_list(
-            'pk', 'name', 'device_id'
-        )
+        for pk, name, device_id in _visible(Interface.objects.all(), user)
+        .filter(pk__in=far_pks)
+        .values_list("pk", "name", "device_id")
     }
 
     links = {}
@@ -332,21 +439,26 @@ def cable_links(user, device_pks):
                 a, b = (device_id, name), (far_device, far_name)
             else:
                 a, b = (far_device, far_name), (device_id, name)
-            link = links.setdefault((a[0], b[0]), {
-                'id': f'cable:{a[0]}-{b[0]}',
-                'source': make_key('dcim.device', a[0]),
-                'target': make_key('dcim.device', b[0]),
-                'interfaces': [],
-                'cable_ids': [],
-                'active': True,
-            })
-            link['interfaces'].append([a[1], b[1]])
-            link['cable_ids'].extend(c for c in _cable_ids(path) if c not in link['cable_ids'])
-            link['active'] = link['active'] and bool(active)
+            link = links.setdefault(
+                (a[0], b[0]),
+                {
+                    "id": f"cable:{a[0]}-{b[0]}",
+                    "source": make_key("dcim.device", a[0]),
+                    "target": make_key("dcim.device", b[0]),
+                    "interfaces": [],
+                    "cable_ids": [],
+                    "active": True,
+                },
+            )
+            link["interfaces"].append([a[1], b[1]])
+            link["cable_ids"].extend(
+                c for c in _cable_ids(path) if c not in link["cable_ids"]
+            )
+            link["active"] = link["active"] and bool(active)
     for link in links.values():
-        link['interfaces'].sort()
-        link['patched'] = len(link['cable_ids']) > len(link['interfaces'])
-    return sorted(links.values(), key=lambda link: link['id'])
+        link["interfaces"].sort()
+        link["patched"] = len(link["cable_ids"]) > len(link["interfaces"])
+    return sorted(links.values(), key=lambda link: link["id"])
 
 
 def _prefix_matches(prefix, address, vrf_id):
@@ -361,17 +473,29 @@ def _prefix_matches(prefix, address, vrf_id):
 def _host_ips(user, keys_by_label):
     """(member key, IP address, VRF id) for every IP address on an interface of the given devices/VMs."""
     result = []
-    for label, iface_model, host_field in ((DEVICE, Interface, 'device_id'), (VM, VMInterface, 'virtual_machine_id')):
+    for label, iface_model, host_field in (
+        (DEVICE, Interface, "device_id"),
+        (VM, VMInterface, "virtual_machine_id"),
+    ):
         pks = keys_by_label.get(label)
         if not pks:
             continue
-        hosts = dict(iface_model.objects.filter(**{f'{host_field}__in': pks}).values_list('pk', host_field))
+        hosts = dict(
+            iface_model.objects.filter(**{f"{host_field}__in": pks}).values_list(
+                "pk", host_field
+            )
+        )
         if not hosts:
             continue
         ct = ContentType.objects.get_for_model(iface_model)
-        for address, vrf_id, iface_id in _visible(IPAddress.objects.all(), user).filter(
-            assigned_object_type=ct, assigned_object_id__in=hosts,
-        ).values_list('address', 'vrf_id', 'assigned_object_id'):
+        for address, vrf_id, iface_id in (
+            _visible(IPAddress.objects.all(), user)
+            .filter(
+                assigned_object_type=ct,
+                assigned_object_id__in=hosts,
+            )
+            .values_list("address", "vrf_id", "assigned_object_id")
+        ):
             result.append((make_key(label, hosts[iface_id]), address, vrf_id))
     return result
 
@@ -379,14 +503,21 @@ def _host_ips(user, keys_by_label):
 def _host_vlans(keys_by_label, vlan_pks):
     """(member key, VLAN pk) for the given devices/VMs whose interfaces carry one of `vlan_pks` (untagged or tagged)."""
     result = set()
-    for label, iface_model, host_field in ((DEVICE, Interface, 'device_id'), (VM, VMInterface, 'virtual_machine_id')):
+    for label, iface_model, host_field in (
+        (DEVICE, Interface, "device_id"),
+        (VM, VMInterface, "virtual_machine_id"),
+    ):
         pks = keys_by_label.get(label)
         if not pks:
             continue
-        ifaces = iface_model.objects.filter(**{f'{host_field}__in': pks})
-        for host, vlan in ifaces.filter(untagged_vlan_id__in=vlan_pks).values_list(host_field, 'untagged_vlan_id'):
+        ifaces = iface_model.objects.filter(**{f"{host_field}__in": pks})
+        for host, vlan in ifaces.filter(untagged_vlan_id__in=vlan_pks).values_list(
+            host_field, "untagged_vlan_id"
+        ):
             result.add((make_key(label, host), vlan))
-        for host, vlan in ifaces.filter(tagged_vlans__in=vlan_pks).values_list(host_field, 'tagged_vlans'):
+        for host, vlan in ifaces.filter(tagged_vlans__in=vlan_pks).values_list(
+            host_field, "tagged_vlans"
+        ):
             result.add((make_key(label, host), vlan))
     return result
 
@@ -403,14 +534,18 @@ def member_of_edges(user, keys_by_label, objects):
     """
     prefix_keys = (make_key(PREFIX, pk) for pk in keys_by_label.get(PREFIX, ()))
     prefixes = [objects[key] for key in prefix_keys if key in objects]
-    vlan_pks = {pk for pk in keys_by_label.get(VLAN_LABEL, ()) if make_key(VLAN_LABEL, pk) in objects}
+    vlan_pks = {
+        pk
+        for pk in keys_by_label.get(VLAN_LABEL, ())
+        if make_key(VLAN_LABEL, pk) in objects
+    }
     ip_keys = (make_key(IP_LABEL, pk) for pk in keys_by_label.get(IP_LABEL, ()))
     objects_ips = [objects[key] for key in ip_keys if key in objects]
     edges = {}
 
     def add(source, target):
-        edge_id = f'member_of:{source}:{target}'
-        edges[edge_id] = {'id': edge_id, 'source': source, 'target': target}
+        edge_id = f"member_of:{source}:{target}"
+        edges[edge_id] = {"id": edge_id, "source": source, "target": target}
 
     if prefixes:
         for member, address, vrf_id in _host_ips(user, keys_by_label):
@@ -429,7 +564,7 @@ def member_of_edges(user, keys_by_label, objects):
     if vlan_pks:
         for member, vlan in _host_vlans(keys_by_label, vlan_pks):
             add(member, make_key(VLAN_LABEL, vlan))
-    return sorted(edges.values(), key=lambda e: e['id'])
+    return sorted(edges.values(), key=lambda e: e["id"])
 
 
 def portal_edges(user, keys_by_label, present):
@@ -439,44 +574,76 @@ def portal_edges(user, keys_by_label, present):
     holds the far object wins.
     """
     link_ids = keys_by_label.get(CANVAS_LABEL)
-    local = {label: pks for label, pks in keys_by_label.items() if label != CANVAS_LABEL and pks}
+    local = {
+        label: pks
+        for label, pks in keys_by_label.items()
+        if label != CANVAS_LABEL and pks
+    }
     if not link_ids or not local:
         return []
     remote = {}
-    rows = CanvasNode.objects.filter(canvas_id__in=link_ids).order_by('canvas_id', 'pk').values_list(
-        'canvas_id', 'object_type__app_label', 'object_type__model', 'object_id',
+    rows = (
+        CanvasNode.objects.filter(canvas_id__in=link_ids)
+        .order_by("canvas_id", "pk")
+        .values_list(
+            "canvas_id",
+            "object_type__app_label",
+            "object_type__model",
+            "object_id",
+        )
     )
     for canvas_id, app, model, object_id in rows:
-        key = make_key(f'{app}.{model}', object_id)
-        if key not in present and key not in remote and f'{app}.{model}' != CANVAS_LABEL:
+        key = make_key(f"{app}.{model}", object_id)
+        if (
+            key not in present
+            and key not in remote
+            and f"{app}.{model}" != CANVAS_LABEL
+        ):
             remote[key] = make_key(CANVAS_LABEL, canvas_id)
     if not remote:
         return []
     remote_by_label = parse_keys(remote)
-    qs = _visible(ServiceConnection.objects.all(), user).filter(
-        (_endpoint_filter(local, 'source') & _endpoint_filter(remote_by_label, 'target'))
-        | (_endpoint_filter(remote_by_label, 'source') & _endpoint_filter(local, 'target'))
-    ).select_related('source_type', 'target_type').prefetch_related('hops__object_type').annotate(
-        hop_count=Count('hops'),
+    qs = (
+        _visible(ServiceConnection.objects.all(), user)
+        .filter(
+            (
+                _endpoint_filter(local, "source")
+                & _endpoint_filter(remote_by_label, "target")
+            )
+            | (
+                _endpoint_filter(remote_by_label, "source")
+                & _endpoint_filter(local, "target")
+            )
+        )
+        .select_related("source_type", "target_type")
+        .prefetch_related("hops__object_type")
+        .annotate(
+            hop_count=Count("hops"),
+        )
     )
     flows = [connection_data(conn) for conn in qs]
-    far_keys = {f['target'] if f['target'] in remote else f['source'] for f in flows}
-    names = {key: desc['name'] for key, desc in describe_keys(user, parse_keys(far_keys)).items()}
+    far_keys = {f["target"] if f["target"] in remote else f["source"] for f in flows}
+    names = {
+        key: desc["name"]
+        for key, desc in describe_keys(user, parse_keys(far_keys)).items()
+    }
     edges = []
     for flow in flows:
-        side = 'target' if flow['target'] in remote else 'source'
+        side = "target" if flow["target"] in remote else "source"
         far = flow[side]
         if far not in names:  # far object not visible to the user
             continue
-        edges.append({
-            'id': f"portal:{flow['id']}",
-            'source': remote[far] if side == 'source' else flow['source'],
-            'target': remote[far] if side == 'target' else flow['target'],
-            'far_key': far,
-            'far_name': names[far],
-            'flow': flow,
-        })
-    return sorted(edges, key=lambda e: e['id'])
+        edges.append(
+            {
+                "id": f"portal:{flow['id']}",
+                "source": remote[far] if side == "source" else flow["source"],
+                "target": remote[far] if side == "target" else flow["target"],
+                "far_key": far,
+                "far_name": names[far],
+                "flow": flow,
+            }
+        )
+    return sorted(edges, key=lambda e: e["id"])
 
 
 def build_edges(user, node_keys, descriptors):
@@ -486,77 +653,138 @@ def build_edges(user, node_keys, descriptors):
       * part_of: service -> application it belongs to (if both are present)
       * flow:    every ServiceConnection whose source and target are both present
       * cables:  physical links between devices (NetBox cables, also through patch panels)
-      * member_of: device/VM -> prefix/VLAN it is in, prefix -> its VLAN (only if networks are on the canvas)
+      * member_of: device/VM -> prefix/VLAN it is in, prefix -> its VLAN (only if networks are on the canvas), and
+        DNS record -> the IP addresses it resolves to ("resolves_to:" ids)
     """
     present = set(node_keys)
     runs_on = []
     part_of = []
+    resolves_to = []
     for key, desc in descriptors.items():
-        service = desc.get('service')
-        if service and service['parent_key'] in present:
-            runs_on.append({'id': f'runs_on:{key}', 'source': key, 'target': service['parent_key']})
-        host_key = desc.get('host_key')
+        service = desc.get("service")
+        if service and service["parent_key"] in present:
+            runs_on.append(
+                {"id": f"runs_on:{key}", "source": key, "target": service["parent_key"]}
+            )
+        host_key = desc.get("host_key")
         if host_key and host_key in present:
-            runs_on.append({'id': f'runs_on:{key}', 'source': key, 'target': host_key})
-        application = desc.get('application')
+            runs_on.append({"id": f"runs_on:{key}", "source": key, "target": host_key})
+        record = desc.get("dns_record")
+        if record:
+            # "resolves to": drawn and analysed like "member of" (the record is unreachable once all its IPs are)
+            for ip_key in record["ip_keys"]:
+                if ip_key in present:
+                    resolves_to.append(
+                        {
+                            "id": f"resolves_to:{key}:{ip_key}",
+                            "source": key,
+                            "target": ip_key,
+                        }
+                    )
+        application = desc.get("application")
         if application:
-            for service_key in application['service_keys']:
+            for service_key in application["service_keys"]:
                 if service_key in present:
-                    part_of.append({'id': f'part_of:{service_key}:{key}', 'source': service_key, 'target': key})
+                    part_of.append(
+                        {
+                            "id": f"part_of:{service_key}:{key}",
+                            "source": service_key,
+                            "target": key,
+                        }
+                    )
 
     keys_by_label = parse_keys(node_keys)
     flows = []
     if keys_by_label:
-        qs = _visible(ServiceConnection.objects.all(), user).filter(
-            _endpoint_filter(keys_by_label, 'source') & _endpoint_filter(keys_by_label, 'target')
-        ).select_related('source_type', 'target_type').prefetch_related('hops__object_type').annotate(
-            hop_count=Count('hops'),
+        qs = (
+            _visible(ServiceConnection.objects.all(), user)
+            .filter(
+                _endpoint_filter(keys_by_label, "source")
+                & _endpoint_filter(keys_by_label, "target")
+            )
+            .select_related("source_type", "target_type")
+            .prefetch_related("hops__object_type")
+            .annotate(
+                hop_count=Count("hops"),
+            )
         )
         flows = [connection_data(conn) for conn in qs]
-    device_pks = keys_by_label.get('dcim.device', set())
+    device_pks = keys_by_label.get("dcim.device", set())
     cables = [
-        link for link in cable_links(user, device_pks)
-        if link['source'] in present and link['target'] in present
+        link
+        for link in cable_links(user, device_pks)
+        if link["source"] in present and link["target"] in present
     ]
     member_of = []
     if keys_by_label.get(PREFIX) or keys_by_label.get(VLAN_LABEL):
-        networks = {label: keys_by_label[label] for label in (PREFIX, VLAN_LABEL, IP_LABEL) if keys_by_label.get(label)}
+        networks = {
+            label: keys_by_label[label]
+            for label in (PREFIX, VLAN_LABEL, IP_LABEL)
+            if keys_by_label.get(label)
+        }
         member_of = [
-            edge for edge in member_of_edges(user, keys_by_label, fetch_objects(user, networks))
-            if edge['source'] in present and edge['target'] in present
+            edge
+            for edge in member_of_edges(
+                user, keys_by_label, fetch_objects(user, networks)
+            )
+            if edge["source"] in present and edge["target"] in present
         ]
+    member_of += resolves_to
     portals = portal_edges(user, keys_by_label, present)
     return {
-        'runs_on': runs_on, 'part_of': part_of, 'flows': flows, 'cables': cables, 'member_of': member_of,
-        'portals': portals,
+        "runs_on": runs_on,
+        "part_of": part_of,
+        "flows": flows,
+        "cables": cables,
+        "member_of": member_of,
+        "portals": portals,
     }
 
 
 def _network_neighbours(user, keys_by_label):
     """Keys of the members of the Prefix/VLAN nodes, the VLANs of the prefixes and the prefixes of the VLANs."""
     found = set()
-    hosts = ((DEVICE, Interface, 'device_id'), (VM, VMInterface, 'virtual_machine_id'))
+    hosts = ((DEVICE, Interface, "device_id"), (VM, VMInterface, "virtual_machine_id"))
     prefix_pks = keys_by_label.get(PREFIX)
     if prefix_pks:
         for prefix in _visible(Prefix.objects.all(), user).filter(pk__in=prefix_pks):
             if prefix.vlan_id:
                 found.add(make_key(VLAN_LABEL, prefix.vlan_id))
-            ips = _visible(IPAddress.objects.all(), user).filter(address__net_host_contained=str(prefix.prefix))
-            if not (prefix.vrf_id is None and prefix.status == PrefixStatusChoices.STATUS_CONTAINER):
+            ips = _visible(IPAddress.objects.all(), user).filter(
+                address__net_host_contained=str(prefix.prefix)
+            )
+            if not (
+                prefix.vrf_id is None
+                and prefix.status == PrefixStatusChoices.STATUS_CONTAINER
+            ):
                 ips = ips.filter(vrf_id=prefix.vrf_id)
             for label, iface_model, host_field in hosts:
                 ct = ContentType.objects.get_for_model(iface_model)
-                iface_ids = ips.filter(assigned_object_type=ct).values_list('assigned_object_id', flat=True)
-                for host in iface_model.objects.filter(pk__in=iface_ids).values_list(host_field, flat=True).distinct():
+                iface_ids = ips.filter(assigned_object_type=ct).values_list(
+                    "assigned_object_id", flat=True
+                )
+                for host in (
+                    iface_model.objects.filter(pk__in=iface_ids)
+                    .values_list(host_field, flat=True)
+                    .distinct()
+                ):
                     found.add(make_key(label, host))
     vlan_pks = keys_by_label.get(VLAN_LABEL)
     if vlan_pks:
-        for pk in _visible(Prefix.objects.all(), user).filter(vlan_id__in=vlan_pks).values_list('pk', flat=True):
+        for pk in (
+            _visible(Prefix.objects.all(), user)
+            .filter(vlan_id__in=vlan_pks)
+            .values_list("pk", flat=True)
+        ):
             found.add(make_key(PREFIX, pk))
         for label, iface_model, host_field in hosts:
-            for host in iface_model.objects.filter(
-                Q(untagged_vlan_id__in=vlan_pks) | Q(tagged_vlans__in=vlan_pks)
-            ).values_list(host_field, flat=True).distinct():
+            for host in (
+                iface_model.objects.filter(
+                    Q(untagged_vlan_id__in=vlan_pks) | Q(tagged_vlans__in=vlan_pks)
+                )
+                .values_list(host_field, flat=True)
+                .distinct()
+            ):
                 found.add(make_key(label, host))
     return found
 
@@ -572,50 +800,89 @@ def missing_keys(user, node_keys):
       * devices cabled to devices on the canvas (switches, routers, …)
       * devices/VMs in prefixes and VLANs on the canvas, the VLAN of a prefix and the prefixes of a VLAN
       * the device/VM an IP address on the canvas is configured on
+      * DNS records of IP addresses on the canvas, and the IP addresses of DNS records on the canvas
+      * the switch an endpoint (netbox-endpoints) is plugged into, and the wired endpoints of devices on the canvas
     """
     present = set(node_keys)
     keys_by_label = parse_keys(node_keys)
     found = set()
     found.update(_network_neighbours(user, keys_by_label))
 
-    for label in ('dcim.device', 'virtualization.virtualmachine'):
+    for label in ("dcim.device", "virtualization.virtualmachine"):
         pks = keys_by_label.get(label)
         if pks:
-            ct = ContentType.objects.get_by_natural_key(*label.split('.'))
-            for pk in _visible(Service.objects.all(), user).filter(
-                parent_object_type=ct, parent_object_id__in=pks
-            ).values_list('pk', flat=True):
-                found.add(make_key('ipam.service', pk))
+            ct = ContentType.objects.get_by_natural_key(*label.split("."))
+            for pk in (
+                _visible(Service.objects.all(), user)
+                .filter(parent_object_type=ct, parent_object_id__in=pks)
+                .values_list("pk", flat=True)
+            ):
+                found.add(make_key("ipam.service", pk))
 
-    device_pks = keys_by_label.get('dcim.device')
+    device_pks = keys_by_label.get("dcim.device")
     if device_pks:
-        for pk in _visible(VirtualMachine.objects.all(), user).filter(
-            device__in=device_pks
-        ).values_list('pk', flat=True):
-            found.add(make_key('virtualization.virtualmachine', pk))
+        for pk in (
+            _visible(VirtualMachine.objects.all(), user)
+            .filter(device__in=device_pks)
+            .values_list("pk", flat=True)
+        ):
+            found.add(make_key("virtualization.virtualmachine", pk))
         for link in cable_links(user, device_pks):
-            found.update((link['source'], link['target']))
+            found.update((link["source"], link["target"]))
     ip_pks = keys_by_label.get(IP_LABEL)
     if ip_pks:
-        for ip in IPAddress.objects.filter(pk__in=ip_pks).select_related('assigned_object_type').prefetch_related(
-            'assigned_object'
+        for ip in (
+            IPAddress.objects.filter(pk__in=ip_pks)
+            .select_related("assigned_object_type")
+            .prefetch_related("assigned_object")
         ):
             host_label, host_field = INTERFACE_HOSTS.get(
-                ct_label(ip.assigned_object_type) if ip.assigned_object_type_id else '', (None, None)
+                ct_label(ip.assigned_object_type) if ip.assigned_object_type_id else "",
+                (None, None),
             )
             if host_label and ip.assigned_object is not None:
                 found.add(make_key(host_label, getattr(ip.assigned_object, host_field)))
-    vm_pks = keys_by_label.get('virtualization.virtualmachine')
+    if ip_pks and DNS_RECORD in MODELS:
+        for pk in (
+            _visible(MODELS[DNS_RECORD].objects.all(), user)
+            .filter(ip_addresses__in=ip_pks)
+            .values_list("pk", flat=True)
+            .distinct()
+        ):
+            found.add(make_key(DNS_RECORD, pk))
+    if ENDPOINT in MODELS:
+        endpoints = _visible(MODELS[ENDPOINT].objects.all(), user)
+        endpoint_pks = keys_by_label.get(ENDPOINT)
+        if endpoint_pks:
+            for device_id in endpoints.filter(
+                pk__in=endpoint_pks, connected_interface__isnull=False
+            ).values_list("connected_interface__device_id", flat=True):
+                found.add(make_key(DEVICE, device_id))
+        if device_pks:
+            for pk in endpoints.filter(
+                connected_interface__device__in=device_pks
+            ).values_list("pk", flat=True):
+                found.add(make_key(ENDPOINT, pk))
+    record_pks = keys_by_label.get(DNS_RECORD)
+    if record_pks:
+        for pk in (
+            _visible(IPAddress.objects.all(), user)
+            .filter(dns_records__in=record_pks)
+            .values_list("pk", flat=True)
+            .distinct()
+        ):
+            found.add(make_key(IP_LABEL, pk))
+    vm_pks = keys_by_label.get("virtualization.virtualmachine")
     if vm_pks:
         for device_id in VirtualMachine.objects.filter(
             pk__in=vm_pks, device__isnull=False
-        ).values_list('device_id', flat=True):
-            found.add(make_key('dcim.device', device_id))
+        ).values_list("device_id", flat=True):
+            found.add(make_key("dcim.device", device_id))
 
-    service_pks = keys_by_label.get('ipam.service')
+    service_pks = keys_by_label.get("ipam.service")
     if service_pks:
         for ct_id, parent_id in Service.objects.filter(pk__in=service_pks).values_list(
-            'parent_object_type', 'parent_object_id'
+            "parent_object_type", "parent_object_id"
         ):
             label = ct_label(ContentType.objects.get_for_id(ct_id))
             if label in MODELS:
@@ -623,20 +890,31 @@ def missing_keys(user, node_keys):
 
     app_pks = keys_by_label.get(APPLICATION)
     if app_pks:
-        for pk in _visible(Service.objects.all(), user).filter(
-            service_canvas_applications__in=app_pks
-        ).values_list('pk', flat=True).distinct():
+        for pk in (
+            _visible(Service.objects.all(), user)
+            .filter(service_canvas_applications__in=app_pks)
+            .values_list("pk", flat=True)
+            .distinct()
+        ):
             found.add(make_key(SERVICE, pk))
     if service_pks:
-        for pk in _visible(Application.objects.all(), user).filter(
-            services__in=service_pks
-        ).values_list('pk', flat=True).distinct():
+        for pk in (
+            _visible(Application.objects.all(), user)
+            .filter(services__in=service_pks)
+            .values_list("pk", flat=True)
+            .distinct()
+        ):
             found.add(make_key(APPLICATION, pk))
 
     if keys_by_label:
-        qs = _visible(ServiceConnection.objects.all(), user).filter(
-            _endpoint_filter(keys_by_label, 'source') | _endpoint_filter(keys_by_label, 'target')
-        ).select_related('source_type', 'target_type')
+        qs = (
+            _visible(ServiceConnection.objects.all(), user)
+            .filter(
+                _endpoint_filter(keys_by_label, "source")
+                | _endpoint_filter(keys_by_label, "target")
+            )
+            .select_related("source_type", "target_type")
+        )
         for conn in qs:
             found.add(make_key(ct_label(conn.source_type), conn.source_id))
             found.add(make_key(ct_label(conn.target_type), conn.target_id))
