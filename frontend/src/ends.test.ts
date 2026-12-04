@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorPoint, facingSide, labelFraction, lanes, lineEnds } from './ends';
+import { anchorPoint, baseSide, facingSide, labelFraction, lanes, lineEnds, SIDES } from './ends';
 
 const box = (x: number, y: number) => ({ x, y, width: 100, height: 50 });
 
@@ -7,8 +7,8 @@ describe('line ends', () => {
   it('uses the side facing the other box', () => {
     expect(facingSide(box(0, 0), { x: 300, y: 25 })).toBe('right');
     expect(facingSide(box(0, 0), { x: -300, y: 25 })).toBe('left');
-    expect(facingSide(box(0, 0), { x: 50, y: 400 })).toBe('bottom');
-    expect(facingSide(box(0, 0), { x: 50, y: -400 })).toBe('top');
+    expect(facingSide(box(0, 0), { x: 60, y: 400 })).toBe('bottom-right');
+    expect(facingSide(box(0, 0), { x: 40, y: -400 })).toBe('top-left');
   });
 
   it('target to the left: leaves on the left and enters on the right (no line across the boxes)', () => {
@@ -20,8 +20,20 @@ describe('line ends', () => {
   });
 
   it('honours a chosen side and keeps shifts on the box', () => {
+    expect(lineEnds(box(0, 0), box(400, 0), [], 'bottom-left', 'top-right').source).toEqual({ x: 25, y: 50 });
+    expect(lineEnds(box(0, 0), box(400, 0), [], 'bottom-left', 'top-right').target).toEqual({ x: 475, y: 0 });
+    // Older stored values: middle of the edge
     expect(lineEnds(box(0, 0), box(400, 0), [], 'bottom', 'top').source).toEqual({ x: 50, y: 50 });
     expect(anchorPoint(box(0, 0), 'left', 999)).toEqual({ x: 0, y: 44 });
+  });
+
+  it('offers six points: two on top and bottom, one on left and right', () => {
+    const b = box(0, 0);
+    expect(SIDES.map((side) => anchorPoint(b, side))).toEqual([
+      { x: 25, y: 0 }, { x: 75, y: 0 }, { x: 100, y: 25 }, { x: 75, y: 50 }, { x: 25, y: 50 }, { x: 0, y: 25 },
+    ]);
+    expect(baseSide('top-right')).toBe('top');
+    expect(baseSide('left')).toBe('left');
   });
 
   it('puts lines between the same two boxes in separate lanes, whatever their direction', () => {

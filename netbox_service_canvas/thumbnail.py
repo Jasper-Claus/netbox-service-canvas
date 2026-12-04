@@ -221,18 +221,20 @@ def _facing(box, toward):
     dy = (toward[1] - (y + h / 2)) / max(h, 1)
     if abs(dx) >= abs(dy):
         return "right" if dx >= 0 else "left"
-    return "bottom" if dy >= 0 else "top"
+    half = "left" if toward[0] < x + w / 2 else "right"
+    return f"bottom-{half}" if dy >= 0 else f"top-{half}"
 
 
 def _anchor(box, side, shift=0):
+    """One of the six points of a box (ends.ts anchorPoint), moved `shift` px along its edge."""
     x, y, w, h = box
-    sx = max(-w / 2 + 6, min(w / 2 - 6, shift))
+    edge, _, half = side.partition("-")
+    if edge in ("top", "bottom"):
+        f = {"left": 0.25, "right": 0.75}.get(half, 0.5)
+        px = max(x + 6, min(x + w - 6, x + w * f + shift))
+        return (px, y if edge == "top" else y + h)
     sy = max(-h / 2 + 6, min(h / 2 - 6, shift))
-    return {
-        "top": (x + w / 2 + sx, y),
-        "bottom": (x + w / 2 + sx, y + h),
-        "left": (x, y + h / 2 + sy),
-    }.get(side, (x + w, y + h / 2 + sy))
+    return (x, y + h / 2 + sy) if edge == "left" else (x + w, y + h / 2 + sy)
 
 
 def _label_fraction(lane, source, target):
@@ -529,14 +531,21 @@ def canvas_svg(canvas, user, theme="light"):
             text = f"↗ {names[0]} · {flow.get('protocol_label') or flow['protocol'].upper()}{port}"
         else:
             text = f"↗ {', '.join(names[:3])}{' …' if len(names) > 3 else ''} ({len(group)})"
+        # Bends/sides/color drawn in the editor are stored under the connection id (first styled one of the group)
+        style = next(
+            (styles[str(p["flow"]["id"])] for p in group if styles.get(str(p["flow"]["id"]))),
+            {},
+        )
         line(
             source,
             target,
-            STATUS_COLORS.get(status, STATUS_COLORS["active"]),
+            _color(style.get("color"), STATUS_COLORS.get(status, STATUS_COLORS["active"])),
             2,
             "10 5",
             True,
+            style.get("points") or (),
             label=text,
+            sides=(style.get("from"), style.get("to")),
         )
 
     for x, y, text in labels:

@@ -1,9 +1,23 @@
 import type { Point } from './types';
 
-/** Side of a box where a connection line starts or ends. */
-export type Side = 'top' | 'right' | 'bottom' | 'left';
+/**
+ * Point of a box where a connection line starts or ends: six points, two on the top and bottom edge (at a quarter and
+ * three quarters of the width) and one in the middle of the left and right edge. "top"/"bottom" (middle of the edge)
+ * are older stored values and still drawn.
+ */
+export type Side =
+  | 'top-left' | 'top-right' | 'right' | 'bottom-right' | 'bottom-left' | 'left'
+  | 'top' | 'bottom';
 
-export const SIDES: Side[] = ['top', 'right', 'bottom', 'left'];
+/** The six points a line can attach to, clockwise from the top left. */
+export const SIDES: Side[] = ['top-left', 'top-right', 'right', 'bottom-right', 'bottom-left', 'left'];
+
+/** Edge of the box a point sits on (for the direction a curve leaves or enters the box). */
+export function baseSide(side: Side): 'top' | 'right' | 'bottom' | 'left' {
+  if (side.startsWith('top')) return 'top';
+  if (side.startsWith('bottom')) return 'bottom';
+  return side as 'left' | 'right';
+}
 
 export interface Rect {
   x: number;
@@ -17,25 +31,32 @@ export const LANE_GAP = 16;
 
 const center = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
-/** The side of `rect` that faces `toward` (relative to the box's own proportions, so wide boxes prefer left/right less). */
+/**
+ * The point of `rect` that faces `toward`: the edge facing it (relative to the box's own proportions, so wide boxes
+ * prefer left/right less), on the top and bottom edge the one of its two points on the side of `toward`.
+ */
 export function facingSide(rect: Rect, toward: Point): Side {
   const c = center(rect);
   const dx = (toward.x - c.x) / Math.max(rect.width, 1);
   const dy = (toward.y - c.y) / Math.max(rect.height, 1);
   if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'right' : 'left';
-  return dy >= 0 ? 'bottom' : 'top';
+  const half = toward.x < c.x ? 'left' : 'right';
+  return dy >= 0 ? `bottom-${half}` : `top-${half}`;
 }
 
-/** Middle of a side, moved `shift` px along it (clamped to stay on the box). */
+/** Where along the width a point on the top or bottom edge sits. */
+const ALONG: Record<string, number> = { left: 0.25, right: 0.75 };
+
+/** A point of the box, moved `shift` px along its edge (clamped to stay on the box). */
 export function anchorPoint(rect: Rect, side: Side, shift = 0): Point {
-  const sx = Math.max(-rect.width / 2 + 6, Math.min(rect.width / 2 - 6, shift));
-  const sy = Math.max(-rect.height / 2 + 6, Math.min(rect.height / 2 - 6, shift));
-  switch (side) {
-    case 'top': return { x: rect.x + rect.width / 2 + sx, y: rect.y };
-    case 'bottom': return { x: rect.x + rect.width / 2 + sx, y: rect.y + rect.height };
-    case 'left': return { x: rect.x, y: rect.y + rect.height / 2 + sy };
-    default: return { x: rect.x + rect.width, y: rect.y + rect.height / 2 + sy };
+  const edge = baseSide(side);
+  if (edge === 'top' || edge === 'bottom') {
+    const f = ALONG[side.split('-')[1]] ?? 0.5;
+    const x = Math.max(rect.x + 6, Math.min(rect.x + rect.width - 6, rect.x + rect.width * f + shift));
+    return { x, y: edge === 'top' ? rect.y : rect.y + rect.height };
   }
+  const sy = Math.max(-rect.height / 2 + 6, Math.min(rect.height / 2 - 6, shift));
+  return { x: edge === 'left' ? rect.x : rect.x + rect.width, y: rect.y + rect.height / 2 + sy };
 }
 
 export interface LineEnds {

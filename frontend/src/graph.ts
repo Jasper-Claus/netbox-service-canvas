@@ -67,7 +67,7 @@ export type FlowEdgeData =
   | { kind: 'runs_on'; runsOn: RunsOn }
   | { kind: 'part_of'; partOf: PartOf }
   | { kind: 'member_of'; memberOf: MemberOf }
-  | { kind: 'portal'; portal: Portal }
+  | { kind: 'portal'; portal: Portal; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
   | { kind: 'cable'; cable: Cable };
 export type CanvasEdge = Edge<FlowEdgeData>;
 
@@ -367,15 +367,19 @@ export function memberOfEdge(m: MemberOf): CanvasEdge {
   };
 }
 
-/** A connection to an object on a linked canvas, drawn to the canvas node: "↗ far name · protocol port". */
-export function portalEdge(p: Portal): CanvasEdge {
-  const color = STATUS_COLORS[p.flow.status] ?? STATUS_COLORS.active;
+/**
+ * A connection to an object on a linked canvas, drawn to the canvas node: "↗ far name · protocol port". Its look (bend
+ * points, sides, shape, color) is stored like a connection line's, under the connection id: the far object is not on
+ * this canvas, so the id is free here.
+ */
+export function portalEdge(p: Portal, style?: EdgeStyle, lane = 0): CanvasEdge {
+  const color = style?.color ? `#${style.color}` : (STATUS_COLORS[p.flow.status] ?? STATUS_COLORS.active);
   const marker = { type: MarkerType.ArrowClosed, color, width: 16, height: 16 };
   return {
     id: p.id,
     source: p.source,
     target: p.target,
-    type: 'straight',
+    type: 'portal',
     className: 'nsc-edge-portal',
     label: `↗ ${p.far_name} · ${flowLabel(p.flow)}`,
     labelBgPadding: [4, 2] as [number, number],
@@ -383,11 +387,13 @@ export function portalEdge(p: Portal): CanvasEdge {
     style: { stroke: color, strokeWidth: 2, strokeDasharray: '10 5' },
     markerEnd: marker,
     markerStart: p.flow.direction === 'bi' ? marker : undefined,
-    selectable: false,
     focusable: false,
     zIndex: EDGE_FRONT,
     deletable: false,
-    data: { kind: 'portal', portal: p },
+    data: {
+      kind: 'portal', portal: p, flow: p.flow, points: style?.points ?? [], color: style?.color, line: style?.line,
+      from: style?.from, to: style?.to, lane,
+    },
   };
 }
 
@@ -444,9 +450,9 @@ export function buildEdges(
   const shown = edges.flows.filter((f) => present.has(f.source) && present.has(f.target));
   const lane = lanes(shown.map((f) => ({ id: String(f.id), source: f.source, target: f.target })));
   for (const f of shown) result.push(flowEdge(f, styles[String(f.id)], lane.get(String(f.id))));
-  for (const p of edges.portals ?? []) {
-    if (present.has(p.source) && present.has(p.target)) result.push(portalEdge(p));
-  }
+  const portals = (edges.portals ?? []).filter((p) => present.has(p.source) && present.has(p.target));
+  const portalLane = lanes(portals.map((p) => ({ id: p.id, source: p.source, target: p.target })));
+  for (const p of portals) result.push(portalEdge(p, styles[String(p.flow.id)], portalLane.get(p.id)));
   return result;
 }
 

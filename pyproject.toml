@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox-canvas"
-version = "0.11.1"
+version = "0.12.0"
 description = "Interactive canvas for NetBox: services, hosts, networks, VIPs and circuits, how they connect and what breaks if one fails. Fork of netbox-service-canvas."
 readme = "README.md"
 license = "Apache-2.0"

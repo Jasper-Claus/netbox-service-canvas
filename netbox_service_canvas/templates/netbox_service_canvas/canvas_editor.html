@@ -1,9 +1,9 @@
 {% extends 'generic/object.html' %}
-{% load static i18n %}
+{% load static i18n canvas_assets %}
 
 {% block head %}
   {{ block.super }}
-  <link rel="stylesheet" href="{% static 'netbox_service_canvas/dist/canvas.css' %}">
+  <link rel="stylesheet" href="{% canvas_asset 'netbox_service_canvas/dist/canvas.css' %}">
 {% endblock head %}
 
 {% block content %}
@@ -12,5 +12,5 @@
     <noscript>{% trans "The canvas editor requires JavaScript." %}</noscript>
     <div class="nsc-loading text-muted p-4">{% trans "Loading canvas…" %}</div>
   </div>
-  <script type="module" src="{% static 'netbox_service_canvas/dist/canvas.js' %}"></script>
+  <script type="module" src="{% canvas_asset 'netbox_service_canvas/dist/canvas.js' %}"></script>
 {% endblock content %}

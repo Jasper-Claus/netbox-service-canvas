@@ -4,12 +4,13 @@ import {
 } from '@xyflow/react';
 import { memo, useCallback, type PointerEvent as ReactPointerEvent } from 'react';
 import { useEditor } from '../context';
-import { labelFraction, lineEnds, type Rect } from '../ends';
+import { anchorPoint, baseSide, labelFraction, lineEnds, SIDES, type Rect, type Side } from '../ends';
 import type { FlowEdgeData } from '../graph';
 import { t } from '../i18n';
 import type { LineShape, Point } from '../types';
 
-type FlowEdgeType = Edge<Extract<FlowEdgeData, { kind: 'flow' }>, 'flow'>;
+/** Connection lines and lines to a linked canvas share the drawing and the bend-point editing. */
+type FlowEdgeType = Edge<Extract<FlowEdgeData, { kind: 'flow' | 'portal' }>, 'flow' | 'portal'>;
 
 /**
  * Smooth path through all points (Catmull-Rom spline converted to cubic Bézier segments). With only start and end it
@@ -214,8 +215,8 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     const ends = lineEnds(sourceRect, targetRect, points, data?.from, data?.to, data?.lane ?? 0);
     ({ x: sourceX, y: sourceY } = ends.source);
     ({ x: targetX, y: targetY } = ends.target);
-    sourcePosition = ends.sourceSide as Position;
-    targetPosition = ends.targetSide as Position;
+    sourcePosition = baseSide(ends.sourceSide) as Position;
+    targetPosition = baseSide(ends.targetSide) as Position;
   }
 
   const ends = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
@@ -253,6 +254,12 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     window.addEventListener('pointerup', up);
   }, [flowId, points, screenToFlowPosition, setEdgeStyle]);
 
+  /** Attach one end to a point of its box; clicking the point it is already fixed to lets it follow the other box. */
+  const pickEnd = useCallback((end: 'from' | 'to', side: Side) => {
+    if (flowId === undefined) return;
+    setEdgeStyle(flowId, { [end]: data?.[end] === side ? undefined : side });
+  }, [flowId, data, setEdgeStyle]);
+
   const removePoint = useCallback((index: number) => {
     if (flowId === undefined) return;
     setEdgeStyle(flowId, { points: points.filter((_, i) => i !== index) });
@@ -261,6 +268,15 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
   const showHandles = selected && edgesEditable;
   const scale = 1 / (zoom || 1);
   const place = (p: Point) => ({ transform: `translate(${p.x}px, ${p.y}px) scale(${scale}) translate(-50%, -50%)` });
+  const resolved = sourceRect && targetRect
+    ? lineEnds(sourceRect, targetRect, points, data?.from, data?.to, data?.lane ?? 0)
+    : null;
+  const anchors = showHandles && sourceRect && targetRect && resolved
+    ? ([['from', sourceRect, resolved.sourceSide], ['to', targetRect, resolved.targetSide]] as const).flatMap(
+      ([end, rect, current]) => SIDES.map((side) => ({
+        end, side, at: anchorPoint(rect, side), fixed: data?.[end] === side, current: current === side,
+      })))
+    : [];
   const adds = showHandles
     ? addHandles(all, points, bezier, { x: labelX, y: labelY }, 40 * scale, geometry.guide)
     : [];
@@ -299,6 +315,21 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
               <i className="mdi mdi-plus" />
             </div>
           ))}
+          {anchors.map((a) => (
+            <div
+              key={`end-${a.end}-${a.side}`}
+              className={`nsc-edge-anchor nodrag nopan${a.current ? ' current' : ''}${a.fixed ? ' fixed' : ''}`}
+              style={place(a.at)}
+              title={a.fixed
+                ? t('Fixed here: click to let the line pick the nearest point again')
+                : t(a.end === 'from' ? 'Start the line here' : 'End the line here')}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                pickEnd(a.end, a.side);
+              }}
+            />
+          ))}
           {points.map((p, i) => (
             <div
               key={`pt-${i}`}
@@ -319,3 +350,4 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
 }
 
 export const FlowEdge = memo(FlowEdgeComponent);
+

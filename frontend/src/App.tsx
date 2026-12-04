@@ -85,7 +85,7 @@ import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
-const edgeTypes = { flow: FlowEdge };
+const edgeTypes = { flow: FlowEdge, portal: FlowEdge };
 const EMPTY_PAYLOAD: LayoutPayload = {
   groups: [], nodes: [], notes: [], deleted_nodes: [], deleted_groups: [], deleted_notes: [],
 };
@@ -399,7 +399,7 @@ function Editor({ config }: { config: EditorConfig }) {
     const failed = impact ? new Set([impact.root, ...impact.direct]) : null;
     return list.map((e) => {
       let edge = e;
-      if (e.data?.kind === 'flow' && e.data.flow.id === selectedFlowId) {
+      if ((e.data?.kind === 'flow' || e.data?.kind === 'portal') && e.data.flow.id === selectedFlowId) {
         edge = { ...edge, selected: true, className: `${edge.className} nsc-edge-selected` };
       }
       if (impact && failed) {
@@ -643,7 +643,9 @@ function Editor({ config }: { config: EditorConfig }) {
   }, [descriptorFor]);
 
   const selectedFlow = useMemo(
-    () => graphEdges.flows.find((f) => f.id === selectedFlowId) ?? null,
+    () => graphEdges.flows.find((f) => f.id === selectedFlowId)
+      ?? (graphEdges.portals ?? []).find((p) => p.flow.id === selectedFlowId)?.flow
+      ?? null,
     [graphEdges, selectedFlowId],
   );
 
@@ -1163,7 +1165,7 @@ function Editor({ config }: { config: EditorConfig }) {
               isValidConnection={isValidConnection}
               connectionMode={ConnectionMode.Loose}
               onEdgeClick={(_, edge) => {
-                if (edge.data?.kind === 'flow') {
+                if (edge.data?.kind === 'flow' || edge.data?.kind === 'portal') {
                   setSelectedFlowId(edge.data.flow.id);
                   setSelectedNodeKey(null);
                 }
@@ -1255,6 +1257,7 @@ function Editor({ config }: { config: EditorConfig }) {
               key={selectedNodeDesc.key}
               desc={selectedNodeDesc}
               flows={graphEdges.flows}
+              portals={graphEdges.portals ?? []}
               cables={graphEdges.cables ?? []}
               describe={descriptorFor}
               layoutEditable={layoutEditable}

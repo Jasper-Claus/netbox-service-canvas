@@ -1021,7 +1021,33 @@
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 4px rgba(0, 0, 0, 0.4);
   cursor: move;
   pointer-events: all;
-  z-index: 10;
+  /* Above every line (EDGE_FRONT = 1000) and selected boxes, or a crossing line or its label takes the click */
+  z-index: 2000;
+}
+.nsc-root .nsc-edge-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--nsc-card, #fff);
+  border: 2px solid var(--tblr-primary, #00857d);
+  cursor: pointer;
+  pointer-events: all;
+  z-index: 2000;
+  opacity: 0.75;
+}
+.nsc-root .nsc-edge-anchor:hover,
+.nsc-root .nsc-edge-anchor.current {
+  opacity: 1;
+}
+.nsc-root .nsc-edge-anchor.current {
+  box-shadow: 0 0 0 3px rgba(0, 133, 125, 0.35);
+}
+.nsc-root .nsc-edge-anchor.fixed {
+  background: var(--tblr-primary, #00857d);
 }
 .nsc-root .nsc-edge-handle-add {
   width: 20px;

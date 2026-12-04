@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] – 2026-12-03
+
+### Added
+- Six attachment points per box: two on the top and bottom edge (a quarter and three quarters of the width), one on
+  the left and right edge. Lines without a chosen point use the nearest one. On a selected line, click a dot on either
+  box to attach that end there, regardless of the line's direction; click it again to go back to the nearest point.
+  The line panel offers the same six points. Older "top"/"bottom" values (middle of the edge) still work.
+- The editor's script and stylesheet URLs carry a version/file-time query, so browsers load a new bundle after an
+  upgrade instead of a cached one.
+- Lines to a linked canvas (portal lines) can be selected and edited like connection lines: bend points, sides,
+  shape and color (stored in the canvas line styles under the connection id; also used by the SVG/share image).
+- The panel of a canvas link box lists the connections drawn to it; an object's panel also lists its connections to
+  objects on linked canvases.
+
+### Fixed
+- Lines to a linked canvas (portal lines) now start and end on the facing sides of the two boxes, like connection
+  lines. They used to always leave the right side and enter the left side, crossing through the boxes.
+- Bend-point handles of a selected line sit above all other lines and boxes, so a crossing line or its label no
+  longer takes the click.
+
 ## [0.11.1] – 2026-12-03
 
 ### Fixed
@@ -283,7 +303,9 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.11.1...v0.12.0
+[0.11.1]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/sieteunoseis/netbox-canvas/compare/v0.8.0...v0.9.0
