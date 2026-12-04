@@ -492,7 +492,9 @@ class CanvasViewSet(NetBoxModelViewSet):
         (`?site_id=`, `?cluster_id=`, `?tag_id=`; `?services=0` / `?applications=0` leave those out), with the
         band (site or cluster name) of every host. Nothing is stored; the editor places the objects.
         """
-        self.get_object()
+        # Not self.get_object(): site_id/cluster_id/tag_id are also filters of the canvas list and would apply here
+        canvas = get_object_or_404(self.get_queryset(), pk=pk)
+        self.check_object_permissions(request, canvas)
         params = request.query_params
 
         def number(name):
