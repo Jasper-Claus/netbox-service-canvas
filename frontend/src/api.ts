@@ -97,6 +97,9 @@ export const CORE_ENDPOINTS: Record<string, string> = {
   'ipam.ipaddress': 'ipam/ip-addresses/',
   'vpn.tunnel': 'vpn/tunnels/',
   'circuits.circuit': 'circuits/circuits/',
+  'dcim.site': 'dcim/sites/',
+  'virtualization.cluster': 'virtualization/clusters/',
+  'extras.tag': 'extras/tags/',
 };
 
 /** This plugin's own list endpoints, relative to the plugin API root. */
@@ -135,6 +138,17 @@ export class Api {
 
   graph(include: string[] = []) {
     return request<GraphResponse>('GET', this.canvasUrl('graph/', { include: include.join(',') || undefined }));
+  }
+
+  /** Canvas assistant: objects of a site, cluster and/or tag, and the band (site) of every host. */
+  scaffold(params: { site_id?: number; cluster_id?: number; tag_id?: number; services: boolean; applications: boolean }) {
+    return request<{ objects: Record<string, ObjectDescriptor>; bands: Record<string, string>; truncated: boolean }>(
+      'GET',
+      this.canvasUrl('scaffold/', {
+        site_id: params.site_id?.toString(), cluster_id: params.cluster_id?.toString(), tag_id: params.tag_id?.toString(),
+        services: params.services ? undefined : '0', applications: params.applications ? undefined : '0',
+      }),
+    );
   }
 
   missing(include: string[] = []) {

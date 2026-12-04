@@ -20,6 +20,12 @@ interface Props {
   describe: (key: string) => ObjectDescriptor | null;
   layoutEditable: boolean;
   impactActive: boolean;
+  /** Number of objects in the current failure scenario. */
+  scenarioSize?: number;
+  /** Add this object to the running failure scenario (several failures at once). */
+  onAddToImpact?: () => void;
+  /** Open the proxy assistant (shown for reverse proxies). */
+  onProxyWizard?: () => void;
   onClose: () => void;
   /** Reload descriptors and edges after the object was changed in NetBox. */
   onChanged: () => void;
@@ -232,7 +238,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
 }
 
 export function NodePanel({
-  desc, flows, portals = [], cables, describe, layoutEditable, impactActive, onClose, onChanged, onRemove, onSelectFlow,
+  desc, flows, portals = [], cables, describe, layoutEditable, impactActive, scenarioSize = 0, onAddToImpact, onProxyWizard, onClose, onChanged, onRemove, onSelectFlow,
   onSelectObject, onToggleImpact, onNewService, onReplace,
 }: Props) {
   const { perms, readOnly, netboxBase } = useEditor();
@@ -367,6 +373,18 @@ export function NodePanel({
               >
                 <i className="mdi mdi-lightning-bolt-outline" /> {impactActive ? t('Hide impact') : t('Impact analysis')}
               </button>
+              {onProxyWizard && (
+                <button type="button" className="btn btn-sm btn-outline-primary" onClick={onProxyWizard}
+                  title={t('Put several applications behind this proxy at once')}>
+                  <i className="mdi mdi-router-network" /> {t('Proxy assistant…')}
+                </button>
+              )}
+              {!impactActive && scenarioSize > 0 && onAddToImpact && (
+                <button type="button" className="btn btn-sm btn-outline-danger" onClick={onAddToImpact}
+                  title={t('Let this object fail as well (several failures at once)')}>
+                  <i className="mdi mdi-lightning-bolt" /> {t('Add to failure')}
+                </button>
+              )}
               {layoutEditable && (
                 <button type="button" className="btn btn-sm btn-outline-secondary" onClick={onReplace} title={t('Swap the NetBox object behind this node, e.g. after an upgrade')}>
                   <i className="mdi mdi-swap-horizontal" /> {t('Replace…')}

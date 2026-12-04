@@ -13,8 +13,9 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 - **Create new** at the bottom:
   - **Device** and **VM** open the NetBox form in a new tab, because NetBox needs site, role and type. When you come
     back, the list reloads; search for the new object and drag it in.
-  - **Service** creates a NetBox service on a host, optionally with an application
-    (see [[Service vs Application]]).
+  - **Service** creates a NetBox service on a host, optionally with an application (see
+    [[Service vs Application]]). *Templates* at the top fill name, protocol, ports and an application icon for about
+    60 common services.
   - **Application** creates an application from existing services.
   - **Note** adds a sticky note.
 
@@ -26,10 +27,12 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 | **Edit** / **View only** | Switch between edit mode and view mode (see below) |
 | **Group** | Add a group frame. Selected nodes go into it. |
 | **Auto layout** | Arrange everything from left to right. Groups stay together. |
+| **Assistant** | Canvas assistant: pick a site, cluster or tag; hosts, VMs, services and applications are placed in columns (host → VM → service → application) with one group per site. Only objects not on the canvas yet are added. An empty canvas offers the same as **Build from NetBox…**. |
 | **Add missing** | Add related objects that are not on the canvas yet: services of hosts, hosts of services, VMs of devices, connection peers, devices cabled to devices on the canvas (switches, routers), members of prefixes and VLANs on the canvas |
 | Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" and "member of" lines, show or hide the cables (physical layer) |
 | Fit / reload icons | Show the whole canvas, reload from NetBox |
 | **PNG**, **SVG**, **PDF (A4)** | Export, see [[Export]] |
+| **Analysis** | Failure report, single points of failure and data check, see [[Impact Analysis]] |
 | Search field | Find an object on this canvas by name, host, IP or port. Enter or a click jumps to it and opens its panel; arrow keys move through the hits, Esc clears. |
 | **Autosave** | Save layout changes automatically. When it is off, a **Save** button appears. |
 
@@ -104,9 +107,17 @@ Arrows show the direction; the label shows protocol, port and data. Proxy connec
 
 **Drawing a line:** drag from the dot on the right of a node onto another node. A dialog asks what you mean:
 
-- **Data flow** creates a service connection. The port is taken from the target service.
+- **Data flow** creates a service connection. The port is taken from the target service (for an application: from
+  its services; several ports are offered as buttons). If the source looks like a reverse proxy or tunnel
+  (Traefik, nginx, Caddy, HAProxy, Pangolin, …), the kind *Proxy* is preselected. A warning appears if the two
+  objects are already connected.
 - **Runs on** (only between a service and a device or VM) moves the service to that host. The dialog warns if the
   service currently runs elsewhere.
+
+**Proxy assistant:** select a reverse proxy service (or one that already has proxy connections) and click
+**Proxy assistant…** in its panel. Tick the applications or services that sit behind it; each gets a *Proxy*
+connection with its own port. Under *Copy hops from*, pick an existing proxy connection to give all new connections
+the same hops, for example the tunnel and the VM of a Pangolin setup.
 
 **Click a connection** to edit protocol, port, data, status and direction, to delete it in NetBox, or to add
 **hops**: intermediate stations such as a reverse proxy, VLAN, VRF, tunnel, prefix, IP address or interface. Drag

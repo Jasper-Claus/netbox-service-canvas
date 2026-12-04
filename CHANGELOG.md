@@ -5,6 +5,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] – 2026-12-04
+
+Brings in [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) 0.12.0 by
+[sieteunoseis](https://github.com/sieteunoseis) and adds tools that make modelling and analysing faster.
+NetBox 4.5 to 4.7 stay supported. No new migrations.
+
+### Added
+- **Canvas assistant**: build a canvas from a NetBox site, cluster or tag. Hosts, VMs, services and applications are
+  placed in columns (host → VM → service → application) with one group per site. Toolbar button *Assistant* and a
+  button on an empty canvas. New API action `GET …/canvases/<id>/scaffold/`.
+- **Service templates** in the *New service* dialog: about 60 common services with name, protocol, ports and an
+  application with a matching icon.
+- **Smart connections**: the port is taken from the target service (or the services of a target application),
+  *Proxy* is suggested when the source is a reverse proxy or tunnel, and an existing connection between the same
+  objects is pointed out.
+- **Proxy assistant** (node panel of a proxy): put several applications behind one proxy at once, each with its own
+  port, optionally copying the hops of an existing proxy connection.
+- **Several failures at once** in the impact analysis (*Add to failure* in the node panel).
+- **Analysis panel** (toolbar *Analysis*):
+  - **failure report** with everything affected and the web addresses of affected applications, as Markdown (copy or
+    download) or CSV,
+  - **single points of failure**: ranking of the objects whose failure on its own affects the most others,
+  - **data check**: hints on typical modelling mistakes, most with a one-click fix.
+- From NetBox Canvas 0.12.0: six attachment points per box (click one to fix a line end there), editable lines to
+  linked canvases, and a bundle URL that changes with every release, so browsers load the new editor without Ctrl+F5.
+
 ## [0.7.0] – 2026-12-03
 
 Brings in [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) 0.11.1 by
@@ -194,7 +220,10 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.3.0...v0.4.0

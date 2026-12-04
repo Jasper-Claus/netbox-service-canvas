@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ApiError } from '../api';
 import { DIRECTIONS, KINDS, STATUSES, guessProtocol } from '../choices';
+import { existingBetween, suggestConnection } from '../smart';
 import { useEditor } from '../context';
 import { parseKey } from '../graph';
-import type { ObjectDescriptor } from '../types';
+import type { Flow, ObjectDescriptor } from '../types';
 import { Modal } from './Modal';
 import { t } from '../i18n';
 
@@ -13,6 +14,10 @@ interface Props {
   onClose: () => void;
   /** Called after the change was written to NetBox; `connectionId` is set for new data flows. */
   onDone: (result: { connectionId?: number; message: string }) => void;
+  /** Look up other objects (services of a target application). */
+  describe?: (key: string) => ObjectDescriptor | null;
+  /** Connections known to the canvas, to warn about duplicates. */
+  flows?: Flow[];
 }
 
 type Mode = 'runs_on' | 'flow';
@@ -24,19 +29,20 @@ export function runsOnPair(a: ObjectDescriptor, b: ObjectDescriptor): { service:
   return null;
 }
 
-export function ConnectDialog({ source, target, onClose, onDone }: Props) {
+export function ConnectDialog({ source, target, onClose, onDone, describe, flows = [] }: Props) {
   const { api, perms, protocols } = useEditor();
   const pair = runsOnPair(source, target);
   const canRunsOn = !!pair && perms.change_service;
   const canFlow = perms.add_connection;
   const [mode, setMode] = useState<Mode>(canFlow ? 'flow' : 'runs_on');
 
-  const targetPort = target.service?.ports?.[0];
-  const [protocol, setProtocol] = useState(guessProtocol(targetPort, target.service?.protocol));
-  const [port, setPort] = useState(targetPort ? String(targetPort) : '');
+  const suggestion = useMemo(() => suggestConnection(source, target, describe), [source, target, describe]);
+  const duplicates = useMemo(() => existingBetween(flows, source.key, target.key), [flows, source.key, target.key]);
+  const [protocol, setProtocol] = useState(suggestion.protocol);
+  const [port, setPort] = useState(suggestion.port ? String(suggestion.port) : '');
   const [direction, setDirection] = useState('uni');
   const [status, setStatus] = useState('active');
-  const [kind, setKind] = useState('uses');
+  const [kind, setKind] = useState<string>(suggestion.kind);
   const [dataDescription, setDataDescription] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
@@ -140,6 +146,14 @@ export function ConnectDialog({ source, target, onClose, onDone }: Props) {
 
       {mode === 'flow' && (
         <>
+          {duplicates.length > 0 && (
+            <div className="alert alert-warning py-2 small">
+              <i className="mdi mdi-alert-outline" />{' '}
+              {t('There is already a connection between these two objects ({list}). A second one is only needed for a different port or direction.', {
+                list: duplicates.map((f) => `${f.protocol_label}${f.port ? ` ${f.port}` : ''}${f.source === source.key ? ' →' : ' ←'}`).join(', '),
+              })}
+            </div>
+          )}
           <div className="row mb-3">
             <div className="col-6">
               <label className="form-label" htmlFor="nsc-flow-protocol">{t('Protocol')}</label>
@@ -158,6 +172,22 @@ export function ConnectDialog({ source, target, onClose, onDone }: Props) {
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
               />
+              {suggestion.ports.length > 1 && (
+                <div className="nsc-port-suggestions">
+                  {suggestion.ports.slice(0, 8).map((p) => (
+                    <button key={p} type="button" className={`btn btn-sm ${String(p) === port ? 'btn-secondary' : 'btn-ghost-secondary'}`}
+                      onClick={() => {
+                        setPort(String(p));
+                        setProtocol(kind === 'proxy' && guessProtocol(p, undefined) === 'tcp' ? 'http' : guessProtocol(p, target.service?.protocol));
+                      }}>
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {suggestion.port !== null && (
+                <div className="form-text">{t('Taken from {target}.', { target: target.name })}</div>
+              )}
             </div>
           </div>
           <div className="row mb-3">
@@ -179,6 +209,12 @@ export function ConnectDialog({ source, target, onClose, onDone }: Props) {
             <select id="nsc-flow-kind" className="form-select" value={kind} onChange={(e) => setKind(e.target.value)}>
               {KINDS.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
             </select>
+            {suggestion.proxyHint && (
+              <div className="form-text text-primary">
+                <i className="mdi mdi-lightbulb-on-outline" />{' '}
+                {t('Suggested "proxy" because {name} looks like a reverse proxy or tunnel.', { name: suggestion.proxyHint })}
+              </div>
+            )}
             <div className="form-text">
               {kind === 'proxy'
                 ? t('If {source} fails, {target} counts as unreachable.', { source: source.name, target: target.name })

@@ -153,6 +153,9 @@
   padding: 2rem;
   text-align: center;
 }
+.nsc-root .nsc-empty-action {
+  pointer-events: auto;
+}
 
 /* Object nodes */
 .nsc-root .nsc-node {
@@ -699,6 +702,52 @@
   font-size: 0.75rem;
 }
 
+/* Service templates */
+.nsc-root .nsc-template-search {
+  max-width: 14rem;
+}
+.nsc-root .nsc-segmented-sm button {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+}
+.nsc-root .nsc-template-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  max-height: 8.5rem;
+  overflow-y: auto;
+}
+.nsc-root .nsc-template-grid .btn {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.78rem;
+}
+.nsc-root .nsc-template-port {
+  margin-left: 0.3rem;
+  opacity: 0.6;
+  font-size: 0.7rem;
+}
+
+/* Proxy assistant */
+.nsc-root .nsc-wizard-list {
+  max-height: 18rem;
+  overflow-y: auto;
+  border: 1px solid var(--nsc-border);
+  border-radius: 6px;
+}
+.nsc-root .nsc-wizard-item {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.3rem 0.5rem;
+  margin: 0;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--nsc-border);
+  cursor: pointer;
+}
+.nsc-root .nsc-wizard-item:last-child {
+  border-bottom: none;
+}
+
 /* Legend additions */
 .nsc-root .nsc-legend {
   flex-wrap: wrap;
@@ -940,6 +989,65 @@
 .nsc-root .nsc-impact-chip .btn-close {
   width: 0.6em;
   height: 0.6em;
+}
+.nsc-root .nsc-impact-chip .nsc-impact-names {
+  max-width: 22rem;
+  font-size: inherit;
+}
+
+/* Analysis panel: failure report, SPOF ranking, data check */
+.nsc-root .nsc-analysis-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+}
+.nsc-root .nsc-analysis-summary > div {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0.45rem;
+  border-left: 3px solid var(--nsc-role);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--nsc-role) 10%, transparent);
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+.nsc-root .nsc-analysis-summary strong {
+  font-size: 1.1rem;
+  color: var(--nsc-role);
+}
+.nsc-root .nsc-spof-list li {
+  margin-bottom: 0.45rem;
+}
+.nsc-root .nsc-spof-bar {
+  display: flex;
+  align-items: center;
+  height: 8px;
+  margin-top: 2px;
+  border-radius: 4px;
+  background: var(--nsc-border);
+}
+.nsc-root .nsc-spof-bar span {
+  height: 100%;
+}
+.nsc-root .nsc-spof-bar span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.nsc-root .nsc-spof-bar em {
+  margin-left: auto;
+  padding-left: 0.4rem;
+  font-style: normal;
+  font-size: 0.7rem;
+  line-height: 1;
+  transform: translateY(-9px);
+  color: var(--nsc-muted);
+}
+.nsc-root .nsc-check-item {
+  padding: 0.45rem 0.5rem;
+  margin-bottom: 0.4rem;
+  border-left: 3px solid var(--nsc-check, #f59f00);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--nsc-check, #f59f00) 8%, transparent);
+  font-size: 0.8rem;
 }
 
 /* Light rendering for the PDF export, regardless of the NetBox theme */

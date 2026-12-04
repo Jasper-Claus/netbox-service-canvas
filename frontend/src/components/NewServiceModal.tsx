@@ -6,6 +6,7 @@ import { parsePorts } from '../util';
 import { Modal, Section } from './Modal';
 import { ObjectPicker, type Picked } from './ObjectPicker';
 import { t } from '../i18n';
+import { searchTemplates, TEMPLATE_CATEGORIES, type ServiceTemplate } from '../templates';
 
 const PARENT_TYPES = [
   { label: 'dcim.device', title: 'Device', icon: 'mdi-server' },
@@ -47,6 +48,22 @@ export function NewServiceModal({ initialParent, onClose, onCreated }: Props) {
   const [ports, setPorts] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [templateQuery, setTemplateQuery] = useState('');
+  const [templateCategory, setTemplateCategory] = useState<ServiceTemplate['category'] | null>(null);
+  const [template, setTemplate] = useState<ServiceTemplate | null>(null);
+  const templates = searchTemplates(templateQuery, templateCategory);
+
+  const applyTemplate = (tpl: ServiceTemplate) => {
+    setTemplate(tpl);
+    setName(tpl.name);
+    setProtocol(tpl.transport);
+    setPorts(tpl.ports.join(', '));
+    if (perms.add_application) {
+      setAppMode('new');
+      setAppName(tpl.title);
+      setAppNameTouched(true);
+    }
+  };
   const [busy, setBusy] = useState(false);
 
   const parsedPorts = parsePorts(ports);
@@ -80,6 +97,7 @@ export function NewServiceModal({ initialParent, onClose, onCreated }: Props) {
         if (appMode === 'new') {
           const app = await api.createApplication({
             name: effectiveAppName.trim(), status: 'active', version: '', web_url: '', description: '', services: [created.id],
+            ...(template ? { icon: template.icon } : {}),
           });
           appKey = makeKey(APPLICATION_LABEL, app.id);
         } else if (appMode === 'existing' && existingApp.id !== null) {
@@ -116,7 +134,41 @@ export function NewServiceModal({ initialParent, onClose, onCreated }: Props) {
         </>
       )}
     >
-      <div className="nsc-form-grid">
+      <Section title={t('Template (optional)')} hint={t('Fills name, protocol, ports and an application with a matching icon. You can change everything afterwards.')}>
+        <div className="d-flex flex-wrap gap-2 mb-2">
+          <input
+            className="form-control form-control-sm nsc-template-search"
+            placeholder={t('Search, e.g. grafana or 5432')}
+            value={templateQuery}
+            onChange={(e) => setTemplateQuery(e.target.value)}
+            aria-label={t('Search templates')}
+          />
+          <div className="nsc-segmented nsc-segmented-sm" role="radiogroup" aria-label={t('Category')}>
+            <button type="button" role="radio" aria-checked={templateCategory === null}
+              className={templateCategory === null ? 'active' : ''} onClick={() => setTemplateCategory(null)}>{t('All')}</button>
+            {TEMPLATE_CATEGORIES.map(([value, label]) => (
+              <button key={value} type="button" role="radio" aria-checked={templateCategory === value}
+                className={templateCategory === value ? 'active' : ''} onClick={() => setTemplateCategory(value)}>{t(label)}</button>
+            ))}
+          </div>
+        </div>
+        <div className="nsc-template-grid">
+          {templates.map((tpl) => (
+            <button
+              key={tpl.name}
+              type="button"
+              className={`btn btn-sm ${template?.name === tpl.name ? 'btn-primary' : 'btn-outline-secondary'}`}
+              onClick={() => applyTemplate(tpl)}
+              title={`${tpl.transport.toUpperCase()} ${tpl.ports.join(', ')}`}
+            >
+              <i className={`mdi ${tpl.icon}`} /> {tpl.title}
+              <span className="nsc-template-port">{tpl.ports.join(', ')}</span>
+            </button>
+          ))}
+          {!templates.length && <span className="small text-muted">{t('No template found – just fill in the fields below.')}</span>}
+        </div>
+      </Section>
+      <div className="nsc-form-grid mt-3">
         <Section title={t('Runs on')} hint={t('Device or virtual machine the service runs on.')}>
           {!choosingParent && parent.id !== null ? (
             <div className="nsc-selected-host">

@@ -229,14 +229,26 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - Protokolle umfassen SIP und MGCP, die Liste lässt sich über NetBox' `FIELD_CHOICES` erweitern.
 - **„Läuft auf“ aus NetBox**: Services hängen an ihrem Device oder ihrer VM, eine VM mit fest zugeordnetem Device
   läuft auf diesem. Nichts muss doppelt eingetragen werden.
+- **Service-Vorlagen**: Der Dialog *Neuer Service* bietet rund 60 gängige Services an (Traefik, nginx, PostgreSQL,
+  Grafana, Home Assistant, WireGuard, …). Ein Klick füllt Name, Protokoll, Ports und eine Application mit passendem
+  Icon aus.
+- **Smarte Verbindungen**: Eine neue Verbindung übernimmt den Port des Ziel-Services und schlägt *Proxy* vor, wenn
+  die Quelle ein Reverse-Proxy oder Tunnel ist (Traefik, nginx, Caddy, HAProxy, Pangolin, …). Sie warnt, wenn es die
+  Verbindung schon gibt. Der **Proxy-Assistent** stellt mehrere Applications auf einmal hinter einen Proxy, jede mit
+  ihrem eigenen Port, und übernimmt auf Wunsch die Hops (zum Beispiel Tunnel und VM) einer bestehenden
+  Proxy-Verbindung.
 
 ### Canvas zeichnen
 
+- **Canvas-Assistent**: Standort, Cluster oder Tag wählen, und die Canvas wird aus NetBox aufgebaut: Hosts, VMs,
+  Services und Applications in Spalten (Host → VM → Service → Application), eine Gruppe pro Standort, mit Platz für
+  die Linien. Ideal für die erste Zeichnung; ergänzt nur, was noch nicht auf der Canvas liegt.
 - **Editor**: Drag & Drop aus einer durchsuchbaren Seitenleiste. **Fehlende ergänzen** holt die Services sowie die
   verkabelten Switches und Router zu dem, was schon auf der Canvas liegt. Gruppen, Notizen, automatisches Layout,
   Minimap und automatisches Speichern.
 - **Biegbare, farbige Linien**: die +-Punkte einer ausgewählten Linie ziehen, um sie um andere Knoten herumzuführen,
-  und pro Linie und Canvas eine Farbe wählen. Linien können gebogen, gerade oder rechtwinklig sein, an einer
+  und pro Linie und Canvas eine Farbe wählen. Jeder Kasten hat sechs Andockpunkte; ein Klick darauf macht das
+  Linienende dort fest. Linien können gebogen, gerade oder rechtwinklig sein, an einer
   gewählten Seite beginnen und enden, animiert werden und als **Nachrichtenweg** nummeriert werden, den ein Punkt
   der Reihe nach abläuft.
 - **Anordnen**: Knoten in der Größe ändern, Hilfslinien beim Ziehen, Ausrichten und Verteilen einer Auswahl sowie
@@ -262,6 +274,15 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   - **nicht erreichbar** (gelb): alles hinter einem ausgefallenen Proxy, hinter einem Switch, an dem es als
     einziges Kabel hing, oder dessen Netze alle ausgefallen sind.
 - Sie folgt Verknüpfungen zu anderen Canvases und berücksichtigt Redundanzgruppen.
+- **Mehrere Ausfälle gleichzeitig**: weitere Objekte zu einer laufenden Analyse hinzufügen („Zum Ausfall
+  hinzufügen“), zum Beispiel beide Knoten eines Clusters oder einen Switch samt Uplink.
+- **Ausfallbericht**: Das Panel *Analyse* listet alles Betroffene nach Farbe gruppiert auf, mit den Webadressen der
+  betroffenen Applications. Als Markdown kopieren oder als Markdown bzw. CSV herunterladen, etwa für eine
+  Störungs- oder Wartungsmeldung.
+- **Single Points of Failure**: eine Rangliste der Objekte, deren Ausfall allein die meisten anderen trifft.
+- **Daten-Check**: Hinweise auf typische Modellierungsfehler, die meisten mit Ein-Klick-Korrektur: eine Verbindung
+  zwischen einem Service und seinem eigenen Host, Duplikate, zwei Einbahn-Verbindungen statt einer, ein Proxy als
+  *Nutzt* markiert, eine Verbindung zum Host statt zu seinem Service, ein fehlender Port, Applications ohne Services.
 - Alles stammt aus der Dokumentation in NetBox. Nichts wird angepingt oder gemessen, siehe
   [Was es nicht ist](#was-es-nicht-ist).
 
@@ -357,7 +378,7 @@ Berechtigungen und den Changelog und greift nicht in den NetBox-Core ein.
 
 Viele der Funktionen oben, von Linienformen, Netzen, VIPs und Circuits bis zu Revisionen, YAML-, draw.io- und
 Excalidraw-Export, Rückgängig/Wiederholen und dem Dashboard-Widget, hat **[sieteunoseis](https://github.com/sieteunoseis)**
-im Fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) gebaut. Mit den Versionen 0.6.0 und 0.7.0 sind sie in dieses
+im Fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) gebaut. Mit den Versionen 0.6.0, 0.7.0 und 0.8.0 sind sie in dieses
 Plugin zurückgeflossen (siehe [#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)). Vielen Dank
 fürs Bauen und Teilen!
 

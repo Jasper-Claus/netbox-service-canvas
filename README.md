@@ -236,13 +236,23 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - Protocols include SIP and MGCP, and the list can be extended with NetBox's `FIELD_CHOICES`.
 - **"Runs on" from NetBox**: services sit on their device or VM, and a VM pinned to a device runs on it. Nothing has
   to be entered twice.
+- **Service templates**: the *New service* dialog offers about 60 common services (Traefik, nginx, PostgreSQL,
+  Grafana, Home Assistant, WireGuard, …). One click fills name, protocol, ports and an application with a matching
+  icon.
+- **Smart connections**: a new connection takes the port of the target service, and suggests *Proxy* when the
+  source is a reverse proxy or tunnel (Traefik, nginx, Caddy, HAProxy, Pangolin, …). It warns about a connection
+  that already exists. The **proxy assistant** puts several applications behind one proxy at once, each with its own
+  port, and can copy the hops (for example tunnel and VM) of an existing proxy connection to all of them.
 
 ### Draw the canvas
 
+- **Canvas assistant**: pick a site, cluster or tag and the canvas is built from NetBox: hosts, VMs, services and
+  applications in columns (host → VM → service → application), one group per site, with room for the lines. Ideal for
+  a first drawing; it only adds what is not on the canvas yet.
 - **Editor**: drag and drop from a searchable sidebar. **Add missing** pulls in the services and the cabled switches
   and routers of what is already on the canvas. Groups, sticky notes, automatic layout, minimap and autosave.
 - **Bendable, colourable lines**: drag the + points of a selected line to route it around other nodes, and pick a
-  colour per line and canvas. Lines can be curved, straight or drawn as steps, start and end at a chosen side, be
+  colour per line and canvas. Every box has six attachment points; click one to fix a line end there. Lines can be curved, straight or drawn as steps, start and end at a chosen side, be
   animated, and be numbered as a **message path** that a dot plays through in order.
 - **Arranging**: resizable nodes, alignment guides while dragging, align and distribute for a selection, and
   **undo/redo** (Ctrl+Z, Ctrl+Shift+Z).
@@ -265,6 +275,15 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   - **unreachable** (yellow): everything behind a failed proxy, behind a switch that was its only cable, or whose
     networks have all failed.
 - It follows links to other canvases and respects redundancy groups.
+- **Several failures at once**: add more objects to a running analysis ("Add to failure"), for example both nodes of
+  a cluster or a switch and its uplink.
+- **Failure report**: the *Analysis* panel lists everything affected, grouped by colour, with the web addresses of
+  the affected applications. Copy it as Markdown or download it as Markdown or CSV for an incident or maintenance
+  note.
+- **Single points of failure**: a ranking of the objects whose failure on its own affects the most others.
+- **Data check**: hints on typical modelling mistakes, most with a one-click fix: a connection between a service and
+  its own host, duplicates, two one-way connections that should be one, a proxy marked as *uses*, a connection to a
+  host instead of its service, a missing port, applications without services.
 - Everything comes from the documentation in NetBox. Nothing is pinged or measured, see
   [What this is not](#what-this-is-not).
 
@@ -367,7 +386,8 @@ core.
 
 Many of the features above, from line shapes, networks, VIPs and circuits to revisions, YAML, draw.io and Excalidraw
 export, undo/redo and the dashboard widget, were built by **[sieteunoseis](https://github.com/sieteunoseis)** in the
-fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) and came back into this plugin with versions 0.6.0 and 0.7.0
+fork [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) and came back into this plugin with versions 0.6.0, 0.7.0
+and 0.8.0
 (see [#14](https://github.com/Jasper-Claus/netbox-service-canvas/issues/14)). Thank you for building it and sharing
 it.
 

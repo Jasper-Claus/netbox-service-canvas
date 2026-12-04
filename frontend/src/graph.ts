@@ -673,7 +673,10 @@ export function placeNew(
 // ---------------------------------------------------------------------------------------------------------------------
 
 export interface Impact {
+  /** First failed object (kept for single-failure callers). */
   root: string;
+  /** All objects failed on purpose (multi-failure scenario). */
+  roots: Set<string>;
   /** Objects that fail together with the root: services on a failed host, applications of failed services. */
   direct: Set<string>;
   /** Objects that depend on a failed object through a connection (source -> failed target), transitively. */
@@ -700,7 +703,10 @@ export interface Impact {
  *      break as in 2.
  *   6. DNS records: unreachable once all IP addresses they resolve to (on the canvas) have failed or are unreachable.
  */
-export function computeImpact(root: string, edges: GraphEdges): Impact {
+export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges): Impact {
+  const rootList = Array.isArray(rootOrRoots) ? rootOrRoots : [rootOrRoots];
+  const roots = new Set(rootList);
+  const root = rootList[0] ?? '';
   // Links to other canvases: their connections count too, with the far object standing behind the link node.
   // Analysing a link node means "everything on that canvas that connects here fails".
   const linkFars = new Map<string, Set<string>>();
@@ -728,7 +734,11 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
     groups.get(key)!.push(f);
   }
 
-  const direct = new Set<string>([root, ...(linkFars.get(root) ?? [])]);
+  const direct = new Set<string>();
+  for (const r of roots) {
+    direct.add(r);
+    for (const far of linkFars.get(r) ?? []) direct.add(far);
+  }
   let changed = true;
   while (changed) {
     changed = false;
@@ -832,20 +842,57 @@ export function computeImpact(root: string, edges: GraphEdges): Impact {
   }
   // Link nodes show what happens behind them: affected if a far object fails or depends on a failure
   for (const [link, fars] of linkFars) {
-    if (link === root) continue;
+    if (roots.has(link)) continue;
     if ([...fars].some((k) => failed.has(k))) indirect.add(link);
     else if ([...fars].some((k) => unreachable.has(k))) unreachable.add(link);
   }
-  for (const far of linkFars.get(root) ?? []) direct.delete(far);
-  direct.delete(root);
-  return { root, direct, indirect, unreachable, flows };
+  for (const r of roots) {
+    for (const far of linkFars.get(r) ?? []) {
+      if (!roots.has(far)) direct.delete(far);
+    }
+  }
+  for (const r of roots) {
+    direct.delete(r);
+    indirect.delete(r);
+    unreachable.delete(r);
+  }
+  return { root, roots, direct, indirect, unreachable, flows };
 }
 
 export function impactRole(impact: Impact | null, key: string): ImpactRole | undefined {
   if (!impact) return undefined;
-  if (key === impact.root) return 'root';
+  if (impact.roots.has(key)) return 'root';
   if (impact.direct.has(key)) return 'direct';
   if (impact.indirect.has(key)) return 'indirect';
   if (impact.unreachable.has(key)) return 'unreachable';
   return 'none';
+}
+
+/** Number of objects affected by an impact (roots not counted). */
+export function impactSize(impact: Impact): number {
+  return impact.direct.size + impact.indirect.size + impact.unreachable.size;
+}
+
+export interface SpofEntry {
+  key: string;
+  direct: number;
+  indirect: number;
+  unreachable: number;
+  total: number;
+}
+
+/**
+ * Single points of failure: fail every candidate on its own and rank by how many objects are affected.
+ * Weighting: direct and indirect failures count fully, unreachable objects too (they are out of service).
+ */
+export function rankSpof(candidates: string[], edges: GraphEdges, limit = 10): SpofEntry[] {
+  const out: SpofEntry[] = [];
+  for (const key of candidates) {
+    const imp = computeImpact(key, edges);
+    const total = impactSize(imp);
+    if (total === 0) continue;
+    out.push({ key, direct: imp.direct.size, indirect: imp.indirect.size, unreachable: imp.unreachable.size, total });
+  }
+  out.sort((a, b) => b.total - a.total || b.direct - a.direct || a.key.localeCompare(b.key));
+  return out.slice(0, limit);
 }

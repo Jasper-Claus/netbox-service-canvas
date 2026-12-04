@@ -11,6 +11,33 @@
 3. Everything that is not affected fades out. The toolbar shows *Impact: failure of …*. Click × there to end the
    analysis.
 
+**Several failures at once.** While an analysis runs, click another node and choose **Add to failure**. All chosen
+objects fail together, for example both nodes of a cluster, or a switch and the firewall behind it.
+
+## Analysis panel
+
+The toolbar button **Analysis** (or a click on the names in the impact chip) opens a panel with three tabs:
+
+- **Failure**: the failed objects, the number of objects per colour, and lists of everything affected. Applications
+  with a URL appear under *Affected web addresses*, which is handy for a status page or a maintenance note.
+  **Markdown** copies the report, **.md** and **CSV** download it.
+- **SPOF**: single points of failure. Every object on the canvas fails on its own; the ranking shows which failure
+  affects the most other objects (red, orange and yellow parts of the bar). Click a name to see that failure.
+- **Data check**: hints on modelling mistakes that make the analysis wrong, most with a one-click fix:
+
+  | Hint | Fix |
+  |---|---|
+  | A connection between a service and the host it runs on | Delete it, "runs on" exists already |
+  | The same connection twice | Delete the duplicate |
+  | Two one-way connections in opposite directions | Merge into one bidirectional connection |
+  | A connection from a reverse proxy marked *Uses* | Set the kind to *Proxy* |
+  | A connection to a host although one of its services listens on that port | Connect to the service |
+  | A connection without port, the target service has exactly one | Use that port |
+  | A proxy connection to a whole device or VM | (hint only) create the service and connect to it |
+  | An application without services, a service without application and connections | (hint only) |
+
+  **Ignore** hides a hint in this browser.
+
 ## What the colours mean
 
 | Colour | Meaning |
