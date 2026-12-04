@@ -10,6 +10,7 @@ import {
   EDGE_FRONT, flowEdge,
   flowLabel,
   impactRole,
+  rankSpof,
   isNetworkKey,
   LABEL_TO_TYPE,
   makeKey,
@@ -452,6 +453,28 @@ describe('impact analysis', () => {
     expect(impactRole(impact, 'dcim.device:2')).toBe('none');
     expect(impactRole(impact, 'ipam.service:9')).toBe('none');
     expect(impactRole(null, 'x')).toBeUndefined();
+  });
+
+  it('combines several failures in one scenario', () => {
+    const impact = computeImpact(['dcim.device:1', 'dcim.device:2'], edges);
+    expect([...impact.roots].sort()).toEqual(['dcim.device:1', 'dcim.device:2']);
+    expect(impactRole(impact, 'dcim.device:2')).toBe('root');
+    expect(impact.direct.has('ipam.service:3')).toBe(true);
+    // service 3 failed structurally, so it is not listed as indirect as well
+    expect(impact.indirect.has('ipam.service:3')).toBe(false);
+    expect(impact.indirect.has('ipam.service:2')).toBe(true);
+    // a root that also depends on another root stays a root
+    const both = computeImpact(['ipam.service:1', 'ipam.service:2'], edges);
+    expect(impactRole(both, 'ipam.service:2')).toBe('root');
+    expect(both.indirect.has('ipam.service:2')).toBe(false);
+  });
+
+  it('ranks single points of failure by affected objects', () => {
+    const ranking = rankSpof(['dcim.device:1', 'dcim.device:2', 'ipam.service:3', 'ipam.service:9'], edges);
+    expect(ranking[0].key).toBe('dcim.device:1');
+    expect(ranking[0].total).toBe(4);
+    expect(ranking.map((r) => r.key)).not.toContain('ipam.service:3');
+    expect(rankSpof(['dcim.device:1', 'dcim.device:2'], edges, 1)).toHaveLength(1);
   });
 
   it('treats bidirectional flows as dependencies both ways', () => {

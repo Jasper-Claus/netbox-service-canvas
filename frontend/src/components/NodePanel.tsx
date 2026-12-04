@@ -3,7 +3,7 @@ import { ApiError } from '../api';
 import { APPLICATION_STATUSES, SERVICE_TRANSPORTS } from '../choices';
 import { useEditor } from '../context';
 import { flowLabel } from '../graph';
-import type { Cable, Flow, ObjectDescriptor } from '../types';
+import type { Cable, Flow, ObjectDescriptor, Portal } from '../types';
 import { parsePorts } from '../util';
 import { MultiObjectPicker } from './ObjectPicker';
 import { nodeIcon, nodeTypeLabel, statusColorVar } from './ObjectNode';
@@ -13,11 +13,19 @@ import { t } from '../i18n';
 interface Props {
   desc: ObjectDescriptor;
   flows: Flow[];
+  /** Connections to objects on linked canvases (drawn to a canvas link box). */
+  portals?: Portal[];
   /** Cables of the physical layer (only shown for devices). */
   cables: Cable[];
   describe: (key: string) => ObjectDescriptor | null;
   layoutEditable: boolean;
   impactActive: boolean;
+  /** Number of objects in the current failure scenario. */
+  scenarioSize?: number;
+  /** Add this object to the running failure scenario (several failures at once). */
+  onAddToImpact?: () => void;
+  /** Open the proxy assistant (shown for reverse proxies). */
+  onProxyWizard?: () => void;
   onClose: () => void;
   /** Reload descriptors and edges after the object was changed in NetBox. */
   onChanged: () => void;
@@ -230,7 +238,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
 }
 
 export function NodePanel({
-  desc, flows, cables, describe, layoutEditable, impactActive, onClose, onChanged, onRemove, onSelectFlow,
+  desc, flows, portals = [], cables, describe, layoutEditable, impactActive, scenarioSize = 0, onAddToImpact, onProxyWizard, onClose, onChanged, onRemove, onSelectFlow,
   onSelectObject, onToggleImpact, onNewService, onReplace,
 }: Props) {
   const { perms, readOnly, netboxBase } = useEditor();
@@ -248,7 +256,17 @@ export function NodePanel({
       const outgoing = f.source === desc.key;
       const other = describe(outgoing ? f.target : f.source);
       return { flow: f, outgoing, otherName: other?.name ?? (outgoing ? f.target : f.source) };
-    }), [flows, desc.key, describe]);
+    })
+    // Lines to a linked canvas: on the link box they name both ends, on the object the far object and its canvas
+    .concat(portals
+      .filter((p) => p.source === desc.key || p.target === desc.key)
+      .map((p) => {
+        const outgoing = p.source === desc.key;
+        const near = describe(outgoing ? p.target : p.source)?.name ?? (outgoing ? p.target : p.source);
+        return {
+          flow: p.flow, outgoing, otherName: desc.type === 'canvas' ? `${near} ↔ ${p.far_name}` : `${p.far_name} (${near})`,
+        };
+      })), [flows, portals, desc.key, desc.type, describe]);
 
   // Cables of this device, own interface first
   const links = useMemo(() => cables
@@ -355,6 +373,18 @@ export function NodePanel({
               >
                 <i className="mdi mdi-lightning-bolt-outline" /> {impactActive ? t('Hide impact') : t('Impact analysis')}
               </button>
+              {onProxyWizard && (
+                <button type="button" className="btn btn-sm btn-outline-primary" onClick={onProxyWizard}
+                  title={t('Put several applications behind this proxy at once')}>
+                  <i className="mdi mdi-router-network" /> {t('Proxy assistant…')}
+                </button>
+              )}
+              {!impactActive && scenarioSize > 0 && onAddToImpact && (
+                <button type="button" className="btn btn-sm btn-outline-danger" onClick={onAddToImpact}
+                  title={t('Let this object fail as well (several failures at once)')}>
+                  <i className="mdi mdi-lightning-bolt" /> {t('Add to failure')}
+                </button>
+              )}
               {layoutEditable && (
                 <button type="button" className="btn btn-sm btn-outline-secondary" onClick={onReplace} title={t('Swap the NetBox object behind this node, e.g. after an upgrade')}>
                   <i className="mdi mdi-swap-horizontal" /> {t('Replace…')}

@@ -920,3 +920,106 @@ def missing_keys(user, node_keys):
             found.add(make_key(ct_label(conn.target_type), conn.target_id))
 
     return sorted(found - present)
+
+
+SCAFFOLD_LIMIT = 500
+
+
+def _band_name(obj):
+    """Name of the band (site, else cluster) a device/VM is drawn in by the canvas assistant."""
+    site = getattr(obj, "site", None)
+    if site is None and getattr(obj, "device", None) is not None:
+        site = obj.device.site
+    if site is not None:
+        return site.name
+    cluster = getattr(obj, "cluster", None)
+    return cluster.name if cluster is not None else ""
+
+
+def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, applications=True):
+    """
+    Objects for a new canvas, chosen by site, cluster and/or tag (all given filters must match):
+      * devices and VMs of the scope (VMs of a site also via the device they are pinned to)
+      * the devices the VMs are pinned to
+      * services running on these hosts (optional), applications those services belong to (optional)
+      * with a tag: also tagged services and applications, with their hosts
+    Returns {"objects": {key: descriptor}, "bands": {host_key: band name}, "truncated": bool}.
+    """
+    devices = _visible(Device.objects.all(), user)
+    vms = _visible(VirtualMachine.objects.all(), user)
+    if site_id:
+        devices = devices.filter(site_id=site_id)
+        vms = vms.filter(Q(site_id=site_id) | Q(device__site_id=site_id))
+    if cluster_id:
+        devices = devices.filter(cluster_id=cluster_id)
+        vms = vms.filter(cluster_id=cluster_id)
+    tagged_services = tagged_apps = None
+    if tag_id:
+        devices = devices.filter(tags__id=tag_id)
+        vms = vms.filter(tags__id=tag_id)
+        tagged_services = _visible(Service.objects.all(), user).filter(tags__id=tag_id)
+        tagged_apps = _visible(Application.objects.all(), user).filter(tags__id=tag_id)
+
+    device_pks = set(devices.values_list("pk", flat=True)[:SCAFFOLD_LIMIT])
+    vm_pks = set(vms.values_list("pk", flat=True)[:SCAFFOLD_LIMIT])
+    service_pks = set()
+    app_pks = set()
+    if tagged_apps is not None:
+        app_pks.update(tagged_apps.values_list("pk", flat=True)[:SCAFFOLD_LIMIT])
+        service_pks.update(
+            Service.objects.filter(service_canvas_applications__in=app_pks).values_list("pk", flat=True)
+        )
+    if tagged_services is not None:
+        service_pks.update(tagged_services.values_list("pk", flat=True)[:SCAFFOLD_LIMIT])
+    # Hosts of tagged services
+    if service_pks:
+        for ct_id, parent_id in Service.objects.filter(pk__in=service_pks).values_list(
+            "parent_object_type", "parent_object_id"
+        ):
+            label = ct_label(ContentType.objects.get_for_id(ct_id))
+            if label == DEVICE:
+                device_pks.add(parent_id)
+            elif label == VM:
+                vm_pks.add(parent_id)
+    # Devices the VMs are pinned to (hypervisors)
+    if vm_pks:
+        device_pks.update(
+            pk for pk in VirtualMachine.objects.filter(pk__in=vm_pks, device__isnull=False)
+            .values_list("device_id", flat=True)
+        )
+    if services:
+        for label, pks in ((DEVICE, device_pks), (VM, vm_pks)):
+            if not pks:
+                continue
+            ct = ContentType.objects.get_by_natural_key(*label.split("."))
+            service_pks.update(
+                _visible(Service.objects.all(), user)
+                .filter(parent_object_type=ct, parent_object_id__in=pks)
+                .values_list("pk", flat=True)[:SCAFFOLD_LIMIT]
+            )
+    if applications and service_pks:
+        app_pks.update(
+            _visible(Application.objects.all(), user)
+            .filter(services__in=service_pks)
+            .values_list("pk", flat=True)
+            .distinct()[:SCAFFOLD_LIMIT]
+        )
+
+    keys = (
+        [make_key(DEVICE, pk) for pk in sorted(device_pks)]
+        + [make_key(VM, pk) for pk in sorted(vm_pks)]
+        + [make_key(SERVICE, pk) for pk in sorted(service_pks)]
+        + [make_key(APPLICATION, pk) for pk in sorted(app_pks)]
+    )
+    truncated = len(keys) > SCAFFOLD_LIMIT
+    keys = keys[:SCAFFOLD_LIMIT]
+    objects = fetch_objects(user, parse_keys(keys))
+    bands = {}
+    for key, obj in objects.items():
+        if key.startswith(DEVICE + ":") or key.startswith(VM + ":"):
+            bands[key] = _band_name(obj)
+    return {
+        "objects": {key: describe(obj) for key, obj in objects.items()},
+        "bands": bands,
+        "truncated": truncated,
+    }

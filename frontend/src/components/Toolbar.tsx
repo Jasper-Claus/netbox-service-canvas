@@ -37,6 +37,8 @@ interface Props {
   onAddGroup: () => void;
   onAutoLayout: () => void;
   onAddMissing: () => void;
+  /** Canvas assistant: place the objects of a site, cluster or tag. */
+  onCanvasWizard: () => void;
   onFitView: () => void;
   onExport: (format: 'png' | 'svg') => void;
   onExportPdf: () => void;
@@ -51,6 +53,10 @@ interface Props {
   onSaveRevision?: () => void;
   impactName: string | null;
   onClearImpact: () => void;
+  analysisOpen: boolean;
+  onToggleAnalysis: () => void;
+  /** Show the failure report (click on the impact chip). */
+  onOpenImpact: () => void;
   onReload: () => void;
   busy: boolean;
   searchObjects: ObjectDescriptor[];
@@ -163,6 +169,12 @@ export function Toolbar(p: Props) {
             <i className="mdi mdi-plus-network-outline" /> {t('Add missing')}
           </button>
         )}
+        {layoutEditable && (
+          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onCanvasWizard} disabled={p.busy}
+            title={t('Canvas assistant: add a site, cluster or tag from NetBox, arranged in columns')}>
+            <i className="mdi mdi-wizard-hat" /> {t('Assistant')}
+          </button>
+        )}
       </div>
 
       {layoutEditable && p.selectionCount >= 2 && (
@@ -234,9 +246,17 @@ export function Toolbar(p: Props) {
 
       <CanvasSearch objects={p.searchObjects} onPick={p.onSearchPick} />
 
+      <button type="button" className={`btn btn-sm ${p.analysisOpen ? 'btn-secondary' : 'btn-outline-secondary'}`}
+        onClick={p.onToggleAnalysis} aria-pressed={p.analysisOpen}
+        title={t('Failure report, single points of failure and data check')}>
+        <i className="mdi mdi-chart-timeline-variant-shimmer" /> {t('Analysis')}
+      </button>
+
       {p.impactName && (
         <span className="nsc-impact-chip">
-          <i className="mdi mdi-lightning-bolt" /> {t('Impact: failure of')} <strong>{p.impactName}</strong>
+          <i className="mdi mdi-lightning-bolt" /> {t('Impact: failure of')}{' '}
+          <button type="button" className="btn btn-link btn-sm p-0 fw-bold text-reset text-truncate nsc-impact-names"
+            title={t('Show the failure report')} onClick={p.onOpenImpact}>{p.impactName}</button>
           <button type="button" className="btn-close btn-close-sm" aria-label={t('End impact analysis')} onClick={p.onClearImpact} />
         </span>
       )}

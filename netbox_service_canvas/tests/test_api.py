@@ -6,6 +6,7 @@ from rest_framework import status
 
 from circuits.models import Circuit, CircuitType, Provider
 from core.models import ObjectChange
+from extras.models import Tag
 from dcim.models import Cable, Interface, Site
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, VRF, IPAddress, Prefix
@@ -482,6 +483,79 @@ class CanvasGraphAPITest(APITestCase):
             f"dcim.device:{self.o['device2'].pk}",       # parent of grafana
             f"ipam.service:{self.o['prometheus'].pk}",   # connected to grafana
         })
+
+
+class CanvasScaffoldAPITest(APITestCase):
+    """
+    GET /api/plugins/service-canvas/canvases/<id>/scaffold/ (canvas assistant)
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.canvas = Canvas.objects.create(name='Assistant')
+        cls.app = Application.objects.create(name='Grafana')
+        cls.app.services.set([cls.o['grafana']])
+        cls.tag = Tag.objects.create(name='Lab', slug='lab')
+        cls.o['device2'].tags.add(cls.tag)
+
+    def url(self, **params):
+        base = reverse(f'{NAMESPACE}-api:canvas-scaffold', kwargs={'pk': self.canvas.pk})
+        return base + ('?' + '&'.join(f'{k}={v}' for k, v in params.items()) if params else '')
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_application',
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine',
+        )
+
+    def test_site(self):
+        self.grant_view()
+        site = self.o['device1'].site
+        response = self.client.get(self.url(site_id=site.pk), **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        o = self.o
+        self.assertEqual(set(response.data['objects']), {
+            f"dcim.device:{o['device1'].pk}", f"dcim.device:{o['device2'].pk}",
+            f"ipam.service:{o['speedtest'].pk}", f"ipam.service:{o['traefik'].pk}", f"ipam.service:{o['grafana'].pk}",
+            f"netbox_service_canvas.application:{self.app.pk}",
+        })
+        self.assertEqual(response.data['bands'][f"dcim.device:{o['device1'].pk}"], site.name)
+        self.assertFalse(response.data['truncated'])
+
+    def test_without_services_and_applications(self):
+        self.grant_view()
+        response = self.client.get(
+            self.url(site_id=self.o['device1'].site.pk, services=0, applications=0), **self.header,
+        )
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual({k.split(':')[0] for k in response.data['objects']}, {'dcim.device'})
+
+    def test_cluster(self):
+        self.grant_view()
+        vm = self.o['vm1']
+        response = self.client.get(self.url(cluster_id=vm.cluster.pk), **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(set(response.data['objects']), {
+            f'virtualization.virtualmachine:{vm.pk}', f"ipam.service:{self.o['prometheus'].pk}",
+        })
+
+    def test_tag(self):
+        self.grant_view()
+        response = self.client.get(self.url(tag_id=self.tag.pk, services=0), **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(set(response.data['objects']), {f"dcim.device:{self.o['device2'].pk}"})
+
+    def test_needs_a_scope(self):
+        self.grant_view()
+        self.assertHttpStatus(self.client.get(self.url(), **self.header), status.HTTP_400_BAD_REQUEST)
+        self.assertHttpStatus(self.client.get(self.url(site_id='x'), **self.header), status.HTTP_400_BAD_REQUEST)
+
+    def test_only_visible_objects(self):
+        self.add_permissions('netbox_service_canvas.view_canvas')
+        response = self.client.get(self.url(site_id=self.o['device1'].site.pk), **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['objects'], {})
 
 
 class CanvasCablesAPITest(APITestCase):

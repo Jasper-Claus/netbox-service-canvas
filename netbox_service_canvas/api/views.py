@@ -485,6 +485,33 @@ class CanvasViewSet(NetBoxModelViewSet):
         })
 
     @extend_schema(responses={200: dict})
+    @action(detail=True, methods=['get'], url_path='scaffold')
+    def scaffold(self, request, pk=None):
+        """
+        Canvas assistant: devices, VMs, services and applications of a site, cluster and/or tag
+        (`?site_id=`, `?cluster_id=`, `?tag_id=`; `?services=0` / `?applications=0` leave those out), with the
+        band (site or cluster name) of every host. Nothing is stored; the editor places the objects.
+        """
+        # Not self.get_object(): site_id/cluster_id/tag_id are also filters of the canvas list and would apply here
+        canvas = get_object_or_404(self.get_queryset(), pk=pk)
+        self.check_object_permissions(request, canvas)
+        params = request.query_params
+
+        def number(name):
+            value = params.get(name) or ''
+            if value and not value.isdigit():
+                raise ValidationError({name: _('Must be a number.')})
+            return int(value) if value else None
+
+        site_id, cluster_id, tag_id = number('site_id'), number('cluster_id'), number('tag_id')
+        if not (site_id or cluster_id or tag_id):
+            raise ValidationError(_('Choose a site, a cluster or a tag.'))
+        return Response(graph.scaffold(
+            request.user, site_id=site_id, cluster_id=cluster_id, tag_id=tag_id,
+            services=params.get('services') != '0', applications=params.get('applications') != '0',
+        ))
+
+    @extend_schema(responses={200: dict})
     @action(detail=True, methods=['get'], url_path='missing')
     def missing(self, request, pk=None):
         """

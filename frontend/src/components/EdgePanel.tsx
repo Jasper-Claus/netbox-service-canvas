@@ -79,7 +79,10 @@ function SortableHop({ hop, canMove, canDelete, onDelete }: {
   );
 }
 
-const SIDE_LABELS: Record<Side, string> = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
+const SIDE_LABELS: Record<Side, string> = {
+  'top-left': 'Top left', 'top-right': 'Top right', right: 'Right', 'bottom-right': 'Bottom right',
+  'bottom-left': 'Bottom left', left: 'Left', top: 'Top (middle)', bottom: 'Bottom (middle)',
+};
 
 export function EdgePanel({
   flow, edgeStyle, onEdgeStyle, source, target, onClose, onChanged, groupSuggestions = [],
@@ -377,8 +380,11 @@ export function EdgePanel({
                 disabled={!edgesEditable}
                 onChange={(e) => onEdgeStyle({ [end]: (e.target.value || undefined) as Side | undefined })}
               >
-                <option value="">{t('Nearest side')}</option>
+                <option value="">{t('Nearest point')}</option>
                 {SIDES.map((side) => <option key={side} value={side}>{t(SIDE_LABELS[side])}</option>)}
+                {edgeStyle?.[end] && !SIDES.includes(edgeStyle[end]!) && (
+                  <option value={edgeStyle[end]}>{t(SIDE_LABELS[edgeStyle[end]!])}</option>
+                )}
               </select>
             </label>
           ))}
@@ -414,7 +420,7 @@ export function EdgePanel({
         </div>
         {edgesEditable && (
           <div className="d-flex align-items-center gap-2 mb-3">
-            <span className="small text-muted flex-grow-1">{t('Drag the + dots on the selected line to bend it.')}</span>
+            <span className="small text-muted flex-grow-1">{t('Drag the + dots on the selected line to bend it; click a dot on a box to attach that end there.')}</span>
             <button type="button" className="btn btn-sm btn-outline-secondary" disabled={!edgeStyle?.points.length} onClick={() => onEdgeStyle({ points: [] })}>
               <i className="mdi mdi-vector-line" /> {t('Reset shape')}
             </button>
