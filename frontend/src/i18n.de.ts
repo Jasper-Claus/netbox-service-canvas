@@ -349,4 +349,7 @@ export const DE: Record<string, string> = {
   "Footer (title block)": "Fußzeile (Schriftfeld)",
   "Save the drawing as its next revision (listed on the canvas page, can be restored)": "Die Zeichnung als nächste Revision speichern (auf der Canvas-Seite gelistet, kann wiederhergestellt werden)",
   "Save revision": "Revision speichern",
+  "Nearest point": "Nächster Punkt",
+  "Drag the + dots on the selected line to bend it; click a dot on a box to attach that end there.": "Die +-Punkte der ausgewählten Linie ziehen, um sie zu biegen; einen Punkt an einem Kasten anklicken, um das Linienende dort festzumachen.",
+  "Fixed here: click to let the line pick the nearest point again": "Hier festgemacht: klicken, damit die Linie wieder den nächsten Punkt wählt",
 };

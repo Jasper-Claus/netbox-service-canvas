@@ -3,7 +3,7 @@ import { ApiError } from '../api';
 import { APPLICATION_STATUSES, SERVICE_TRANSPORTS } from '../choices';
 import { useEditor } from '../context';
 import { flowLabel } from '../graph';
-import type { Cable, Flow, ObjectDescriptor } from '../types';
+import type { Cable, Flow, ObjectDescriptor, Portal } from '../types';
 import { parsePorts } from '../util';
 import { MultiObjectPicker } from './ObjectPicker';
 import { nodeIcon, nodeTypeLabel, statusColorVar } from './ObjectNode';
@@ -13,6 +13,8 @@ import { t } from '../i18n';
 interface Props {
   desc: ObjectDescriptor;
   flows: Flow[];
+  /** Connections to objects on linked canvases (drawn to a canvas link box). */
+  portals?: Portal[];
   /** Cables of the physical layer (only shown for devices). */
   cables: Cable[];
   describe: (key: string) => ObjectDescriptor | null;
@@ -230,7 +232,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
 }
 
 export function NodePanel({
-  desc, flows, cables, describe, layoutEditable, impactActive, onClose, onChanged, onRemove, onSelectFlow,
+  desc, flows, portals = [], cables, describe, layoutEditable, impactActive, onClose, onChanged, onRemove, onSelectFlow,
   onSelectObject, onToggleImpact, onNewService, onReplace,
 }: Props) {
   const { perms, readOnly, netboxBase } = useEditor();
@@ -248,7 +250,17 @@ export function NodePanel({
       const outgoing = f.source === desc.key;
       const other = describe(outgoing ? f.target : f.source);
       return { flow: f, outgoing, otherName: other?.name ?? (outgoing ? f.target : f.source) };
-    }), [flows, desc.key, describe]);
+    })
+    // Lines to a linked canvas: on the link box they name both ends, on the object the far object and its canvas
+    .concat(portals
+      .filter((p) => p.source === desc.key || p.target === desc.key)
+      .map((p) => {
+        const outgoing = p.source === desc.key;
+        const near = describe(outgoing ? p.target : p.source)?.name ?? (outgoing ? p.target : p.source);
+        return {
+          flow: p.flow, outgoing, otherName: desc.type === 'canvas' ? `${near} ↔ ${p.far_name}` : `${p.far_name} (${near})`,
+        };
+      })), [flows, portals, desc.key, desc.type, describe]);
 
   // Cables of this device, own interface first
   const links = useMemo(() => cables
