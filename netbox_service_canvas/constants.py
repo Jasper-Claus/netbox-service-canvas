@@ -53,6 +53,10 @@ NETWORK_NODE_TYPES = (
     ("ipam", "vlan"),
 )
 
+# Virtualization clusters (VMware, Proxmox, ...): their VMs and hosts are linked by derived "in cluster" edges, and the
+# impact analysis treats the cluster's hosts as a redundancy group for VMs that are not pinned to one host
+CLUSTER_NODE_TYPES = (("virtualization", "cluster"),)
+
 # Other canvases, placed as "portal" nodes: click to open; connections to objects that are only on the linked canvas are
 # drawn to the portal (derived, never stored)
 CANVAS_LINK_TYPES = (("netbox_service_canvas", "canvas"),)
@@ -67,6 +71,7 @@ CANVAS_NODE_TYPES = tuple(
     dict.fromkeys(
         CONNECTION_ENDPOINT_TYPES
         + NETWORK_NODE_TYPES
+        + CLUSTER_NODE_TYPES
         + CANVAS_LINK_TYPES
         + OPTIONAL_NODE_TYPES
     )

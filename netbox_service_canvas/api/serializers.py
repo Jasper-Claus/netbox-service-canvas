@@ -156,8 +156,8 @@ class CanvasGroupSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer
     class Meta:
         model = CanvasGroup
         fields = (
-            'id', 'url', 'display', 'canvas', 'name', 'color', 'x', 'y', 'width', 'height', 'site', 'cluster', 'tag',
-            'created', 'last_updated',
+            'id', 'url', 'display', 'canvas', 'name', 'color', 'x', 'y', 'width', 'height', 'collapsed', 'site',
+            'cluster', 'tag', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'color')
 
@@ -218,6 +218,8 @@ class LayoutGroupSerializer(serializers.Serializer):
     y = serializers.FloatField()
     width = serializers.FloatField(min_value=0)
     height = serializers.FloatField(min_value=0)
+    # Drawn as a compact box with its objects hidden; unchanged when not sent
+    collapsed = serializers.BooleanField(required=False)
 
 
 class LayoutNodeSerializer(serializers.Serializer):
@@ -259,7 +261,7 @@ class LayoutPointSerializer(serializers.Serializer):
 
 
 # Ids of derived edges as built by graph.build_edges(): "cable:1-2", "runs_on:ipam.service:3", "part_of:…", …
-DERIVED_EDGE_KEY = re.compile(r'^(cable|runs_on|part_of|member_of|resolves_to):[\w.:-]{1,200}$')
+DERIVED_EDGE_KEY = re.compile(r'^(cable|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$')
 
 
 def _edge_style_key(key):

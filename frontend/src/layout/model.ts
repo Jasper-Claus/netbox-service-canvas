@@ -24,7 +24,7 @@ export const NETWORK_ICONS: ReadonlySet<string> = new Set([
 
 /**
  * Column (layer) of a node, from the physical layer to the applications:
- * 0 circuits · 1 network devices · 2 prefixes and VLANs · 3 hosts (other devices, endpoints) · 4 VMs ·
+ * 0 circuits · 1 network devices · 2 prefixes and VLANs · 3 hosts (other devices, endpoints, clusters) · 4 VMs ·
  * 5 services, IP addresses, DNS records · 6 applications · 7 links to other canvases.
  * A device counts as network device by its role icon or when it is cabled to two or more devices on the canvas.
  */
@@ -37,7 +37,8 @@ export function layerOf(node: CanvasNode, cablePeers: ReadonlyMap<string, Readon
       return (desc.icon && NETWORK_ICONS.has(desc.icon)) || (cablePeers.get(node.id)?.size ?? 0) >= 2 ? 1 : 3;
     case 'prefix':
     case 'vlan': return 2;
-    case 'endpoint': return 3;
+    case 'endpoint':
+    case 'cluster': return 3;
     case 'virtualmachine': return 4;
     case 'service':
     case 'ipaddress':

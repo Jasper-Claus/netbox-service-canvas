@@ -227,6 +227,7 @@ export const TYPE_FILLS: Record<string, string> = {
   vlan: '#c3fae8',
   ipaddress: '#ffe8cc',
   circuit: '#ffe8cc',
+  cluster: '#dbe4ff',
   dnsrecord: '#ffe8cc',
   endpoint: '#e7f5ff',
 };
@@ -234,6 +235,7 @@ export const TYPE_FILLS: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
   device: 'Device', virtualmachine: 'VM', service: 'Service', application: 'App',
   prefix: 'Prefix', vlan: 'VLAN', ipaddress: 'IP', circuit: 'Circuit', canvas: 'Canvas', dnsrecord: 'DNS', endpoint: 'Endpoint',
+  cluster: 'Cluster',
 };
 
 /** Colours of the derived lines (the canvas draws them with CSS classes). */

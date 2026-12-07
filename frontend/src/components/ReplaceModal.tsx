@@ -17,6 +17,7 @@ const TYPES: PickerType[] = [
   { label: 'ipam.vlan', title: 'VLAN', icon: 'mdi-lan' },
   { label: 'ipam.ipaddress', title: 'IP address', icon: 'mdi-ip-outline' },
   { label: 'circuits.circuit', title: 'Circuit', icon: 'mdi-transit-connection-variant' },
+  { label: 'virtualization.cluster', title: 'Cluster', icon: 'mdi-server-network' },
 ];
 
 export interface ReplaceResult {

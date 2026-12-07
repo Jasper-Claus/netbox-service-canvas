@@ -60,6 +60,7 @@ import {
   findGroupAt,
   groupNodeId,
   impactRole,
+  collapseGroups,
   isGroupNode,
   isNoteNode,
   isObjectNode,
@@ -465,8 +466,9 @@ function Editor({ config }: { config: EditorConfig }) {
 
   /** Nodes as rendered: impact highlight and per-type draggability are derived, not stored. */
   const displayNodes = useMemo(() => {
-    if (!impact && layoutEditable === notesEditable) return nodes;
-    return nodes.map((n) => {
+    const roleOf = impact ? (key: string) => impactRole(impact, key) : undefined;
+    if (!impact && layoutEditable === notesEditable) return collapseGroups(nodes);
+    return collapseGroups(nodes, roleOf).map((n) => {
       let next = n;
       if (isNoteNode(n)) {
         if (!notesEditable) next = { ...n, draggable: false };
@@ -515,6 +517,7 @@ function Editor({ config }: { config: EditorConfig }) {
       const next: GroupNodeType = { ...n, data: { ...n.data } };
       if (update.name !== undefined) next.data.name = update.name;
       if (update.color !== undefined) next.data.color = update.color;
+      if (update.collapsed !== undefined) next.data.collapsed = update.collapsed;
       if (update.width !== undefined || update.height !== undefined) {
         const width = update.width ?? nodeSize(n).width;
         const height = update.height ?? nodeSize(n).height;
@@ -1551,6 +1554,9 @@ function Editor({ config }: { config: EditorConfig }) {
           <span><span className="nsc-legend-line disabled" /> {t('disabled')}</span>
           <span><span className="nsc-legend-line runs-on" /> {t('runs on')}</span>
           <span><span className="nsc-legend-line part-of" /> {t('belongs to')}</span>
+          {!!graphEdges.in_cluster?.length && (
+            <span><span className="nsc-legend-line in-cluster" /> {t('in cluster')}</span>
+          )}
           {showCables && !!graphEdges.cables?.length && (
             <span><span className="nsc-legend-line cable" /> {t('cable')}</span>
           )}
@@ -1559,6 +1565,9 @@ function Editor({ config }: { config: EditorConfig }) {
               <span><span className="nsc-legend-dot" style={{ background: '#d63939' }} /> {t('fails with it')}</span>
               <span><span className="nsc-legend-dot" style={{ background: '#f76707' }} /> {t('affected (depends on it)')}</span>
               <span><span className="nsc-legend-dot" style={{ background: '#f59f00' }} /> {t('unreachable (behind a failed proxy or switch)')}</span>
+              {impact.degraded.size > 0 && (
+                <span><span className="nsc-legend-dot" style={{ background: '#fab005' }} /> {t('degraded (cluster lost some hosts)')}</span>
+              )}
             </>
           )}
           {preview ? (

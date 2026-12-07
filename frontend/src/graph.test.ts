@@ -19,6 +19,8 @@ import {
   reparent,
   snap,
   snapshotFromNodes,
+  collapseGroups,
+  COLLAPSED_GROUP_HEIGHT,
   sortParentsFirst,
   type CanvasNode,
 } from './graph';
@@ -256,7 +258,7 @@ describe('layout diff', () => {
     const payload = diffLayout(saved, snapshot)!;
     expect(payload.deleted_nodes).toEqual([13]);
     expect(payload.deleted_groups).toEqual([3]);
-    expect(payload.groups).toEqual([{ key: 'new-a', name: 'Neu', color: '607d8b', x: 800, y: 0, width: 300, height: 200 }]);
+    expect(payload.groups).toEqual([{ key: 'new-a', name: 'Neu', color: '607d8b', x: 800, y: 0, width: 300, height: 200, collapsed: false }]);
     expect(payload.nodes).toContainEqual({ id: 12, x: 120, y: 160, group: null });
     expect(payload.nodes).toContainEqual({
       object_type: 'virtualization.virtualmachine', object_id: 5, x: 10, y: 10, group_key: 'new-a',
@@ -853,5 +855,130 @@ describe('Endpoints', () => {
       part_of: [], flows: [], cables: [], member_of: [],
     });
     expect(impactRole(impact, EP)).not.toBe('none');
+  });
+});
+
+describe('clusters (VM -> host -> cluster)', () => {
+  const CL = 'virtualization.cluster:1';
+  const H1 = 'dcim.device:1';
+  const H2 = 'dcim.device:2';
+  const SW = 'dcim.device:9';
+  const PINNED = 'virtualization.virtualmachine:1';
+  const FLOAT = 'virtualization.virtualmachine:2';
+  const SVC = 'ipam.service:1';
+  const APP = 'netbox_service_canvas.application:1';
+  const edges = (present = true, cables: Array<{ source: string; target: string }> = []) => ({
+    runs_on: [
+      { id: `runs_on:${PINNED}`, source: PINNED, target: H1 },
+      { id: `runs_on:${SVC}`, source: SVC, target: FLOAT },
+    ],
+    part_of: [{ id: `part_of:${SVC}:${APP}`, source: SVC, target: APP }],
+    flows: [],
+    cables: cables.map((c, i) => ({
+      id: `c${i}`, ...c, interfaces: [] as [string, string][], cable_ids: [], active: true, patched: false,
+    })),
+    member_of: [],
+    in_cluster: present
+      ? [
+        { id: `in_cluster:${H1}`, source: H1, target: CL },
+        { id: `in_cluster:${H2}`, source: H2, target: CL },
+        { id: `in_cluster:${FLOAT}`, source: FLOAT, target: CL },
+      ]
+      : [],
+    clusters: [{ key: CL, present, hosts: [H1, H2], vms: [PINNED, FLOAT], floating: [FLOAT] }],
+  });
+
+  it('maps the label', () => {
+    expect(LABEL_TO_TYPE['virtualization.cluster']).toBe('cluster');
+  });
+
+  it('draws "in cluster" lines', () => {
+    const present = new Set([CL, H1, H2, FLOAT]);
+    const drawn = buildEdges(edges(), present).filter((e) => e.data?.kind === 'in_cluster');
+    expect(drawn.map((e) => e.id).sort()).toEqual([`in_cluster:${H1}`, `in_cluster:${H2}`, `in_cluster:${FLOAT}`]);
+  });
+
+  it('a pinned VM fails with its host, a VM without host only runs degraded', () => {
+    const impact = computeImpact(H1, edges());
+    expect(impactRole(impact, PINNED)).toBe('direct');
+    expect(impactRole(impact, FLOAT)).toBe('degraded');
+    expect(impactRole(impact, CL)).toBe('degraded');
+    // What runs on a degraded VM is degraded as well, and degraded objects do not count as affected
+    expect(impactRole(impact, SVC)).toBe('degraded');
+    expect(impactRole(impact, APP)).toBe('degraded');
+    expect(impact.direct.has(FLOAT)).toBe(false);
+  });
+
+  it('VMs without host fail once all hosts of the cluster failed', () => {
+    const impact = computeImpact([H1, H2], edges());
+    expect(impactRole(impact, FLOAT)).toBe('direct');
+    expect(impactRole(impact, CL)).toBe('direct');
+    expect(impactRole(impact, SVC)).toBe('direct');
+    expect(impactRole(impact, APP)).toBe('direct');
+  });
+
+  it('works when the cluster itself is not on the canvas', () => {
+    const one = computeImpact(H1, edges(false));
+    expect(impactRole(one, FLOAT)).toBe('degraded');
+    expect(one.degraded.has(CL)).toBe(false);
+    const all = computeImpact([H1, H2], edges(false));
+    expect(impactRole(all, FLOAT)).toBe('direct');
+    expect(all.direct.has(CL)).toBe(false);
+  });
+
+  it('a failed cluster takes all its VMs down, but not its hosts', () => {
+    const impact = computeImpact(CL, edges());
+    expect(impactRole(impact, PINNED)).toBe('direct');
+    expect(impactRole(impact, FLOAT)).toBe('direct');
+    expect(impactRole(impact, H1)).toBe('none');
+  });
+
+  it('VMs without host are unreachable when the hosts are failed or unreachable', () => {
+    // H2 is only cabled to the switch: switch and H1 down -> H2 unreachable
+    const impact = computeImpact([H1, SW], edges(true, [{ source: SW, target: H2 }]));
+    expect(impactRole(impact, H2)).toBe('unreachable');
+    expect(impactRole(impact, FLOAT)).toBe('unreachable');
+  });
+});
+
+describe('collapsed groups', () => {
+  const graph = {
+    canvas: 1,
+    grid_size: 10,
+    groups: [{ id: 1, name: 'Cluster A', color: '607d8b', x: 0, y: 0, width: 600, height: 400, collapsed: true }],
+    nodes: [
+      { id: 1, object_type: 'virtualization.virtualmachine', object_id: 1, x: 20, y: 60, width: null, height: null, group: 1 },
+      { id: 2, object_type: 'virtualization.virtualmachine', object_id: 2, x: 20, y: 160, width: null, height: null, group: 1 },
+      { id: 3, object_type: 'dcim.device', object_id: 1, x: 800, y: 0, width: null, height: null, group: null },
+    ],
+    objects: {},
+    edges: { runs_on: [], part_of: [], flows: [] },
+  } as unknown as Parameters<typeof buildNodes>[0];
+
+  it('hides the members and shrinks the box, for display only', () => {
+    const nodes = buildNodes(graph, 10);
+    const shown = collapseGroups(nodes, (k) => (k === 'virtualization.virtualmachine:2' ? 'direct' : 'none'));
+    const group = shown.find((n) => n.type === 'group')!;
+    expect(group.height).toBe(COLLAPSED_GROUP_HEIGHT);
+    expect(group.data).toMatchObject({ hiddenCount: 2, impact: 'direct' });
+    expect(shown.filter((n) => n.hidden).map((n) => n.id).sort())
+      .toEqual(['virtualization.virtualmachine:1', 'virtualization.virtualmachine:2']);
+    expect(shown.find((n) => n.id === 'dcim.device:1')!.hidden).toBeFalsy();
+    // The stored size is unchanged, so the saved layout keeps it
+    const snap = snapshotFromNodes(nodes, 10);
+    expect(Object.values(snap.groups)[0]).toMatchObject({ height: 400, collapsed: true });
+  });
+
+  it('sends the collapsed flag when it changes', () => {
+    const nodes = buildNodes(graph, 10);
+    const saved = snapshotFromNodes(nodes, 10);
+    const current = structuredClone(saved);
+    Object.values(current.groups)[0].collapsed = false;
+    expect(diffLayout(saved, current)?.groups[0]).toMatchObject({ id: 1, collapsed: false });
+  });
+
+  it('nothing is dropped into a collapsed group', () => {
+    const nodes = buildNodes(graph, 10);
+    expect(findGroupAt(nodes, { x: 100, y: 100, width: 220, height: 64 })).toBeNull();
   });
 });

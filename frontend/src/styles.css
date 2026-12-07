@@ -264,6 +264,29 @@
   font-size: 0.85rem;
   color: var(--nsc-group-color);
 }
+.nsc-root .nsc-group-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.nsc-root .nsc-group-toggle {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  line-height: 1;
+  cursor: pointer;
+}
+.nsc-root .nsc-group-count {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+.nsc-root .nsc-group-collapsed {
+  border-style: solid;
+  background: color-mix(in srgb, var(--nsc-group-color) 14%, var(--nsc-card));
+}
 .nsc-root .nsc-group-label input {
   max-width: 220px;
 }
@@ -878,6 +901,17 @@
 .nsc-root .nsc-node-circuit {
   border-radius: 14px;
 }
+.nsc-root .nsc-edge-in-cluster .react-flow__edge-path {
+  stroke: #4263eb;
+  opacity: 0.7;
+}
+.nsc-root .nsc-legend-line.in-cluster {
+  border-top: 2px dashed #4263eb;
+}
+.nsc-root .nsc-node-cluster {
+  border-top: 3px solid #4263eb;
+  background: color-mix(in srgb, #4263eb 6%, var(--nsc-card));
+}
 .nsc-root .nsc-edge-member-of .react-flow__edge-path {
   stroke: #0d9488;
   opacity: 0.75;
@@ -957,6 +991,10 @@
   background: color-mix(in srgb, #f59f00 12%, var(--nsc-card));
   box-shadow: 0 0 0 3px rgba(245, 159, 0, 0.5);
   border-style: dashed;
+}
+.nsc-root .nsc-impact-degraded {
+  background: color-mix(in srgb, #fab005 10%, var(--nsc-card));
+  box-shadow: 0 0 0 3px rgba(250, 176, 5, 0.45);
 }
 .nsc-root .nsc-impact-none {
   opacity: 0.35;

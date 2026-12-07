@@ -12,6 +12,7 @@ function GroupNodeComponent({ id, data, selected }: NodeProps<GroupNodeType>) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(data.name);
   const color = `#${data.color}`;
+  const collapsed = !!data.collapsed;
 
   const commit = () => {
     setEditing(false);
@@ -21,9 +22,12 @@ function GroupNodeComponent({ id, data, selected }: NodeProps<GroupNodeType>) {
   };
 
   return (
-    <div className="nsc-group" style={{ ['--nsc-group-color' as string]: color }}>
+    <div
+      className={`nsc-group${collapsed ? ' nsc-group-collapsed' : ''}${collapsed && data.impact ? ` nsc-impact-${data.impact}` : ''}`}
+      style={{ ['--nsc-group-color' as string]: color }}
+    >
       <NodeResizer
-        isVisible={editable && selected}
+        isVisible={editable && selected && !collapsed}
         minWidth={120}
         minHeight={80}
         color={color}
@@ -53,6 +57,18 @@ function GroupNodeComponent({ id, data, selected }: NodeProps<GroupNodeType>) {
         </NodeToolbar>
       )}
       <div className="nsc-group-label">
+        <button
+          type="button"
+          className="nsc-group-toggle nodrag"
+          title={collapsed ? t('Expand group') : t('Collapse group (hide its objects)')}
+          aria-expanded={!collapsed}
+          onClick={(e) => {
+            e.stopPropagation();
+            updateGroup(id, { collapsed: !collapsed });
+          }}
+        >
+          <i className={`mdi ${collapsed ? 'mdi-chevron-right' : 'mdi-chevron-down'}`} />
+        </button>
         {editing ? (
           <input
             className="form-control form-control-sm nodrag"
@@ -75,6 +91,11 @@ function GroupNodeComponent({ id, data, selected }: NodeProps<GroupNodeType>) {
             title={editable ? t('Double-click to rename') : undefined}
           >
             {data.name}
+          </span>
+        )}
+        {collapsed && (
+          <span className="nsc-group-count">
+            {t('{count} objects', { count: data.hiddenCount ?? 0 })}
           </span>
         )}
       </div>

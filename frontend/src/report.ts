@@ -1,7 +1,7 @@
 import type { Impact } from './graph';
 import type { ObjectDescriptor } from './types';
 
-export type ReportRole = 'failed' | 'direct' | 'indirect' | 'unreachable';
+export type ReportRole = 'failed' | 'direct' | 'indirect' | 'unreachable' | 'degraded';
 
 export interface ReportRow {
   role: ReportRole;
@@ -14,7 +14,7 @@ export interface ReportRow {
   netboxUrl: string;
 }
 
-const ROLE_ORDER: ReportRole[] = ['failed', 'direct', 'indirect', 'unreachable'];
+const ROLE_ORDER: ReportRole[] = ['failed', 'direct', 'indirect', 'unreachable', 'degraded'];
 
 /** Flat, sorted list of everything a failure scenario touches. */
 export function impactRows(impact: Impact, describe: (key: string) => ObjectDescriptor | null): ReportRow[] {
@@ -23,6 +23,7 @@ export function impactRows(impact: Impact, describe: (key: string) => ObjectDesc
     ['direct', impact.direct],
     ['indirect', impact.indirect],
     ['unreachable', impact.unreachable],
+    ['degraded', impact.degraded ?? []],
   ];
   const rows: ReportRow[] = [];
   for (const [role, keys] of sets) {
@@ -46,7 +47,7 @@ export function impactRows(impact: Impact, describe: (key: string) => ObjectDesc
 
 /** Web addresses (subdomains) of affected applications, without duplicates. */
 export function affectedUrls(rows: ReportRow[]): string[] {
-  return [...new Set(rows.filter((r) => r.role !== 'failed' && r.webUrl).map((r) => r.webUrl))].sort();
+  return [...new Set(rows.filter((r) => r.role !== 'failed' && r.role !== 'degraded' && r.webUrl).map((r) => r.webUrl))].sort();
 }
 
 function csvCell(value: string): string {

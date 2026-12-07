@@ -11,6 +11,7 @@ type TypeSpec = { label: string; title: string; icon: string; params?: Record<st
 const TYPES: TypeSpec[] = [
   { label: 'dcim.device', title: 'Devices', icon: 'mdi-server' },
   { label: 'virtualization.virtualmachine', title: 'VMs', icon: 'mdi-monitor' },
+  { label: 'virtualization.cluster', title: 'Clusters', icon: 'mdi-server-network' },
   { label: 'ipam.service', title: 'Services', icon: 'mdi-cog-outline', full: true },
   { label: APPLICATION_LABEL, title: 'Apps', icon: 'mdi-apps' },
   { label: 'ipam.prefix', title: 'Prefixes', icon: 'mdi-ip-network-outline' },
@@ -65,6 +66,11 @@ function secondLine(type: string, r: Result): string {
   }
   if (type === 'ipam.ipaddress') {
     return [r.dns_name ?? '', r.description ?? ''].filter(Boolean).join(' · ');
+  }
+  if (type === 'virtualization.cluster') {
+    const c = r as { type?: { display?: string }; virtualmachine_count?: number };
+    return [c.type?.display ?? '', c.virtualmachine_count !== undefined ? `${c.virtualmachine_count} VMs` : '',
+      r.description ?? ''].filter(Boolean).join(' · ');
   }
   if (type === 'circuits.circuit') {
     return [r.provider?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');

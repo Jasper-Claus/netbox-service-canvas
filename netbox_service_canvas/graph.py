@@ -1,8 +1,8 @@
 """
 Read-side helpers for the canvas editor: turn NetBox objects into compact node descriptors and derive the edges
 between them. Edges are never stored per canvas. They come from Service.parent ("runs on"), Application.services
-("part of"), ServiceConnection, the cables documented in NetBox (physical layer) and, for Prefix and VLAN nodes, the
-IP addresses and interface VLANs of the devices/VMs ("member of").
+("part of"), ServiceConnection, the cables documented in NetBox (physical layer), the cluster of VMs and hosts ("in
+cluster") and, for Prefix and VLAN nodes, the IP addresses and interface VLANs of the devices/VMs ("member of").
 
 Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 """
@@ -17,7 +17,7 @@ from django.db.models import Count, Q
 from django.urls import reverse
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, IPAddress, Prefix, Service
-from virtualization.models import VirtualMachine, VMInterface
+from virtualization.models import Cluster, VirtualMachine, VMInterface
 
 from .compat import service_ports
 from .icons import device_icon, vm_icon
@@ -32,6 +32,7 @@ MODELS = {
     "ipam.vlan": VLAN,
     "ipam.ipaddress": IPAddress,
     "circuits.circuit": Circuit,
+    "virtualization.cluster": Cluster,
     "netbox_service_canvas.canvas": Canvas,
 }
 NODE_TYPE = {
@@ -43,6 +44,7 @@ NODE_TYPE = {
     "ipam.vlan": "vlan",
     "ipam.ipaddress": "ipaddress",
     "circuits.circuit": "circuit",
+    "virtualization.cluster": "cluster",
     "netbox_service_canvas.canvas": "canvas",
 }
 APPLICATION = "netbox_service_canvas.application"
@@ -53,6 +55,7 @@ DEVICE = "dcim.device"
 VM = "virtualization.virtualmachine"
 IP_LABEL = "ipam.ipaddress"
 CIRCUIT = "circuits.circuit"
+CLUSTER = "virtualization.cluster"
 CANVAS_LABEL = "netbox_service_canvas.canvas"
 DNS_RECORD = "netbox_vitalqip.dnsrecord"
 ENDPOINT = "netbox_endpoints.endpoint"
@@ -150,6 +153,8 @@ def describe(obj, label=None):
         data["subtitle"] = " · ".join(x for x in (manufacturer, role) if x)
         data["icon"] = device_icon(obj)
         data["manufacturer"] = manufacturer
+        # The cluster the device is a host of (hypervisor), used for "in cluster" and impact analysis
+        data["cluster_key"] = make_key(CLUSTER, obj.cluster_id) if obj.cluster_id else None
     elif label == "virtualization.virtualmachine":
         data["status"] = _status(obj)
         data["primary_ip"] = _primary_ip(obj)
@@ -159,6 +164,7 @@ def describe(obj, label=None):
         data["host_key"] = (
             make_key("dcim.device", obj.device_id) if obj.device_id else None
         )
+        data["cluster_key"] = make_key(CLUSTER, obj.cluster_id) if obj.cluster_id else None
     elif label == "ipam.service":
         parent = obj.parent
         parent_label = (
@@ -234,6 +240,15 @@ def describe(obj, label=None):
             "vrf": str(obj.vrf) if obj.vrf_id else None,
             "vrf_id": obj.vrf_id,
             "interface": str(iface) if iface is not None else "",
+        }
+    elif label == CLUSTER:
+        data["status"] = _status(obj)
+        scope = getattr(obj, "scope", None) or getattr(obj, "site", None)
+        data["subtitle"] = " · ".join(str(x) for x in (obj.type, obj.group, scope) if x)
+        data["cluster"] = {
+            "type": str(obj.type) if obj.type_id else "",
+            "host_count": getattr(obj, "host_count", None),
+            "vm_count": getattr(obj, "vm_count", None),
         }
     elif label == CIRCUIT:
         data["status"] = _status(obj)
@@ -314,6 +329,11 @@ def fetch_objects(user, keys_by_label):
             )
         elif label == CIRCUIT:
             qs = qs.select_related("provider", "type")
+        elif label == CLUSTER:
+            qs = qs.select_related("type", "group").annotate(
+                host_count=Count("devices", distinct=True),
+                vm_count=Count("virtual_machines", distinct=True),
+            )
         elif label == CANVAS_LABEL:
             qs = qs.select_related("site").annotate(node_count=Count("nodes"))
         elif label == DNS_RECORD:
@@ -712,6 +732,10 @@ def build_edges(user, node_keys, descriptors):
       * cables:  physical links between devices (NetBox cables, also through patch panels)
       * member_of: device/VM -> prefix/VLAN it is in, prefix -> its VLAN (only if networks are on the canvas), and
         DNS record -> the IP addresses it resolves to ("resolves_to:" ids)
+      * in_cluster: host device -> its cluster, VM -> its cluster (drawn only for VMs not pinned to a host on the
+        canvas: those are linked to the host, which is in the cluster)
+      * clusters: per cluster of a VM on the canvas (the cluster itself need not be), its hosts and VMs on the canvas;
+        not drawn, used by the impact analysis (hosts as a redundancy group for VMs not pinned to a host)
     """
     present = set(node_keys)
     runs_on = []
@@ -787,6 +811,7 @@ def build_edges(user, node_keys, descriptors):
             if edge["source"] in present and edge["target"] in present
         ]
     member_of += resolves_to
+    in_cluster, clusters = cluster_edges(descriptors, present)
     portals = portal_edges(user, keys_by_label, present)
     return {
         "runs_on": runs_on,
@@ -794,8 +819,41 @@ def build_edges(user, node_keys, descriptors):
         "flows": flows,
         "cables": cables,
         "member_of": member_of,
+        "in_cluster": in_cluster,
+        "clusters": clusters,
         "portals": portals,
     }
+
+
+def cluster_edges(descriptors, present):
+    """
+    ("in_cluster" edges, cluster memberships) of the hosts and VMs on a canvas, from Device.cluster and
+    VirtualMachine.cluster (see build_edges).
+    """
+    edges = []
+    members = defaultdict(lambda: {"hosts": [], "vms": [], "floating": []})
+    for key in sorted(present):
+        desc = descriptors.get(key) or {}
+        cluster_key = desc.get("cluster_key")
+        if not cluster_key or desc.get("type") not in ("device", "virtualmachine"):
+            continue
+        is_vm = desc["type"] == "virtualmachine"
+        host_key = desc.get("host_key") if is_vm else None
+        if is_vm:
+            members[cluster_key]["vms"].append(key)
+            if not host_key:
+                members[cluster_key]["floating"].append(key)
+        else:
+            members[cluster_key]["hosts"].append(key)
+        # A VM pinned to a host on the canvas is drawn on that host only
+        if cluster_key in present and not (host_key and host_key in present):
+            edges.append({"id": f"in_cluster:{key}", "source": key, "target": cluster_key})
+    clusters = [
+        {"key": cluster_key, "present": cluster_key in present, **m}
+        for cluster_key, m in sorted(members.items())
+        if m["vms"]
+    ]
+    return edges, clusters
 
 
 def _network_neighbours(user, keys_by_label):
@@ -997,7 +1055,7 @@ def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, ap
     """
     Objects for a new canvas, chosen by site, cluster and/or tag (all given filters must match):
       * devices and VMs of the scope (VMs of a site also via the device they are pinned to)
-      * the devices the VMs are pinned to
+      * the devices the VMs are pinned to, and the clusters of the VMs
       * services running on these hosts (optional), applications those services belong to (optional)
       * with a tag: also tagged services and applications, with their hosts
     Returns {"objects": {key: descriptor}, "bands": {host_key: band name}, "truncated": bool}.
@@ -1062,8 +1120,18 @@ def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, ap
             .distinct()[:SCAFFOLD_LIMIT]
         )
 
+    # Clusters of the VMs (and the chosen cluster): drawn with "in cluster" lines, the impact analysis uses their hosts
+    cluster_pks = set()
+    if cluster_id:
+        cluster_pks.add(int(cluster_id))
+    if vm_pks:
+        cluster_pks.update(
+            VirtualMachine.objects.filter(pk__in=vm_pks, cluster__isnull=False).values_list("cluster_id", flat=True)
+        )
+    cluster_pks = set(_visible(Cluster.objects.all(), user).filter(pk__in=cluster_pks).values_list("pk", flat=True))
     keys = (
-        [make_key(DEVICE, pk) for pk in sorted(device_pks)]
+        [make_key(CLUSTER, pk) for pk in sorted(cluster_pks)]
+        + [make_key(DEVICE, pk) for pk in sorted(device_pks)]
         + [make_key(VM, pk) for pk in sorted(vm_pks)]
         + [make_key(SERVICE, pk) for pk in sorted(service_pks)]
         + [make_key(APPLICATION, pk) for pk in sorted(app_pks)]

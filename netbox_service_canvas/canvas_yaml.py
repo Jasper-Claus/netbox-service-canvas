@@ -39,6 +39,7 @@ KINDS = {
     "ipam.vlan": "vlan",
     "ipam.ipaddress": "ip",
     "circuits.circuit": "circuit",
+    "virtualization.cluster": "cluster",
     "netbox_service_canvas.canvas": "canvas",
     "netbox_vitalqip.dnsrecord": "dnsrecord",
     "netbox_endpoints.endpoint": "endpoint",
@@ -89,6 +90,8 @@ def _qualifier(label, obj):
         return obj.site.slug if obj.site_id else ""
     if label == "virtualization.virtualmachine":
         return obj.cluster.name if obj.cluster_id else ""
+    if label == "virtualization.cluster":
+        return obj.group.name if obj.group_id else ""
     if label in ("ipam.prefix", "ipam.ipaddress"):
         return obj.vrf.name if obj.vrf_id else ""
     if label == "ipam.vlan":
@@ -284,6 +287,7 @@ def export_canvas(canvas, user):
                 "y": _num(g.y),
                 "width": _num(g.width),
                 "height": _num(g.height),
+                **({"collapsed": True} if g.collapsed else {}),
             }
             for g in sorted(groups.values(), key=lambda g: g.pk)
         ],
@@ -304,9 +308,12 @@ def export_canvas(canvas, user):
     }
 
 
-# Routes of derived lines (cables, "runs on", "part of", "member of", "resolves to") in Canvas.edge_styles are keyed by
-# edge ids built from primary keys. The export names the objects instead, so a route survives an import elsewhere.
-DERIVED_KINDS = ("cable", "runs_on", "part_of", "member_of", "resolves_to")
+# Routes of derived lines (cables, "runs on", "part of", "member of", "resolves to", "in cluster") in Canvas.edge_styles
+# are keyed by edge ids built from primary keys. The export names the objects instead, so a route survives an import
+# elsewhere.
+DERIVED_KINDS = ("cable", "runs_on", "part_of", "member_of", "resolves_to", "in_cluster")
+# Kinds whose id names one object (the line's other end is derived from it)
+SINGLE_OBJECT_KINDS = ("runs_on", "in_cluster")
 _KEY = re.compile(r"([a-z_]+\.[a-z0-9_]+):(\d+)")
 
 
@@ -321,7 +328,7 @@ def _derived_objects(key):
             return None
         return kind, [("dcim.device", int(a)), ("dcim.device", int(b))]
     found = [(label, int(pk)) for label, pk in _KEY.findall(rest)]
-    expected = 1 if kind == "runs_on" else 2
+    expected = 1 if kind in SINGLE_OBJECT_KINDS else 2
     return (kind, found) if len(found) == expected else None
 
 
@@ -376,7 +383,7 @@ def _import_routes(items, user):
         except ValidationError:
             continue
         kind = item["kind"]
-        if len(objects) != (1 if kind == "runs_on" else 2):
+        if len(objects) != (1 if kind in SINGLE_OBJECT_KINDS else 2):
             raise ValidationError({where: _('Wrong number of objects for this route.')})
         style = {
             "points": [{"x": float(pt[0]), "y": float(pt[1])} for pt in item.get("points") or []],
@@ -533,6 +540,7 @@ def _import_groups(canvas, items, summary):
             "y": _num_field(item, "y", where, 0),
             "width": _num_field(item, "width", where, 400),
             "height": _num_field(item, "height", where, 300),
+            "collapsed": bool(item.get("collapsed", False)),
         }
         if item.get("color"):
             values["color"] = str(item["color"])

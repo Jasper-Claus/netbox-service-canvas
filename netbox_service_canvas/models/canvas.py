@@ -176,6 +176,11 @@ class CanvasGroup(ChangeLoggedModel):
         verbose_name=_("tag"),
         help_text=_("Auto-fill: objects with this tag"),
     )
+    collapsed = models.BooleanField(
+        verbose_name=_("collapsed"),
+        default=False,
+        help_text=_("Drawn as a compact box; its objects are hidden (large clusters stay readable)"),
+    )
 
     class Meta:
         ordering = ("canvas", "name", "pk")
@@ -191,7 +196,8 @@ class CanvasGroup(ChangeLoggedModel):
 
 class CanvasNode(ChangeLoggedModel):
     """
-    The placement of a Device, VirtualMachine, Service, Application, IP address, Circuit, Prefix or VLAN on a canvas.
+    The placement of a Device, VirtualMachine, Cluster, Service, Application, IP address, Circuit, Prefix or VLAN on a
+    canvas.
     """
 
     canvas = models.ForeignKey(
