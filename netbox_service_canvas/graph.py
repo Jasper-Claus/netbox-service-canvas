@@ -10,7 +10,7 @@ Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 from collections import defaultdict
 
 from circuits.models import Circuit
-from dcim.models import Device, Interface
+from dcim.models import Cable, Device, Interface
 from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Q
@@ -376,37 +376,30 @@ def connection_data(conn):
     }
 
 
-def _far_interfaces(path):
-    """Interface pks at the far end of a cable path (path nodes have the form "<content type id>:<object id>")."""
-    iface_ct = ContentType.objects.get_for_model(Interface).pk
+PORT_MODELS = (("dcim", "interface"), ("dcim", "frontport"), ("dcim", "rearport"))
+
+
+def _path_nodes(step):
+    """(content type id, object id) of every node of one cable path step ("<content type id>:<object id>")."""
     result = []
-    for node in (path or [[]])[-1]:
+    for node in step or []:
         ct_id, _, obj_id = str(node).partition(":")
-        if ct_id.isdigit() and obj_id.isdigit() and int(ct_id) == iface_ct:
-            result.append(int(obj_id))
-    return result
-
-
-def _cable_ids(path):
-    """Cable pks along a cable path (every second step of the path holds the cables)."""
-    cable_ct = ContentType.objects.get_by_natural_key("dcim", "cable").pk
-    result = []
-    for step in (path or [])[1::2]:
-        for node in step:
-            ct_id, _, obj_id = str(node).partition(":")
-            if ct_id.isdigit() and obj_id.isdigit() and int(ct_id) == cable_ct:
-                result.append(int(obj_id))
+        if ct_id.isdigit() and obj_id.isdigit():
+            result.append((int(ct_id), int(obj_id)))
     return result
 
 
 def cable_links(user, device_pks):
     """
-    Physical links of the given devices, taken from NetBox's cable paths (so a link through patch panels counts as one
-    link between the two devices at its ends). Links between the same two devices are merged into one entry.
-    Only complete paths from interface to interface are considered.
+    Physical links of the given devices, taken from NetBox's cable paths. A link through patch panels counts as one
+    link between the two devices at its ends, unless a patch panel is on the canvas itself: then the path is split
+    there (switch - patch panel - server). Links between the same two devices are merged into one entry; `ports` holds
+    every pair of ports with their ids and the cable at each end (for editing), `color` the common cable colour.
+    Only complete paths starting at an interface are considered.
     """
     if not device_pks:
         return []
+    device_pks = set(device_pks)
     rows = list(
         _visible(Interface.objects.all(), user)
         .filter(
@@ -414,50 +407,114 @@ def cable_links(user, device_pks):
             _path__isnull=False,
             _path__is_complete=True,
         )
-        .values_list("pk", "name", "device_id", "_path__path", "_path__is_active")
+        .values_list("pk", "_path__path", "_path__is_active")
     )
-    far_pks = {pk for row in rows for pk in _far_interfaces(row[3])}
-    far = {
-        pk: (name, device_id)
-        for pk, name, device_id in _visible(Interface.objects.all(), user)
-        .filter(pk__in=far_pks)
-        .values_list("pk", "name", "device_id")
+    if not rows:
+        return []
+    cts = {
+        ContentType.objects.get_by_natural_key(app, model).pk: f"{app}.{model}"
+        for app, model in PORT_MODELS
     }
+    cable_ct = ContentType.objects.get_by_natural_key("dcim", "cable").pk
+
+    # Names, devices and cables of every port on the paths (only ports the user may see)
+    wanted = defaultdict(set)
+    for _pk, path, _active in rows:
+        for step in path or []:
+            for ct_id, obj_id in _path_nodes(step):
+                if ct_id in cts:
+                    wanted[cts[ct_id]].add(obj_id)
+    ports = {}
+    for label, pks in wanted.items():
+        model = apps.get_model(label)
+        for pk, name, device_id, cable_id in (
+            _visible(model.objects.all(), user)
+            .filter(pk__in=pks)
+            .values_list("pk", "name", "device_id", "cable_id")
+        ):
+            ports[(label, pk)] = {
+                "type": label,
+                "id": pk,
+                "name": name,
+                "device": make_key("dcim.device", device_id),
+                "cable": cable_id,
+                "_device_pk": device_id,
+            }
 
     links = {}
     seen = set()
-    for pk, name, device_id, path, active in rows:
-        for far_pk in _far_interfaces(path):
-            if far_pk not in far or frozenset((pk, far_pk)) in seen:
+
+    def close(start, end, cables, active):
+        if start["_device_pk"] == end["_device_pk"]:
+            return
+        pair = frozenset(((start["type"], start["id"]), (end["type"], end["id"])))
+        if pair in seen:
+            return
+        seen.add(pair)
+        a, b = (start, end) if start["_device_pk"] < end["_device_pk"] else (end, start)
+        link = links.setdefault(
+            (a["_device_pk"], b["_device_pk"]),
+            {
+                "id": f"cable:{a['_device_pk']}-{b['_device_pk']}",
+                "source": a["device"],
+                "target": b["device"],
+                "interfaces": [],
+                "ports": [],
+                "cable_ids": [],
+                "active": True,
+            },
+        )
+        link["interfaces"].append([a["name"], b["name"]])
+        link["ports"].append(
+            {
+                "a": {k: v for k, v in a.items() if not k.startswith("_")},
+                "b": {k: v for k, v in b.items() if not k.startswith("_")},
+            }
+        )
+        link["cable_ids"].extend(c for c in cables if c not in link["cable_ids"])
+        link["active"] = link["active"] and bool(active)
+
+    for pk, path, active in rows:
+        steps = path or []
+        if not steps:
+            continue
+        origin = ports.get(("dcim.interface", pk))
+        if origin is None:
+            continue
+        start, cables = origin, []
+        for step in steps[1:]:
+            nodes = _path_nodes(step)
+            if nodes and nodes[0][0] == cable_ct:
+                cables.extend(obj_id for _ct, obj_id in nodes)
                 continue
-            seen.add(frozenset((pk, far_pk)))
-            far_name, far_device = far[far_pk]
-            if far_device == device_id:
+            port = next((ports.get((cts.get(ct_id), obj_id)) for ct_id, obj_id in nodes if ct_id in cts), None)
+            if port is None:
+                # A port the user may not see: the far end of this path stays unknown
+                start = None
+                break
+            if port["_device_pk"] == start["_device_pk"]:
+                # Through a patch panel on the canvas: front port in, rear port out (or back); continue from here
+                start = port
                 continue
-            # Same orientation for both directions: lower device pk is the source
-            if device_id < far_device:
-                a, b = (device_id, name), (far_device, far_name)
-            else:
-                a, b = (far_device, far_name), (device_id, name)
-            link = links.setdefault(
-                (a[0], b[0]),
-                {
-                    "id": f"cable:{a[0]}-{b[0]}",
-                    "source": make_key("dcim.device", a[0]),
-                    "target": make_key("dcim.device", b[0]),
-                    "interfaces": [],
-                    "cable_ids": [],
-                    "active": True,
-                },
-            )
-            link["interfaces"].append([a[1], b[1]])
-            link["cable_ids"].extend(
-                c for c in _cable_ids(path) if c not in link["cable_ids"]
-            )
-            link["active"] = link["active"] and bool(active)
+            if port["type"] == "dcim.interface" or port["_device_pk"] in device_pks:
+                close(start, port, cables, active)
+                start, cables = port, []
+        # Paths ending elsewhere (an unseen port, a circuit) give no link
+
     for link in links.values():
-        link["interfaces"].sort()
+        order = sorted(range(len(link["interfaces"])), key=lambda i: link["interfaces"][i])
+        link["interfaces"] = [link["interfaces"][i] for i in order]
+        link["ports"] = [link["ports"][i] for i in order]
         link["patched"] = len(link["cable_ids"]) > len(link["interfaces"])
+    if links:
+        colors = dict(
+            Cable.objects.filter(
+                pk__in={c for link in links.values() for c in link["cable_ids"]}
+            ).values_list("pk", "color")
+        )
+        for link in links.values():
+            found = {colors.get(c) or "" for c in link["cable_ids"]}
+            link["color"] = found.pop() if len(found) == 1 else ""
     return sorted(links.values(), key=lambda link: link["id"])
 
 

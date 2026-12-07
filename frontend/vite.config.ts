@@ -9,7 +9,7 @@ const outDir = resolve(__dirname, '../netbox_service_canvas/static/netbox_servic
 
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
-  // Relative base: lazily loaded chunks (e.g. elkjs) are resolved relative to canvas.js,
+  // Relative base: lazily loaded chunks (e.g. jspdf) are resolved relative to canvas.js,
   // which works under any STATIC_URL / BASE_PATH.
   base: './',
   define: {

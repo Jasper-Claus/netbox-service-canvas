@@ -9,13 +9,16 @@ Planned as 0.9.0: a tidier auto layout and better connection management. NetBox 
 migrations.
 
 ### Added
-- **Auto layout by network layer**: columns (or rows) from the network to the applications – circuits, network devices
-  (router/switch icon or cabled to two or more devices), prefixes and VLANs, other devices, VMs, services,
-  applications. Groups stay compound boxes. Toolbar *Auto layout* is now a menu: *Columns*, *Rows*, *Only the
-  selection*.
-- **Right-angled routing**: the auto layout routes every line (connections, cables, "runs on", "part of",
-  "member of") with ELK's orthogonal router and keeps the routes. Connections become step lines with those bend
-  points; derived lines without a route are drawn from the sides facing each other (cables as step lines).
+- **Auto layout like a flowchart**: one column per object type – network devices (router/switch icon or cabled to
+  two or more devices; the switch next to the hosts, the router further out), prefixes and VLANs, hosts, VMs,
+  services, applications – and one band of rows per host: its VMs right of it, the services of each VM right of that
+  VM, the application right of its first service. Networks and network devices sit at the height of what they
+  connect. Groups stay boxes around their members. Toolbar *Auto layout* is now a menu: *Columns*, *Rows*, *Only the
+  selection*. Replaces the ELK layout (elkjs is no longer bundled: about 1.4 MB less to load).
+- **Right-angled routing**: every line (connections, cables, "runs on", "part of", "member of") is routed through
+  the gaps between the columns; lines out of one box share a lane, lines between objects of the same column loop
+  beside it. The routes are kept: connections become step lines with those bend points, derived lines follow their
+  stored route (without one they are drawn from the sides facing each other, cables as step lines).
 - **Lay out only the selection**: the selected objects (a selected group stands for its members) are arranged where
   they were, or at the nearest free spot; everything else keeps its place.
 - **Reconnect**: drag the grip at either end of a selected connection onto another object to move that end. The

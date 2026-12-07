@@ -1,4 +1,3 @@
-import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import { anchorPoint, LANE_GAP, type Side } from './ends';
 import {
   type CanvasEdge, type CanvasNode, DERIVED_STYLE_KEY, isGroupNode, isNoteNode, isObjectNode, nodeSize, snap, styleKeyOf,
@@ -17,7 +16,7 @@ export interface LayoutOptions {
   only?: ReadonlySet<string>;
 }
 
-/** Orthogonal route of a connection line: bend points (canvas coordinates) and the sides it leaves and enters. */
+/** Orthogonal route of a line: bend points (canvas coordinates) and the sides it leaves and enters. */
 export interface EdgeRoute {
   points: Point[];
   from: Side;
@@ -33,8 +32,13 @@ export interface LayoutResult {
 }
 
 const GROUP_PADDING = { top: 50, left: 30, bottom: 30, right: 30 };
-const GROUP_PADDING_OPTION = `[top=${GROUP_PADDING.top},left=${GROUP_PADDING.left},bottom=${GROUP_PADDING.bottom},right=${GROUP_PADDING.right}]`;
 const GAP = 40;
+/** Vertical gap between boxes of one column, and between the bands of two hosts. */
+const ROW_GAP = 24;
+const BAND_GAP = 48;
+/** Smallest gap between two columns; it grows with the number of vertical line lanes it has to hold. */
+const COLUMN_GAP = 90;
+const LANE = 10;
 
 /** Icons of device roles that mark a device as part of the network (router, switch, firewall, wireless controller). */
 export const NETWORK_ICONS: ReadonlySet<string> = new Set([
@@ -43,7 +47,7 @@ export const NETWORK_ICONS: ReadonlySet<string> = new Set([
 
 /**
  * Column (layer) of a node, from the physical layer to the applications:
- * 0 circuits · 1 network devices · 2 prefixes and VLANs · 3 other devices and endpoints · 4 VMs ·
+ * 0 circuits · 1 network devices · 2 prefixes and VLANs · 3 hosts (other devices, endpoints) · 4 VMs ·
  * 5 services, IP addresses, DNS records · 6 applications · 7 links to other canvases.
  * A device counts as network device by its role icon or when it is cabled to two or more devices on the canvas.
  */
@@ -99,134 +103,482 @@ function boxOf(node: CanvasNode, byId: ReadonlyMap<string, CanvasNode>): Box {
   return { ...absolutePosition(node, byId), ...nodeSize(node) };
 }
 
-/** Sides of the two ports of every box: where lines leave (out) and enter (in). */
-function portSides(direction: LayoutDirection): { out: Side; in: Side; elkOut: string; elkIn: string } {
-  return direction === 'RIGHT'
-    ? { out: 'right', in: 'left', elkOut: 'EAST', elkIn: 'WEST' }
-    : { out: 'bottom', in: 'top', elkOut: 'SOUTH', elkIn: 'NORTH' };
-}
-
-function leafNode(n: CanvasNode, layer: number, direction: LayoutDirection): ElkNode {
-  const { width, height } = nodeSize(n);
-  const sides = portSides(direction);
-  const outPos = direction === 'RIGHT' ? { x: width, y: height / 2 } : { x: width / 2, y: height };
-  const inPos = direction === 'RIGHT' ? { x: 0, y: height / 2 } : { x: width / 2, y: 0 };
-  const ports: ElkPort[] = [
-    { id: `${n.id}#in`, ...inPos, width: 0, height: 0, layoutOptions: { 'elk.port.side': sides.elkIn } },
-    { id: `${n.id}#out`, ...outPos, width: 0, height: 0, layoutOptions: { 'elk.port.side': sides.elkOut } },
-  ];
-  return {
-    id: n.id,
-    width,
-    height,
-    ports,
-    layoutOptions: { 'elk.partitioning.partition': String(layer), 'elk.portConstraints': 'FIXED_POS' },
-  };
-}
-
-function rootOptions(direction: LayoutDirection, hierarchical: boolean): Record<string, string> {
-  return {
-    'elk.algorithm': 'layered',
-    'elk.direction': direction,
-    ...(hierarchical ? { 'elk.hierarchyHandling': 'INCLUDE_CHILDREN' } : {}),
-    'elk.partitioning.activate': 'true',
-    'elk.edgeRouting': 'ORTHOGONAL',
-    'elk.json.edgeCoords': 'ROOT',
-    'elk.randomSeed': '1',
-    'elk.layered.spacing.nodeNodeBetweenLayers': '100',
-    'elk.layered.spacing.edgeNodeBetweenLayers': '20',
-    'elk.layered.spacing.edgeEdgeBetweenLayers': '12',
-    'elk.spacing.nodeNode': String(GAP),
-    'elk.spacing.edgeNode': '20',
-    'elk.spacing.edgeEdge': '12',
-    'elk.spacing.componentComponent': '80',
-    'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
-    'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
-    'elk.layered.crossingMinimization.thoroughness': '15',
-    'elk.layered.layering.strategy': 'NETWORK_SIMPLEX',
-  };
-}
-
-interface Oriented {
-  edge: CanvasEdge;
-  first: string;
-  second: string;
-  flipped: boolean;
-}
-
-/** Edges run from the lower layer to the higher one (a service points to its host: reversed). */
-function orient(edges: CanvasEdge[], layers: ReadonlyMap<string, number>): Oriented[] {
-  return edges.map((edge) => {
-    const ls = layers.get(edge.source)!;
-    const lt = layers.get(edge.target)!;
-    const flipped = ls > lt || (ls === lt && edge.data?.kind === 'runs_on');
-    return { edge, first: flipped ? edge.target : edge.source, second: flipped ? edge.source : edge.target, flipped };
-  });
-}
-
-function elkEdge(o: Oriented): ElkExtendedEdge {
-  return { id: o.edge.id, sources: [`${o.first}#out`], targets: [`${o.second}#in`] };
-}
-
-type Sections = Map<string, Point[]>;
-
-function collectSections(graph: ElkNode, out: Sections = new Map()): Sections {
-  for (const e of (graph.edges ?? []) as ElkExtendedEdge[]) {
-    const s = e.sections?.[0];
-    if (s) out.set(e.id, [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]);
-  }
-  for (const c of graph.children ?? []) collectSections(c, out);
-  return out;
-}
-
-/**
- * Route of a flow edge from the ELK polyline: start and end move to the drawn anchor points of the final (snapped)
- * boxes, the first and last bend follow them, parallel lines (lanes) get their own vertical channel.
- */
-function routeFor(
-  polyline: Point[], o: Oriented, sourceBox: Box, targetBox: Box, direction: LayoutDirection,
-): EdgeRoute {
-  const sides = portSides(direction);
-  const line = o.flipped ? [...polyline].reverse() : polyline;
-  const from = o.flipped ? sides.in : sides.out;
-  const to = o.flipped ? sides.out : sides.in;
-  const lane = o.edge.data && 'lane' in o.edge.data ? o.edge.data.lane ?? 0 : 0;
-  const shift = lane * LANE_GAP;
-  const start = anchorPoint(sourceBox, from, shift);
-  const end = anchorPoint(targetBox, to, shift);
-  const across = direction === 'RIGHT' ? 'y' : 'x';
-  const along = direction === 'RIGHT' ? 'x' : 'y';
-  const round = (v: number) => Math.round(v * 10) / 10;
-  let bends = line.slice(1, -1).map((p) => ({ x: round(p.x), y: round(p.y) }));
-  if (shift) bends = bends.map((p) => ({ ...p, [along]: round(p[along] + shift) }));
-  if (!bends.length) {
-    if (Math.abs(start[across] - end[across]) > 0.5) {
-      const mid = round((start[along] + end[along]) / 2);
-      bends = [
-        { [along]: mid, [across]: start[across] } as unknown as Point,
-        { [along]: mid, [across]: end[across] } as unknown as Point,
-      ];
-    }
-  } else {
-    bends[0] = { ...bends[0], [across]: start[across] };
-    bends[bends.length - 1] = { ...bends[bends.length - 1], [across]: end[across] };
-  }
-  return { points: bends, from, to };
-}
-
-/** Snapped position: on the grid along the flow, centred on the grid across it (so aligned boxes share their ports). */
-function snapBox(p: Point, size: { width: number; height: number }, grid: number, direction: LayoutDirection): Point {
-  if (direction === 'RIGHT') return { x: snap(p.x, grid), y: snap(p.y + size.height / 2, grid) - size.height / 2 };
-  return { x: snap(p.x + size.width / 2, grid) - size.width / 2, y: snap(p.y, grid) };
-}
-
 const ceilTo = (v: number, grid: number) => (grid ? Math.ceil(v / grid) * grid : Math.ceil(v));
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+const mean = (values: number[]) => values.reduce((s, v) => s + v, 0) / values.length;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Column layout (computed in a "frame" where the flow always runs left to right; DOWN is transposed at the end)
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface Item {
+  id: string;
+  node: CanvasNode;
+  name: string;
+  /** Column key (ordered); network devices get sub-columns by their distance from the hosts. */
+  col: number;
+  layer: number;
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  placed: boolean;
+}
+
+interface Graph {
+  items: Map<string, Item>;
+  /** child -> host (service/IP -> device/VM, VM -> device) */
+  hostOf: Map<string, string>;
+  /** application -> services */
+  servicesOf: Map<string, string[]>;
+  /** undirected neighbours by any edge, for barycentres */
+  peers: Map<string, Set<string>>;
+  /** neighbours by connection lines only (for ordering siblings) */
+  flowPeers: Map<string, Set<string>>;
+  cablePeers: Map<string, Set<string>>;
+}
+
+function frameSize(n: CanvasNode, direction: LayoutDirection) {
+  const s = nodeSize(n);
+  return direction === 'RIGHT' ? s : { width: s.height, height: s.width };
+}
+
+function buildGraph(objects: CanvasNode[], edges: CanvasEdge[], direction: LayoutDirection): Graph {
+  const ids = new Set(objects.map((n) => n.id));
+  const inside = edges.filter((e) => ids.has(e.source) && ids.has(e.target) && e.source !== e.target);
+  const cablePeers = cablePeersOf(inside);
+  const items = new Map<string, Item>();
+  for (const n of objects) {
+    const size = frameSize(n, direction);
+    const layer = layerOf(n, cablePeers);
+    const name = isObjectNode(n) ? n.data.desc?.name ?? n.id : n.id;
+    items.set(n.id, { id: n.id, node: n, name, col: layer, layer, w: size.width, h: size.height, x: 0, y: 0, placed: false });
+  }
+  const hostOf = new Map<string, string>();
+  const servicesOf = new Map<string, string[]>();
+  const addService = (app: string, svc: string) => {
+    const list = servicesOf.get(app) ?? [];
+    if (!list.includes(svc)) list.push(svc);
+    servicesOf.set(app, list);
+  };
+  for (const e of inside) {
+    if (e.data?.kind === 'runs_on') hostOf.set(e.source, e.target);
+    if (e.data?.kind === 'part_of') addService(e.target, e.source);
+  }
+  // Also from the objects themselves, so hidden "runs on"/"part of" lines do not change the layout
+  for (const n of objects) {
+    if (!isObjectNode(n) || !n.data.desc) continue;
+    const d = n.data.desc;
+    const host = d.service?.parent_key || d.host_key || null;
+    if (host && ids.has(host) && !hostOf.has(n.id)) hostOf.set(n.id, host);
+    for (const svc of d.application?.service_keys ?? []) if (ids.has(svc)) addService(n.id, svc);
+  }
+  const peers = new Map<string, Set<string>>();
+  const flowPeers = new Map<string, Set<string>>();
+  const link = (m: Map<string, Set<string>>, a: string, b: string) => {
+    if (!m.has(a)) m.set(a, new Set());
+    if (!m.has(b)) m.set(b, new Set());
+    m.get(a)!.add(b);
+    m.get(b)!.add(a);
+  };
+  for (const e of inside) {
+    link(peers, e.source, e.target);
+    if (e.data?.kind === 'flow' || e.data?.kind === 'portal') link(flowPeers, e.source, e.target);
+  }
+
+  // Network devices: one sub-column per cable hop from the hosts (switch next to the hosts, router further left)
+  const hostsSet = new Set([...items.values()].filter((i) => i.layer === 3).map((i) => i.id));
+  const dist = new Map<string, number>();
+  let frontier = [...hostsSet];
+  for (let d = 1; frontier.length && d < 10; d++) {
+    const next: string[] = [];
+    for (const id of frontier) {
+      for (const p of cablePeers.get(id) ?? []) {
+        if (items.get(p)?.layer === 1 && !dist.has(p)) {
+          dist.set(p, d);
+          next.push(p);
+        }
+      }
+    }
+    frontier = next;
+  }
+  for (const item of items.values()) {
+    if (item.layer === 1) item.col = 1 + (10 - (dist.get(item.id) ?? 1)) / 100;
+  }
+  return { items, hostOf, servicesOf, peers, flowPeers, cablePeers };
+}
+
+/** Place items near their target centre (barycentre), in target order, without overlapping each other. */
+function placeByTarget(entries: Array<{ item: Item; target: number }>) {
+  entries.sort((a, b) => a.target - b.target || byName(a.item.name, b.item.name));
+  let bottom = -Infinity;
+  for (const { item, target } of entries) {
+    item.y = Math.max(target - item.h / 2, bottom === -Infinity ? -Infinity : bottom + ROW_GAP);
+    item.placed = true;
+    bottom = item.y + item.h;
+  }
+}
 
 /**
- * Automatic layout with ELK (layered, orthogonal routing). Columns follow the network layers (see layerOf), groups are
- * compound nodes so their members stay inside, notes keep their place unless a box would cover them. Returns the new
- * nodes and an orthogonal route for every connection line between laid-out objects. elkjs is loaded lazily (separate
- * chunk) because it is large and only needed on demand.
+ * Rows like a flowchart: every host gets a band, its VMs right of it, the services of each VM right of that VM, the
+ * applications right of their first service. Networks and network devices sit at the height of what they connect.
+ */
+function placeRows(g: Graph, groupOf: (id: string) => string | null, rank: ReadonlyMap<string, number> = new Map()) {
+  const items = [...g.items.values()];
+  for (const item of items) item.placed = false;
+  const byRank = (a: Item, b: Item) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0) || byName(a.name, b.name);
+  const childrenOf = new Map<string, Item[]>();
+  for (const item of items) {
+    const host = g.hostOf.get(item.id);
+    if (!host || !g.items.has(host)) continue;
+    // Only "downstream" children: VMs of a device, services/IPs of a device or VM
+    if (g.items.get(host)!.layer >= item.layer) continue;
+    childrenOf.set(host, [...(childrenOf.get(host) ?? []), item]);
+  }
+  for (const list of childrenOf.values()) list.sort((a, b) => a.layer - b.layer || byRank(a, b));
+
+  /** Height of the subtree right of `item` (its children and theirs). */
+  const subtree = (item: Item): number => {
+    const kids = childrenOf.get(item.id) ?? [];
+    if (!kids.length) return item.h;
+    const inner = kids.reduce((s, k) => s + subtree(k), 0) + ROW_GAP * (kids.length - 1);
+    return Math.max(item.h, inner);
+  };
+  /** Place the children of `item` from `top`, each centred on its own subtree. */
+  const placeKids = (item: Item, top: number, height: number) => {
+    const kids = childrenOf.get(item.id) ?? [];
+    const inner = kids.reduce((s, k) => s + subtree(k), 0) + ROW_GAP * Math.max(0, kids.length - 1);
+    let y = top + (height - inner) / 2;
+    for (const k of kids) {
+      const h = subtree(k);
+      k.y = y + (h - k.h) / 2;
+      k.placed = true;
+      placeKids(k, y, h);
+      y += h + ROW_GAP;
+    }
+  };
+
+  // Band roots: network devices that run services (top), hosts, VMs without a host, services without a host
+  const isChild = (item: Item) => {
+    const host = g.hostOf.get(item.id);
+    return !!host && g.items.has(host) && g.items.get(host)!.layer < item.layer;
+  };
+  const groupKey = (item: Item) => groupOf(item.id) ?? '';
+  const roots = [
+    ...items.filter((i) => i.layer === 1 && childrenOf.has(i.id)).sort(byRank),
+    ...items.filter((i) => i.layer === 3)
+      .sort((a, b) => byName(groupKey(a), groupKey(b)) || byRank(a, b)),
+    ...items.filter((i) => (i.layer === 4 || i.layer === 5) && !isChild(i))
+      .sort((a, b) => a.layer - b.layer || byRank(a, b)),
+  ];
+  let top = 0;
+  let previousGroup: string | null | undefined;
+  for (const root of roots) {
+    const group = groupOf(root.id);
+    if (previousGroup !== undefined && group !== previousGroup) top += GROUP_PADDING.top + GROUP_PADDING.bottom;
+    previousGroup = group;
+    const height = subtree(root);
+    if (root.layer >= 3) {
+      root.y = top + (height - root.h) / 2;
+      root.placed = true;
+    }
+    placeKids(root, top, height);
+    top += height + BAND_GAP;
+  }
+
+  // Applications next to their first (topmost) service
+  const apps = items.filter((i) => i.layer === 6);
+  const center = (i: Item) => i.y + i.h / 2;
+  placeByTarget(apps.filter((a) => (g.servicesOf.get(a.id) ?? []).some((s) => g.items.get(s)?.placed)).map((item) => ({
+    item,
+    target: Math.min(...(g.servicesOf.get(item.id) ?? []).map((s) => g.items.get(s)).filter((s) => s?.placed).map((s) => center(s!))),
+  })));
+
+  // Columns left of the hosts and the rest: at the mean height of their placed neighbours
+  const byBarycentre = (filter: (i: Item) => boolean) => {
+    const todo = items.filter((i) => filter(i) && !i.placed);
+    const entries = todo.flatMap((item) => {
+      const near = [...(g.peers.get(item.id) ?? [])].map((p) => g.items.get(p)).filter((p): p is Item => !!p?.placed);
+      return near.length ? [{ item, target: mean(near.map(center)) }] : [];
+    });
+    if (!entries.length) return;
+    placeByTarget(entries);
+  };
+  byBarycentre((i) => i.layer === 2 && isObjectNode(i.node) && i.node.data.desc?.type === 'prefix');
+  byBarycentre((i) => i.layer === 2);
+  const netCols = [...new Set(items.filter((i) => i.layer === 1).map((i) => i.col))].sort((a, b) => b - a);
+  for (const col of netCols) byBarycentre((i) => i.col === col);
+  byBarycentre((i) => i.layer === 0);
+  byBarycentre((i) => i.layer === 7);
+  byBarycentre(() => true);
+
+  // Whatever is still unplaced goes below its column
+  const bottomOf = new Map<number, number>();
+  for (const i of items) if (i.placed) bottomOf.set(i.col, Math.max(bottomOf.get(i.col) ?? -Infinity, i.y + i.h));
+  for (const i of items.filter((x) => !x.placed).sort((a, b) => byName(a.name, b.name))) {
+    const below = bottomOf.get(i.col);
+    i.y = below === undefined || below === -Infinity ? 0 : below + ROW_GAP;
+    i.placed = true;
+    bottomOf.set(i.col, i.y + i.h);
+  }
+
+  // Resolve overlaps inside every column (barycentre placement of different groups may collide)
+  const cols = new Map<number, Item[]>();
+  for (const i of items) cols.set(i.col, [...(cols.get(i.col) ?? []), i]);
+  for (const list of cols.values()) {
+    list.sort((a, b) => a.y - b.y || byName(a.name, b.name));
+    for (let k = 1; k < list.length; k++) {
+      const prev = list[k - 1];
+      const gap = groupOf(prev.id) !== groupOf(list[k].id) ? GROUP_PADDING.top + GROUP_PADDING.bottom : ROW_GAP;
+      if (list[k].y < prev.y + prev.h + gap) list[k].y = prev.y + prev.h + gap;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Orthogonal routing through the gaps between the columns
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface Segment {
+  edge: CanvasEdge;
+  /** item the line leaves from in the frame (left to right) and enters */
+  first: Item;
+  second: Item;
+  flipped: boolean;
+  same: boolean;
+}
+
+interface Channel {
+  /** lane groups in this channel (one vertical line each), in order */
+  groups: string[];
+}
+
+function frameEdges(edges: CanvasEdge[], items: Map<string, Item>): Segment[] {
+  const result: Segment[] = [];
+  for (const edge of edges) {
+    const s = items.get(edge.source);
+    const t = items.get(edge.target);
+    if (!s || !t || s === t) continue;
+    const flipped = s.col > t.col;
+    result.push({ edge, first: flipped ? t : s, second: flipped ? s : t, flipped, same: s.col === t.col });
+  }
+  return result;
+}
+
+const laneOf = (edge: CanvasEdge) => (edge.data && 'lane' in edge.data ? edge.data.lane ?? 0 : 0);
+
+/**
+ * Routes every line with right angles: out of the right side, down or up in the gap after the column, across further
+ * columns along a free row gap, into the left side of the target. Lines inside one column go out and back in on the
+ * right. Lines from the same box share their vertical lane (a fan-out like a flowchart).
+ */
+function routeAll(
+  segments: Segment[], columns: number[], colX: Map<number, { x0: number; x1: number; gapAfter: number }>,
+  obstacles: Map<number, Box[]>, plan: Map<string, { first: string; second?: string }>, lanes: Map<number, Channel>,
+): Map<string, { points: Point[]; from: 'right' | 'left'; to: 'right' | 'left' }> {
+  const routes = new Map<string, { points: Point[]; from: 'right' | 'left'; to: 'right' | 'left' }>();
+  const laneX = (col: number, group: string) => {
+    const c = colX.get(col)!;
+    const list = lanes.get(col)!.groups;
+    const i = list.indexOf(group);
+    const width = (list.length - 1) * LANE;
+    return Math.round(c.x1 + c.gapAfter / 2 - width / 2 + i * LANE);
+  };
+  const usedTracks = new Map<number, number>();
+  for (const seg of segments) {
+    const { first, second, edge } = seg;
+    const shift = laneOf(edge) * LANE_GAP;
+    const p = plan.get(edge.id)!;
+    const a = anchorPoint({ x: first.x, y: first.y, width: first.w, height: first.h }, 'right', shift);
+    const bSide = seg.same ? 'right' : 'left';
+    const b = anchorPoint({ x: second.x, y: second.y, width: second.w, height: second.h }, bSide, shift);
+    const ia = columns.indexOf(first.col);
+    const ib = columns.indexOf(second.col);
+    let points: Point[];
+    if (seg.same || ib === ia + 1) {
+      const x = laneX(first.col, p.first);
+      points = Math.abs(a.y - b.y) < 0.5 && !seg.same ? [] : [{ x, y: a.y }, { x, y: b.y }];
+    } else {
+      // A row gap free in every column in between
+      const between = columns.slice(ia + 1, ib).flatMap((c) => obstacles.get(c) ?? []);
+      const blocked = (y: number) => between.some((o) => y > o.y - 6 && y < o.y + o.height + 6);
+      const candidates = [a.y, b.y, ...between.flatMap((o) => [o.y - 12, o.y + o.height + 12])];
+      let track = candidates
+        .filter((y) => !blocked(y))
+        .sort((u, v) => Math.abs(u - a.y) + Math.abs(u - b.y) - (Math.abs(v - a.y) + Math.abs(v - b.y)))[0] ?? a.y;
+      // Lines sharing a track are drawn side by side
+      const key = Math.round(track);
+      const n = usedTracks.get(key) ?? 0;
+      usedTracks.set(key, n + 1);
+      if (n && track !== a.y && track !== b.y) {
+        const moved = track + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 6;
+        if (!blocked(moved)) track = moved;
+      }
+      const x1 = laneX(first.col, p.first);
+      const x2 = laneX(columns[ib - 1], p.second!);
+      points = [{ x: x1, y: a.y }, { x: x1, y: track }, { x: x2, y: track }, { x: x2, y: b.y }]
+        .filter((pt, i, all) => i === 0 || pt.x !== all[i - 1].x || pt.y !== all[i - 1].y);
+      // Drop corners that are not corners (track at the height of an end)
+      points = points.filter((pt, i, all) => {
+        const prev = i === 0 ? a : all[i - 1];
+        const next = i === all.length - 1 ? b : all[i + 1];
+        return !((prev.x === pt.x && pt.x === next.x) || (prev.y === pt.y && pt.y === next.y));
+      });
+    }
+    routes.set(edge.id, { points, from: 'right', to: bSide });
+  }
+  return routes;
+}
+
+/** Lane groups per channel: lines leaving the same box share a lane, lines entering the same box share one. */
+function planLanes(segments: Segment[], columns: number[]): { plan: Map<string, { first: string; second?: string }>; lanes: Map<number, Channel> } {
+  const plan = new Map<string, { first: string; second?: string }>();
+  // Sort key per lane group: lines to the next columns next to the column (by height), then loops inside the column,
+  // nested (short spans inside), so that lanes cross as little as possible
+  const order = new Map<number, Map<string, number>>();
+  const add = (col: number, group: string, key: number) => {
+    const m = order.get(col) ?? new Map<string, number>();
+    if (!m.has(group)) m.set(group, key);
+    order.set(col, m);
+  };
+  const spans = new Map<string, { lo: number; hi: number }>();
+  for (const seg of segments) {
+    const ia = columns.indexOf(seg.first.col);
+    const ib = columns.indexOf(seg.second.col);
+    const lane = laneOf(seg.edge);
+    if (seg.same) {
+      const group = `same:${seg.edge.id}:${lane}`;
+      const span = spans.get(group) ?? { lo: Infinity, hi: -Infinity };
+      for (const y of [seg.first.y, seg.second.y]) {
+        span.lo = Math.min(span.lo, y);
+        span.hi = Math.max(span.hi, y);
+      }
+      spans.set(group, span);
+      plan.set(seg.edge.id, { first: group });
+      continue;
+    }
+    const first = `out:${seg.first.id}:${lane}`;
+    add(seg.first.col, first, seg.first.y);
+    if (!seg.same && ib > ia + 1) {
+      const second = `in:${seg.second.id}:${lane}`;
+      add(columns[ib - 1], second, seg.second.y);
+      plan.set(seg.edge.id, { first, second });
+    } else {
+      plan.set(seg.edge.id, { first });
+    }
+  }
+  for (const seg of segments) {
+    if (!seg.same) continue;
+    const group = plan.get(seg.edge.id)!.first;
+    const span = spans.get(group)!;
+    add(seg.first.col, group, 1e9 + (span.hi - span.lo));
+  }
+  const lanes = new Map<number, Channel>();
+  for (const col of columns) {
+    const m = order.get(col) ?? new Map();
+    lanes.set(col, { groups: [...m.entries()].sort((a, b) => a[1] - b[1]).map(([g]) => g) });
+  }
+  return { plan, lanes };
+}
+
+/**
+ * Lays out `objects` (object nodes only) in columns and rows and routes `edges` between them. Returns frame-free
+ * results: absolute positions (top-left, before snapping is applied by the caller) and routes in canvas coordinates.
+ */
+function columnLayout(
+  objects: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection,
+  groupOf: (id: string) => string | null,
+): { positions: Map<string, Point>; routes: Record<string, EdgeRoute> } {
+  const g = buildGraph(objects, edges, direction);
+  placeRows(g, groupOf);
+  // A few sweeps: order siblings by the mean height of their neighbours (shorter lines, fewer crossings)
+  for (let sweep = 0; sweep < 3; sweep++) {
+    const rank = new Map<string, number>();
+    for (const item of g.items.values()) {
+      const near = [...(g.flowPeers.get(item.id) ?? [])].map((p) => g.items.get(p)!).filter(Boolean);
+      rank.set(item.id, near.length ? mean(near.map((p) => p.y + p.h / 2)) : item.y + item.h / 2);
+    }
+    placeRows(g, groupOf, rank);
+  }
+  const items = g.items;
+  const columns = [...new Set([...items.values()].map((i) => i.col))].sort((a, b) => a - b);
+  const segments = frameEdges(edges, items);
+  const { plan, lanes } = planLanes(segments, columns);
+
+  // Column x positions; snapped along the flow, centred on the grid across it
+  const colX = new Map<number, { x0: number; x1: number; gapAfter: number }>();
+  let x = 0;
+  for (const col of columns) {
+    const width = Math.max(...[...items.values()].filter((i) => i.col === col).map((i) => i.w));
+    const gapAfter = Math.max(COLUMN_GAP, lanes.get(col)!.groups.length * LANE + 50);
+    const x0 = snap(x, grid);
+    colX.set(col, { x0, x1: x0 + width, gapAfter });
+    x = x0 + width + gapAfter;
+  }
+  const top = Math.min(...[...items.values()].map((i) => i.y));
+  for (const item of items.values()) {
+    item.x = colX.get(item.col)!.x0;
+    item.y = snap(item.y - top + item.h / 2, grid) - item.h / 2;
+  }
+  // Snapping may let neighbours touch: keep the gaps
+  const byCol = new Map<number, Item[]>();
+  for (const i of items.values()) byCol.set(i.col, [...(byCol.get(i.col) ?? []), i]);
+  for (const list of byCol.values()) {
+    list.sort((a, b) => a.y - b.y);
+    for (let k = 1; k < list.length; k++) {
+      const min = list[k - 1].y + list[k - 1].h + ROW_GAP / 2;
+      if (list[k].y < min) list[k].y = snap(min + list[k].h / 2 + (grid || 1) / 2, grid) - list[k].h / 2;
+    }
+  }
+
+  const obstacles = new Map<number, Box[]>();
+  for (const [col, list] of byCol) obstacles.set(col, list.map((i) => ({ x: i.x, y: i.y, width: i.w, height: i.h })));
+  // Group boxes are obstacles in every column they reach
+  const groups = new Map<string, Item[]>();
+  for (const i of items.values()) {
+    const grp = groupOf(i.id);
+    if (grp) groups.set(grp, [...(groups.get(grp) ?? []), i]);
+  }
+  for (const members of groups.values()) {
+    const box = {
+      x: Math.min(...members.map((m) => m.x)) - GROUP_PADDING.left,
+      y: Math.min(...members.map((m) => m.y)) - GROUP_PADDING.top,
+      width: 0, height: 0,
+    };
+    box.width = Math.max(...members.map((m) => m.x + m.w)) + GROUP_PADDING.right - box.x;
+    box.height = Math.max(...members.map((m) => m.y + m.h)) + GROUP_PADDING.bottom - box.y;
+    for (const col of columns) {
+      const c = colX.get(col)!;
+      if (box.x < c.x1 && box.x + box.width > c.x0) obstacles.get(col)!.push(box);
+    }
+  }
+
+  const frameRoutes = routeAll(segments, columns, colX, obstacles, plan, lanes);
+
+  // Back to canvas coordinates
+  const toCanvas = (p: Point): Point => (direction === 'RIGHT' ? p : { x: p.y, y: p.x });
+  const side = (s: 'right' | 'left'): Side => (direction === 'RIGHT' ? s : s === 'right' ? 'bottom' : 'top');
+  const positions = new Map<string, Point>();
+  for (const i of items.values()) positions.set(i.id, toCanvas({ x: i.x, y: i.y }));
+  const routes: Record<string, EdgeRoute> = {};
+  for (const seg of segments) {
+    const r = frameRoutes.get(seg.edge.id)!;
+    let points = r.points.map(toCanvas);
+    let from = side(r.from);
+    let to = side(r.to);
+    if (seg.flipped) {
+      points = [...points].reverse();
+      [from, to] = [to, from];
+    }
+    routes[seg.edge.id] = { points, from, to };
+  }
+  return { positions, routes };
+}
+
+/**
+ * Automatic layout in columns – network devices, networks, hosts, VMs, services, applications – with one band of rows
+ * per host (its VMs right of it, their services right of them), like a flowchart. Groups wrap their members, notes
+ * keep their place unless a box would cover them. Every line between laid-out objects gets an orthogonal route.
  */
 export async function autoLayout(
   nodes: CanvasNode[],
@@ -236,16 +588,9 @@ export async function autoLayout(
 ): Promise<LayoutResult> {
   const direction = options.direction ?? 'RIGHT';
   if (!nodes.length) return { nodes: [], routes: {}, moved: new Set() };
-  const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
-  const elk = new ELK();
-  const peers = cablePeersOf(edges);
-  const layers = new Map<string, number>();
-  for (const n of nodes) if (isObjectNode(n)) layers.set(n.id, layerOf(n, peers));
-
   const result = options.only
-    ? await layoutSelection(elk, nodes, edges, grid, direction, layers, options.only)
-    : await layoutAll(elk, nodes, edges, grid, direction, layers);
-
+    ? layoutSelection(nodes, edges, grid, direction, options.only)
+    : layoutAll(nodes, edges, grid, direction);
   const before = new Map(nodes.map((n) => [n.id, n.position]));
   const moved = new Set<string>();
   for (const n of result.nodes) {
@@ -255,153 +600,72 @@ export async function autoLayout(
   return { ...result, moved };
 }
 
-type Elk = { layout: (graph: ElkNode) => Promise<ElkNode> };
-
-async function layoutAll(
-  elk: Elk, nodes: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection,
-  layers: Map<string, number>,
-): Promise<Omit<LayoutResult, 'moved'>> {
+function layoutAll(
+  nodes: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection,
+): Omit<LayoutResult, 'moved'> {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const elkNodes = new Map<string, ElkNode>();
-  const groupLayer = (g: CanvasNode): number => {
-    const members = nodes.filter((n) => n.parentId === g.id && !isNoteNode(n));
-    const values = members.map((m) => (isGroupNode(m) ? groupLayer(m) : layers.get(m.id) ?? 3));
-    return values.length ? Math.min(...values) : 3;
-  };
-  for (const n of nodes) {
-    if (isNoteNode(n)) continue;
-    if (isGroupNode(n)) {
-      const hasMembers = nodes.some((m) => m.parentId === n.id && !isNoteNode(m));
-      const layer = groupLayer(n);
-      layers.set(n.id, layer);
-      elkNodes.set(n.id, hasMembers
-        ? {
-          id: n.id,
-          children: [],
-          layoutOptions: {
-            'elk.padding': GROUP_PADDING_OPTION,
-            'elk.partitioning.partition': String(layer),
-            'elk.partitioning.activate': 'true',
-          },
-        }
-        : { id: n.id, ...nodeSize(n), layoutOptions: { 'elk.partitioning.partition': String(layer) } });
-    } else {
-      elkNodes.set(n.id, leafNode(n, layers.get(n.id) ?? 3, direction));
-    }
-  }
-  const top: ElkNode[] = [];
-  for (const n of nodes) {
-    const elkNode = elkNodes.get(n.id);
-    if (!elkNode) continue;
-    const parent = n.parentId ? elkNodes.get(n.parentId) : undefined;
-    if (parent?.children) parent.children.push(elkNode);
-    else top.push(elkNode);
-  }
+  const objects = nodes.filter(isObjectNode);
+  // Innermost group of an object (used to keep the members of a group together)
+  const groupOf = (id: string) => byId.get(id)?.parentId ?? null;
+  const { positions, routes } = columnLayout(objects, edges, grid, direction, groupOf);
 
-  const leaves = new Set(nodes.filter((n) => isObjectNode(n)).map((n) => n.id));
-  const oriented = orient(edges.filter((e) => leaves.has(e.source) && leaves.has(e.target) && e.source !== e.target), layers);
-  const laid = await elk.layout({
-    id: 'root',
-    layoutOptions: rootOptions(direction, true),
-    children: top,
-    edges: oriented.map(elkEdge),
-  });
-
-  // Absolute ELK positions, then snapped absolute positions (parents first, so members are placed inside them)
-  const elkAbs = new Map<string, Box>();
-  const walk = (list: ElkNode[] | undefined, ox: number, oy: number) => {
-    for (const c of list ?? []) {
-      const x = ox + (c.x ?? 0);
-      const y = oy + (c.y ?? 0);
-      elkAbs.set(c.id, { x, y, width: c.width ?? 0, height: c.height ?? 0 });
-      walk(c.children, x, y);
-    }
-  };
-  walk(laid.children, 0, 0);
-
+  // Groups: around their (laid-out) members, innermost first
   const finalAbs = new Map<string, Box>();
-  for (const [id, b] of elkAbs) {
-    const n = byId.get(id)!;
-    if (isGroupNode(n)) {
-      finalAbs.set(id, { x: snap(b.x, grid), y: snap(b.y, grid), width: b.width, height: b.height });
-    } else {
-      finalAbs.set(id, { ...snapBox(b, nodeSize(n), grid, direction), ...nodeSize(n) });
-    }
-  }
-  // Groups grow to hold their (snapped) members; deepest groups first
+  for (const n of objects) finalAbs.set(n.id, { ...positions.get(n.id)!, ...nodeSize(n) });
   const depth = (n: CanvasNode): number => (n.parentId ? 1 + depth(byId.get(n.parentId)!) : 0);
-  const groups = nodes.filter((n) => isGroupNode(n) && elkAbs.has(n.id)).sort((a, b) => depth(b) - depth(a));
-  for (const g of groups) {
-    const box = finalAbs.get(g.id)!;
-    const members = nodes.filter((m) => m.parentId === g.id && finalAbs.has(m.id)).map((m) => finalAbs.get(m.id)!);
-    let right = box.x + box.width;
-    let bottom = box.y + box.height;
-    for (const m of members) {
-      right = Math.max(right, m.x + m.width + GROUP_PADDING.right);
-      bottom = Math.max(bottom, m.y + m.height + GROUP_PADDING.bottom);
-    }
-    finalAbs.set(g.id, { ...box, width: ceilTo(right - box.x, grid), height: ceilTo(bottom - box.y, grid) });
+  const groups = nodes.filter(isGroupNode).sort((a, b) => depth(b) - depth(a));
+  for (const grp of groups) {
+    const members = nodes.filter((m) => m.parentId === grp.id && finalAbs.has(m.id)).map((m) => finalAbs.get(m.id)!);
+    if (!members.length) continue;
+    const x0 = snap(Math.min(...members.map((m) => m.x)) - GROUP_PADDING.left - (grid || 0) / 2, grid);
+    const y0 = snap(Math.min(...members.map((m) => m.y)) - GROUP_PADDING.top - (grid || 0) / 2, grid);
+    const right = Math.max(...members.map((m) => m.x + m.width)) + GROUP_PADDING.right;
+    const bottom = Math.max(...members.map((m) => m.y + m.height)) + GROUP_PADDING.bottom;
+    finalAbs.set(grp.id, { x: x0, y: y0, width: ceilTo(right - x0, grid), height: ceilTo(bottom - y0, grid) });
   }
-
-  // Notes stay unless a box now covers them; those move below everything, side by side
+  // Empty groups and notes stay unless something now covers them; those move below the drawing, side by side
   const occupied = [...finalAbs.values()];
-  let bottomEdge = Math.max(...occupied.map((b) => b.y + b.height), 0);
-  let left = Math.min(...occupied.map((b) => b.x), 0);
-  const noteMoves = new Map<string, Point>();
-  const keptNotes: Box[] = [];
+  const keep: Box[] = [];
   const kept = new Set<string>();
-  const notes = nodes.filter(isNoteNode);
-  for (const note of notes) {
-    const box = boxOf(note, byId);
-    if (occupied.some((b) => overlaps(b, box)) || keptNotes.some((b) => overlaps(b, box))) continue;
-    keptNotes.push(box);
-    kept.add(note.id);
+  const loose = nodes.filter((n) => isNoteNode(n) || (isGroupNode(n) && !finalAbs.has(n.id)));
+  for (const n of loose) {
+    const box = boxOf(n, byId);
+    if (occupied.some((b) => overlaps(b, box)) || keep.some((b) => overlaps(b, box))) continue;
+    keep.push(box);
+    kept.add(n.id);
+    finalAbs.set(n.id, box);
   }
-  bottomEdge = Math.max(bottomEdge, ...keptNotes.map((b) => b.y + b.height));
-  left = Math.min(left, ...keptNotes.map((b) => b.x));
-  let x = snap(left, grid);
-  for (const note of notes) {
-    if (kept.has(note.id)) continue;
-    const box = boxOf(note, byId);
-    const y = ceilTo(bottomEdge + GAP, grid);
-    const parent = note.parentId ? finalAbs.get(note.parentId) ?? absolutePosition(byId.get(note.parentId)!, byId) : null;
-    noteMoves.set(note.id, { x: x - (parent?.x ?? 0), y: y - (parent?.y ?? 0) });
-    x += box.width + GAP;
+  const all = [...finalAbs.values()];
+  let x = snap(Math.min(0, ...all.map((b) => b.x)), grid);
+  const y = ceilTo(Math.max(0, ...all.map((b) => b.y + b.height)) + GAP, grid);
+  for (const n of loose) {
+    if (kept.has(n.id)) continue;
+    const size = nodeSize(n);
+    finalAbs.set(n.id, { x, y, ...size });
+    x += size.width + GAP;
   }
 
   const relative = (n: CanvasNode): Point => {
     const abs = finalAbs.get(n.id)!;
-    const parent = n.parentId ? finalAbs.get(n.parentId) : undefined;
+    const parent = n.parentId ? finalAbs.get(n.parentId) ?? boxOf(byId.get(n.parentId)!, byId) : undefined;
     return parent ? { x: abs.x - parent.x, y: abs.y - parent.y } : { x: abs.x, y: abs.y };
   };
   const out = nodes.map((n): CanvasNode => {
-    if (isNoteNode(n)) {
-      const p = noteMoves.get(n.id);
-      return p ? { ...n, position: p } : n;
-    }
     if (!finalAbs.has(n.id)) return n;
     const position = relative(n);
     if (isGroupNode(n)) {
       const { width, height } = finalAbs.get(n.id)!;
       return { ...n, position, width, height, style: { ...n.style, width, height } };
     }
+    if (position.x === n.position.x && position.y === n.position.y) return n;
     return { ...n, position };
   });
-
-  const sections = collectSections(laid);
-  const routes: Record<string, EdgeRoute> = {};
-  for (const o of oriented) {
-    const polyline = sections.get(o.edge.id);
-    if (!polyline) continue;
-    routes[o.edge.id] = routeFor(polyline, o, finalAbs.get(o.edge.source)!, finalAbs.get(o.edge.target)!, direction);
-  }
   return { nodes: out, routes };
 }
 
-async function layoutSelection(
-  elk: Elk, nodes: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection,
-  layers: Map<string, number>, only: ReadonlySet<string>,
-): Promise<Omit<LayoutResult, 'moved'>> {
+function layoutSelection(
+  nodes: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection, only: ReadonlySet<string>,
+): Omit<LayoutResult, 'moved'> {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   // A selected group stands for its (object) members
   const selected = new Set<string>();
@@ -418,10 +682,7 @@ async function layoutSelection(
     const scope = n.parentId ?? '';
     scopes.set(scope, [...(scopes.get(scope) ?? []), n]);
   }
-
-  const obstacles: Box[] = nodes
-    .filter((n) => !selected.has(n.id) && !isGroupNode(n))
-    .map((n) => boxOf(n, byId));
+  const obstacles: Box[] = nodes.filter((n) => !selected.has(n.id) && !isGroupNode(n)).map((n) => boxOf(n, byId));
   /** Groups a block in `scope` must stay out of: all except the scope itself and the groups around it. */
   const groupObstacles = (scope: string): Box[] => {
     const around = new Set<string>();
@@ -434,22 +695,16 @@ async function layoutSelection(
 
   for (const [scope, members] of scopes) {
     const ids = new Set(members.map((m) => m.id));
-    const oriented = orient(edges.filter((e) => ids.has(e.source) && ids.has(e.target) && e.source !== e.target), layers);
-    const laid = await elk.layout({
-      id: 'root',
-      layoutOptions: rootOptions(direction, false),
-      children: members.map((m) => leafNode(m, layers.get(m.id) ?? 3, direction)),
-      edges: oriented.map(elkEdge),
-    });
+    const inner = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+    const laid = columnLayout(members, inner, grid, direction, () => null);
     const parentAbs = scope ? absolutePosition(byId.get(scope)!, byId) : { x: 0, y: 0 };
     const origin = {
-      x: Math.min(...members.map((m) => m.position.x)) + parentAbs.x,
-      y: Math.min(...members.map((m) => m.position.y)) + parentAbs.y,
+      x: snap(Math.min(...members.map((m) => m.position.x)) + parentAbs.x, grid),
+      y: snap(Math.min(...members.map((m) => m.position.y)) + parentAbs.y, grid),
     };
-    const local = new Map((laid.children ?? []).map((c) => [c.id, { x: c.x ?? 0, y: c.y ?? 0 }]));
     const blockAt = (dx: number, dy: number) => members.map((m) => {
-      const p = local.get(m.id)!;
-      return { id: m.id, box: { ...snapBox({ x: p.x + dx, y: p.y + dy }, nodeSize(m), grid, direction), ...nodeSize(m) } };
+      const p = laid.positions.get(m.id)!;
+      return { id: m.id, box: { x: p.x + dx, y: p.y + dy, ...nodeSize(m) } };
     });
     const blocked = [...obstacles, ...groupObstacles(scope)];
     const free = (block: { box: Box }[]) => block.every(({ box }) => !blocked.some((o) => overlaps(o, box)));
@@ -464,7 +719,7 @@ async function layoutSelection(
     }
     if (!free(block)) {
       const all = blocked.length ? blocked : [{ x: 0, y: 0, width: 0, height: 0 }];
-      dx = Math.max(...all.map((o) => o.x + o.width)) + GAP * 2;
+      dx = snap(Math.max(...all.map((o) => o.x + o.width)) + GAP * 2, grid);
       dy = origin.y;
       block = blockAt(dx, dy);
     }
@@ -473,8 +728,7 @@ async function layoutSelection(
       obstacles.push(box);
     }
     if (scope) {
-      const g = byId.get(scope)!;
-      const gb = boxOf(g, byId);
+      const gb = boxOf(byId.get(scope)!, byId);
       let right = gb.x + gb.width;
       let bottom = gb.y + gb.height;
       for (const { box } of block) {
@@ -483,14 +737,8 @@ async function layoutSelection(
       }
       groupGrowth.set(scope, { ...gb, width: ceilTo(right - gb.x, grid), height: ceilTo(bottom - gb.y, grid) });
     }
-    const finalBox = new Map(block.map(({ id, box }) => [id, box]));
-    const offset = { x: dx, y: dy };
-    const sections = collectSections(laid);
-    for (const o of oriented) {
-      const polyline = sections.get(o.edge.id);
-      if (!polyline) continue;
-      const shifted = polyline.map((p) => ({ x: p.x + offset.x, y: p.y + offset.y }));
-      routes[o.edge.id] = routeFor(shifted, o, finalBox.get(o.edge.source)!, finalBox.get(o.edge.target)!, direction);
+    for (const [id, r] of Object.entries(laid.routes)) {
+      routes[id] = { ...r, points: r.points.map((p) => ({ x: p.x + dx, y: p.y + dy })) };
     }
   }
 
@@ -506,11 +754,6 @@ async function layoutSelection(
   return { nodes: out, routes };
 }
 
-/**
- * Canvas.edge_styles after a layout: lines with a route get its bend points and sides (connection lines also the step
- * shape), lines touching a moved box lose their now misplaced bend points and fixed sides; colour, animation and
- * message-path step stay. After a full layout, stored routes of derived lines that got no new route are dropped.
- */
 export function applyRoutes(
   styles: EdgeStyles, edges: CanvasEdge[], result: Pick<LayoutResult, 'routes' | 'moved'>, full: boolean,
 ): EdgeStyles {

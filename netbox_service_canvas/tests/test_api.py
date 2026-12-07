@@ -7,7 +7,7 @@ from rest_framework import status
 from circuits.models import Circuit, CircuitType, Provider
 from core.models import ObjectChange
 from extras.models import Tag
-from dcim.models import Cable, Interface, Site
+from dcim.models import Cable, FrontPort, Interface, PortMapping, RearPort, Site
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, VRF, IPAddress, Prefix
 from users.models import ObjectPermission
@@ -621,6 +621,31 @@ class CanvasCablesAPITest(APITestCase):
         self.assertEqual(len(cables[0]['cable_ids']), 2)
         self.assertFalse(cables[0]['patched'])
 
+    def test_graph_cable_ports_and_colour(self):
+        # Every port pair carries the port ids and the cable at each end (for editing in the editor), plus the colour
+        Cable.objects.filter(pk__in=Cable.objects.values('pk')).update(color='ff0000')
+        self.grant_view()
+        response = self.client.get(self.url(), **self.header)
+        link = response.data['edges']['cables'][0]
+        self.assertEqual(link['color'], 'ff0000')
+        self.assertEqual(len(link['ports']), 2)
+        for pair, names in zip(link['ports'], link['interfaces']):
+            self.assertEqual([pair['a']['name'], pair['b']['name']], names)
+            for end in ('a', 'b'):
+                iface = Interface.objects.get(pk=pair[end]['id'])
+                self.assertEqual(pair[end]['type'], 'dcim.interface')
+                self.assertEqual(pair[end]['cable'], iface.cable_id)
+                self.assertEqual(pair[end]['device'], f'dcim.device:{iface.device_id}')
+            self.assertEqual(pair['a']['device'], link['source'])
+
+    def test_graph_cable_colour_empty_when_mixed(self):
+        cable = Cable.objects.first()
+        cable.color = '00ff00'
+        cable.save()
+        self.grant_view()
+        response = self.client.get(self.url(), **self.header)
+        self.assertEqual(response.data['edges']['cables'][0]['color'], '')
+
     def test_cables_hidden_without_interface_permission(self):
         self.add_permissions(
             'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection', 'dcim.view_device',
@@ -634,6 +659,78 @@ class CanvasCablesAPITest(APITestCase):
         response = self.client.get(self.url('missing'), **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
         self.assertIn(f"dcim.device:{self.o['device2'].pk}", response.data['objects'])
+
+
+class CanvasPatchPanelAPITest(APITestCase):
+    """
+    A link through a patch panel: one link between the end devices, or two links when the patch panel is on the canvas.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.server = create_test_device('Server')
+        cls.switch = create_test_device('Switch')
+        cls.panel = create_test_device('Patch panel')
+        eth0 = Interface.objects.create(device=cls.server, name='eth0', type='1000base-t')
+        port5 = Interface.objects.create(device=cls.switch, name='port5', type='1000base-t')
+        rear = RearPort.objects.create(device=cls.panel, name='rear1', type='8p8c')
+        front = FrontPort.objects.create(device=cls.panel, name='front1', type='8p8c')
+        PortMapping.objects.create(
+            device=cls.panel, front_port=front, front_port_position=1, rear_port=rear, rear_port_position=1,
+        )
+        cls.cable_server = Cable(a_terminations=[eth0], b_terminations=[front], color='0000ff')
+        cls.cable_server.save()
+        cls.cable_switch = Cable(a_terminations=[rear], b_terminations=[port5], color='0000ff')
+        cls.cable_switch.save()
+        cls.canvas = Canvas.objects.create(name='Patch')
+        for obj in (cls.server, cls.switch):
+            CanvasNode.objects.create(canvas=cls.canvas, object=obj, x=0, y=0)
+
+    def url(self):
+        return reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': self.canvas.pk})
+
+    def cables(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'dcim.view_interface', 'dcim.view_frontport', 'dcim.view_rearport',
+        )
+        response = self.client.get(self.url(), **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data['edges']['cables']
+
+    def key(self, device):
+        return f'dcim.device:{device.pk}'
+
+    def test_patch_panel_not_on_canvas_gives_one_patched_link(self):
+        cables = self.cables()
+        self.assertEqual(len(cables), 1)
+        self.assertEqual({cables[0]['source'], cables[0]['target']}, {self.key(self.server), self.key(self.switch)})
+        self.assertEqual(sorted(cables[0]['interfaces'][0]), ['eth0', 'port5'])
+        self.assertTrue(cables[0]['patched'])
+        self.assertEqual(sorted(cables[0]['cable_ids']), sorted([self.cable_server.pk, self.cable_switch.pk]))
+        self.assertEqual(cables[0]['color'], '0000ff')
+        # each end names the cable plugged into that port
+        ends = {p['name']: p['cable'] for pair in cables[0]['ports'] for p in (pair['a'], pair['b'])}
+        self.assertEqual(ends, {'eth0': self.cable_server.pk, 'port5': self.cable_switch.pk})
+
+    def test_patch_panel_on_canvas_splits_the_link(self):
+        CanvasNode.objects.create(canvas=self.canvas, object=self.panel, x=0, y=0)
+        cables = self.cables()
+        pairs = {frozenset((c['source'], c['target'])): c for c in cables}
+        self.assertEqual(set(pairs), {
+            frozenset((self.key(self.server), self.key(self.panel))),
+            frozenset((self.key(self.panel), self.key(self.switch))),
+        })
+        to_server = pairs[frozenset((self.key(self.server), self.key(self.panel)))]
+        self.assertEqual(sorted(to_server['interfaces'][0]), ['eth0', 'front1'])
+        self.assertEqual(to_server['cable_ids'], [self.cable_server.pk])
+        self.assertFalse(to_server['patched'])
+        to_switch = pairs[frozenset((self.key(self.panel), self.key(self.switch)))]
+        self.assertEqual(sorted(to_switch['interfaces'][0]), ['port5', 'rear1'])
+        self.assertEqual(to_switch['cable_ids'], [self.cable_switch.pk])
+        types = {p['name']: p['type'] for c in cables for pair in c['ports'] for p in (pair['a'], pair['b'])}
+        self.assertEqual(types['front1'], 'dcim.frontport')
+        self.assertEqual(types['rear1'], 'dcim.rearport')
 
 
 class ReorderHopsAPITest(APITestCase):
