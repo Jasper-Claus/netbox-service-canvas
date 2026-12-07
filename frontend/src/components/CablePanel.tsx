@@ -80,7 +80,7 @@ function PortSelect({ end, onSwap, disabled }: {
  * device, and the fields of each cable (label, type, status, colour, length), written straight to NetBox.
  */
 export function CablePanel({ cable, describe, onClose, onChanged }: Props) {
-  const { api, perms, readOnly, notify, netboxBase } = useEditor();
+  const { api, perms, readOnly, notify } = useEditor();
   const canChange = !readOnly && !!perms.change_cable;
   const [records, setRecords] = useState<CableRecord[] | null>(null);
   const [forms, setForms] = useState<Record<number, CableForm>>({});
@@ -202,7 +202,7 @@ export function CablePanel({ cable, describe, onClose, onChanged }: Props) {
             <fieldset key={c.id} className="nsc-cable-fields mt-3" disabled={!canChange || busy}>
               <div className="d-flex align-items-center justify-content-between mb-1">
                 <span className="small fw-bold">{t('Cable #{id}', { id: c.id })}</span>
-                <a className="small" href={safeHref(`${netboxBase}dcim/cables/${c.id}/`)} target="_blank" rel="noreferrer">
+                <a className="small" href={safeHref(c.display_url)} target="_blank" rel="noreferrer">
                   {t('Open in NetBox')} <i className="mdi mdi-open-in-new" />
                 </a>
               </div>

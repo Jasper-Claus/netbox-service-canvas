@@ -40,6 +40,8 @@ export interface CableRecord {
   a_terminations: Termination[];
   b_terminations: Termination[];
   url?: string;
+  /** The cable's page in NetBox (REST API, NetBox 4.1+). */
+  display_url?: string;
 }
 
 /** Value of a NetBox choice field, which the API returns as {value, label} (or as plain value in writes). */
