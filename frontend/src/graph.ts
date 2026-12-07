@@ -77,10 +77,13 @@ export type FlowEdgeData =
   | ({ kind: 'in_cluster'; inCluster: InCluster } & DerivedRoute)
   | { kind: 'portal'; portal: Portal; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
   | ({ kind: 'cable'; cable: Cable } & DerivedRoute);
-export type CanvasEdge = Edge<FlowEdgeData>;
+export type CanvasEdge = Edge<FlowEdgeData & Faded>;
 
 /** Route of a derived line (cable, "runs on", "part of", "member of") stored by the auto layout; none = facing sides. */
 export type DerivedRoute = { points?: Point[]; from?: Side; to?: Side };
+
+/** Display only: the line is faded (hover highlight or impact view), so are its labels drawn outside the SVG. */
+export type Faded = { faded?: boolean };
 
 /** Style keys of derived lines in Canvas.edge_styles are their edge ids ("cable:1-2", "runs_on:ipam.service:3", …). */
 export const DERIVED_STYLE_KEY = /^(cable|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$/;

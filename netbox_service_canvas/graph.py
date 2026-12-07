@@ -330,7 +330,10 @@ def fetch_objects(user, keys_by_label):
         elif label == CIRCUIT:
             qs = qs.select_related("provider", "type")
         elif label == CLUSTER:
-            qs = qs.select_related("type", "group").annotate(
+            qs = qs.select_related("type", "group")
+            if hasattr(Cluster, "scope_type"):  # NetBox 4.2+: generic scope (site, location, region, …)
+                qs = qs.prefetch_related("scope")
+            qs = qs.annotate(
                 host_count=Count("devices", distinct=True),
                 vm_count=Count("virtual_machines", distinct=True),
             )
@@ -848,8 +851,18 @@ def cluster_edges(descriptors, present):
         # A VM pinned to a host on the canvas is drawn on that host only
         if cluster_key in present and not (host_key and host_key in present):
             edges.append({"id": f"in_cluster:{key}", "source": key, "target": cluster_key})
+    # Many inventories (VMware/Proxmox syncs) pin VMs to hosts but leave Device.cluster empty: a host on the canvas that
+    # a VM of the cluster is pinned to counts as a host of that cluster too
+    for key in sorted(present):
+        desc = descriptors.get(key) or {}
+        host_key = desc.get("host_key")
+        cluster_key = desc.get("cluster_key")
+        if desc.get("type") == "virtualmachine" and cluster_key and host_key in present:
+            hosts = members[cluster_key]["hosts"]
+            if host_key not in hosts:
+                hosts.append(host_key)
     clusters = [
-        {"key": cluster_key, "present": cluster_key in present, **m}
+        {"key": cluster_key, "present": cluster_key in present, **m, "hosts": sorted(m["hosts"])}
         for cluster_key, m in sorted(members.items())
         if m["vms"]
     ]

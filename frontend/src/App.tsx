@@ -432,7 +432,11 @@ function Editor({ config }: { config: EditorConfig }) {
           : e.data?.kind === 'cable'
             ? down(e.source) && down(e.target)
             : failed.has(e.source) && failed.has(e.target);
-        edge = { ...edge, className: `${edge.className ?? ''} ${hit ? 'nsc-edge-impact' : 'nsc-edge-dim'}` };
+        edge = {
+          ...edge,
+          className: `${edge.className ?? ''} ${hit ? 'nsc-edge-impact' : 'nsc-edge-dim'}`,
+          data: hit || !edge.data ? edge.data : { ...edge.data, faded: true },
+        };
       }
       return edge;
     });
@@ -458,10 +462,15 @@ function Editor({ config }: { config: EditorConfig }) {
   const shownEdges = useMemo(() => {
     if (!hoverNode || impact) return edges;
     if (!edges.some((e) => e.source === hoverNode || e.target === hoverNode)) return edges;
-    return edges.map((e) => ({
-      ...e,
-      className: `${e.className ?? ''} ${e.source === hoverNode || e.target === hoverNode ? 'nsc-edge-focus' : 'nsc-edge-faded'}`,
-    }));
+    return edges.map((e) => {
+      const focus = e.source === hoverNode || e.target === hoverNode;
+      return {
+        ...e,
+        className: `${e.className ?? ''} ${focus ? 'nsc-edge-focus' : 'nsc-edge-faded'}`,
+        // Port names at cable ends are drawn outside the edge's SVG group and fade separately
+        data: focus || !e.data ? e.data : { ...e.data, faded: true },
+      };
+    });
   }, [edges, hoverNode, impact]);
 
   /** Nodes as rendered: impact highlight and per-type draggability are derived, not stored. */

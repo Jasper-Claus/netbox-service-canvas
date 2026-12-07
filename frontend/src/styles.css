@@ -1027,6 +1027,9 @@
 .nsc-root .nsc-edge-dim {
   opacity: 0.2;
 }
+.nsc-root .nsc-label-faded {
+  opacity: 0.15;
+}
 .nsc-root .nsc-impact-chip {
   display: inline-flex;
   align-items: center;

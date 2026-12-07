@@ -386,7 +386,7 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
             .map(([end, text, line]) => {
               const at = pointAtDistance(line, 30);
               return (
-                <div key={end} className="nsc-port-label nodrag nopan" style={{ transform: `translate(${at.x}px, ${at.y}px) translate(-50%, -110%)` }}
+                <div key={end} className={`nsc-port-label nodrag nopan${(data as { faded?: boolean } | undefined)?.faded ? ' nsc-label-faded' : ''}`} style={{ transform: `translate(${at.x}px, ${at.y}px) translate(-50%, -110%)` }}
                   title={cable.interfaces.map((p) => `${p[0]} ↔ ${p[1]}`).join('\n')}>
                   {text}
                 </div>

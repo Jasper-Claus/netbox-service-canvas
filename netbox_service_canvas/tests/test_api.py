@@ -977,6 +977,16 @@ class ClusterGraphAPITest(APITestCase):
         self.assertEqual(data['edges']['clusters'][0]['floating'], [])
         self.assertEqual(data['edges']['clusters'][0]['vms'], [self.vm])
 
+    def test_hosts_from_pinned_vms(self):
+        """Without Device.cluster, a host that a VM of the cluster is pinned to counts as a host of the cluster."""
+        self.grant_view()
+        type(self.o['device1']).objects.update(cluster=None)
+        vm2 = VirtualMachine.objects.create(name='VM pinned', cluster=self.cluster, device=self.o['device2'])
+        data = self.graph(self.o['device2'], self.o['vm1'], vm2)
+        cluster = data['edges']['clusters'][0]
+        self.assertEqual(cluster['hosts'], [self.h2])
+        self.assertEqual(cluster['floating'], [self.vm])
+
     def test_collapsed_group_in_layout(self):
         self.add_permissions(
             'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
