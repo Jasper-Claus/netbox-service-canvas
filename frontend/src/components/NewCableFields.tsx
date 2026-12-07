@@ -59,7 +59,7 @@ export function NewCableFields({ source, target, value, onChange }: {
         <div className="col-6">
           <label className="form-label" htmlFor="nsc-cable-type">{t('Type')}</label>
           <select id="nsc-cable-type" className="form-select" value={value.type ?? ''} onChange={(e) => set({ type: e.target.value })}>
-            {CABLE_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {CABLE_TYPES.map(([v, l]) => <option key={v} value={v}>{v ? l : t('Type: not set')}</option>)}
           </select>
         </div>
         <div className="col-6">

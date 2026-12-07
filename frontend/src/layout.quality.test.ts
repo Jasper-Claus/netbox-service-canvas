@@ -542,6 +542,30 @@ describe('auto layout quality (Testlabor fixture)', () => {
     expect(right.result.nodes.length).toBe(down.result.nodes.length);
   });
 
+  it('keeps objects in a group they were only drawn into (a group without members around them)', async () => {
+    // a second group drawn around wireguard and unbound, which are not its members
+    const nodes = fixtureNodes();
+    const boxes = absolute(nodes);
+    const around = ['wireguard', 'unbound'].map((name) => boxes.get(k(name))!);
+    const x = Math.min(...around.map((b) => b.x)) - 20;
+    const y = Math.min(...around.map((b) => b.y)) - 40;
+    const drawn: CanvasNode = {
+      id: groupNodeId('edge'), type: 'group', position: { x, y },
+      width: Math.max(...around.map((b) => b.x + b.width)) + 20 - x, height: Math.max(...around.map((b) => b.y + b.height)) + 20 - y,
+      data: { kind: 'group', clientKey: 'edge', dbId: 5, name: 'Edge', color: '607d8b' },
+    };
+    const inside = nodes.filter((n) => n.type === 'object' && !n.parentId).filter((n) => {
+      const b = boxes.get(n.id)!;
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      return cx >= x && cx <= x + drawn.width! && cy >= y && cy <= y + drawn.height!;
+    }).map((n) => n.id);
+    expect(inside).toEqual(expect.arrayContaining([k('wireguard'), k('unbound')]));
+    const result = await autoLayout([drawn, ...nodes], fixtureEdges(), 10, { direction: 'DOWN' });
+    for (const id of inside) expect(result.nodes.find((n) => n.id === id)!.parentId, id).toBe(drawn.id);
+    expect(checkNoOverlap(result.nodes)).toEqual([]);
+  });
+
   it('leaves an empty canvas alone', async () => {
     const result = await autoLayout([], [], 10);
     expect(result.nodes).toEqual([]);

@@ -1149,6 +1149,27 @@ function Editor({ config }: { config: EditorConfig }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [layoutEditable, history]);
 
+  // Escape closes the topmost side panel: the selection (connection, cable, object), then the connection list. Not
+  // while typing or while a dialog is open (dialogs close themselves on Escape).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.querySelector('.nsc-modal-backdrop')) return;
+      if (selectedFlowId !== null || selectedCableId !== null || selectedNodeKey !== null) {
+        setSelectedFlowId(null);
+        setSelectedCableId(null);
+        setSelectedNodeKey(null);
+      } else if (connectionsOpen) {
+        setConnectionsOpen(false);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedFlowId, selectedCableId, selectedNodeKey, connectionsOpen]);
+
   const removeFromCanvas = useCallback((key: string) => {
     setNodes((ns) => ns.filter((n) => n.id !== key));
     setSelectedNodeKey(null);
@@ -1402,6 +1423,7 @@ function Editor({ config }: { config: EditorConfig }) {
               }}
               onClose={() => setConnectionsOpen(false)}
               onChanged={() => void refreshGraph()}
+              hidden={!!(selectedFlow || selectedCable || selectedNodeDesc)}
             />
           )}
           {!preview && selectedCable && !selectedFlow && (

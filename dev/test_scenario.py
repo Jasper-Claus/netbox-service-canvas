@@ -54,7 +54,11 @@ def service(parent, name, port, protocol='tcp'):
     parent_ct = ContentType.objects.get_for_model(parent)
     obj = Service.objects.filter(name=name, parent_object_type=parent_ct, parent_object_id=parent.pk).first()
     if obj is None:
-        obj = Service(parent=parent, name=name, protocol=protocol, ports=[port])
+        # NetBox 4.7 stores "protocol/port" strings in port_mappings; older versions protocol and ports
+        if any(f.name == 'port_mappings' for f in Service._meta.get_fields()):
+            obj = Service(parent=parent, name=name, port_mappings=[f'{protocol}/{port}'])
+        else:
+            obj = Service(parent=parent, name=name, protocol=protocol, ports=[port])
         obj.save()
     return obj
 

@@ -15,6 +15,11 @@ interface Props {
   onClose: () => void;
   /** Called after connections were changed or deleted in NetBox. */
   onChanged: () => void;
+  /**
+   * Covered by a detail panel (a connection, cable or object is selected): the list stays mounted with its filters and
+   * ticks, and shows again when that panel closes – one side panel at a time, so the canvas keeps its room.
+   */
+  hidden?: boolean;
 }
 
 const EMPTY_CHANGE: Record<(typeof BULK_FIELDS)[number], string> = { status: '', protocol: '', kind: '', redundancy_group: '' };
@@ -23,7 +28,7 @@ const EMPTY_CHANGE: Record<(typeof BULK_FIELDS)[number], string> = { status: '',
  * All connections of the canvas in one list: search and filter, click to show one on the canvas, tick several to
  * change status, protocol, kind, redundancy group or line colour at once, or to delete them.
  */
-export function ConnectionList({ flows, describe, selectedFlowId, onSelect, onClose, onChanged }: Props) {
+export function ConnectionList({ flows, describe, selectedFlowId, onSelect, onClose, onChanged, hidden }: Props) {
   const { api, perms, readOnly, notify, protocols, edgesEditable, setEdgeStyle } = useEditor();
   const [filter, setFilter] = useState<FlowFilter>({});
   const [ticked, setTicked] = useState<Set<number>>(new Set());
@@ -91,7 +96,7 @@ export function ConnectionList({ flows, describe, selectedFlowId, onSelect, onCl
   const hasChange = Object.values(change).some(Boolean) || clearGroup;
 
   return (
-    <aside className="nsc-panel">
+    <aside className="nsc-panel" hidden={hidden}>
       <div className="nsc-panel-head">
         <h6 className="mb-0"><i className="mdi mdi-transit-connection-variant" /> {t('Connections ({count})', { count: flows.length })}</h6>
         <button type="button" className="btn-close" aria-label={t('Close')} onClick={onClose} />

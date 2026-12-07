@@ -219,7 +219,7 @@ export function CablePanel({ cable, describe, onClose, onChanged }: Props) {
                 <div className="col-6">
                   <select className="form-select form-select-sm" value={f.type} aria-label={t('Type')}
                     onChange={(e) => setField(c.id, 'type', e.target.value)}>
-                    {types.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    {types.map(([v, l]) => <option key={v} value={v}>{v ? l : t('Type: not set')}</option>)}
                   </select>
                 </div>
                 <div className="col-6 d-flex gap-1">

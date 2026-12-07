@@ -32,6 +32,10 @@ migrations.
   `dot`) and the one with the fewest crossing lines wins – deterministic, the same result on every run.
 - **Hover highlight**: rest the mouse on an object and its lines are drawn stronger, all others fade (not during the
   impact view, which has its own highlight).
+- **Groups drawn around objects keep them**: a group without members that lies around objects (drawn over them, but
+  they were never moved into it) takes them in on a full auto layout, instead of ending up as an empty box below the
+  drawing.
+- **Escape** closes the open side panel (selection first, then the connection list).
 - **Edit cables on the canvas**: click a cable for the cable panel – every port pair with a select to plug the cable
   into another port of the same device (ports with another cable are disabled), and label, type, status, colour and
   length of each cable, saved to NetBox. Bend points and sides are dragged like on a connection line. The cable colour
@@ -52,6 +56,11 @@ migrations.
   at once (one request per connection, failures are listed), to set the line colour or to delete them.
 
 ### Changed
+- One side panel at a time: selecting a connection, cable or object while the connection list is open covers the
+  list (filters and ticks are kept); closing the panel shows the list again, so the canvas keeps its room.
+- Connection list: the filters wrap to two per row instead of being cut off ("All prot…").
+- Cable panel and *Draw a cable*: an empty cable type reads "Type: not set" instead of "—".
+- Dev scripts (`dev/demo_data.py`, `dev/test_scenario.py`) also run on NetBox 4.7 (services use `port_mappings`).
 - Auto layout keeps hand-drawn bends of lines whose ends did not move (before, all bends were dropped).
 - Notes are no longer covered by boxes after an auto layout: a covered note moves below the drawing.
 - `Canvas.edge_styles` also accepts the ids of derived edges (`cable:…`, `runs_on:…`, `part_of:…`, `member_of:…`,

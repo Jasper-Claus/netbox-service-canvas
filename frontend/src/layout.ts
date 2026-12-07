@@ -280,9 +280,40 @@ export async function autoLayout(
   return { ...result, moved };
 }
 
+/**
+ * A group without members that is drawn around objects (they lie inside it, but were never moved into it) keeps them:
+ * what looks like belonging together stays together, instead of an empty box below the drawing.
+ */
+function adoptIntoEmptyGroups(nodes: CanvasNode[]): CanvasNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const empty = nodes.filter((g) => isGroupNode(g) && !nodes.some((n) => n.parentId === g.id));
+  if (!empty.length) return nodes;
+  const boxes = new Map(empty.map((g) => [g.id, boxOf(g, byId)]));
+  const adopted = new Map<string, string>();
+  for (const n of nodes) {
+    if (!isObjectNode(n) || n.parentId) continue;
+    const b = boxOf(n, byId);
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    const inside = empty.filter((g) => {
+      const gb = boxes.get(g.id)!;
+      return cx >= gb.x && cx <= gb.x + gb.width && cy >= gb.y && cy <= gb.y + gb.height;
+    }).sort((a, c) => boxes.get(a.id)!.width * boxes.get(a.id)!.height - boxes.get(c.id)!.width * boxes.get(c.id)!.height);
+    if (inside.length) adopted.set(n.id, inside[0].id);
+  }
+  if (!adopted.size) return nodes;
+  return nodes.map((n) => {
+    const gid = adopted.get(n.id);
+    if (!gid) return n;
+    const gb = boxes.get(gid)!;
+    return { ...n, parentId: gid, position: { x: n.position.x - gb.x, y: n.position.y - gb.y } } as CanvasNode;
+  });
+}
+
 function layoutAll(
-  nodes: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection,
+  original: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection,
 ): Omit<LayoutResult, 'moved'> {
+  const nodes = adoptIntoEmptyGroups(original);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const objects = nodes.filter(isObjectNode);
   /** Groups around an object, outermost first. */

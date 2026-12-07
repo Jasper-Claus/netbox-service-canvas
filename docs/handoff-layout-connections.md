@@ -104,13 +104,21 @@ Jetzt: Elternteile **innerhalb** der Gruppe zählen nicht, Gruppen sind Blöcke,
 Fixture: Spalten 52 → 37, Zeilen 52 → 44 (ELK v0.8.0: 44). Rest sind überwiegend Schleifen zwischen Services
 derselben Spalte (fest durch „eine Spalte je Typ“). Hover-Hervorhebung als UX-Hilfe eingebaut.
 
-## 5. Offen / Ideen
+## 5. Im Browser geprüft (NetBox 4.7.6 lokal, Playwright, `dev/test_scenario.py`)
+
+- Auto-Layout Spalten/Zeilen im Editor, leere Gruppe „Internet-Zugang“ übernimmt ihre Objekte.
+- Hover-Hervorhebung, Esc, Verbindungsliste (Filter, Bulk-Status → in NetBox gespeichert), Reconnect-Griffe sichtbar.
+- Kabel-Panel: Port-Tausch pve2 eth0 ↔ switch port3 → port5, in NetBox gespeichert, Hinweis angezeigt.
+- Nicht geklickt: Kabel neu anlegen über den Verbinden-Dialog, Reconnect per Ziehen bis zum Speichern, Kabel-Knicke
+  speichern.
+
+## 6. Offen / Ideen
 
 - Seltene Gruppen (z. B. VM + Apps, Host außerhalb) werden „detached“; deren Nicht-Mitglieds-Services liegen dann
   als Wurzeln nebeneinander statt gestapelt.
 - Port-Labels an Kabelenden (eigener DOM-Layer) blenden bei der Hover-Hervorhebung nicht mit aus.
 
-## 6. Prüfen
+## 7. Prüfen
 
 ```bash
 git checkout feature/layout-connections
@@ -137,7 +145,7 @@ Testlabor (Jasper, netbox-docker auf `rick`): `plugin_requirements.txt` enthält
 `netbox-service-canvas @ https://github.com/Jasper-Claus/netbox-service-canvas/archive/refs/heads/feature/layout-connections.tar.gz`
 (kein `git` im Image), dann `docker compose build --no-cache netbox && docker compose up -d`.
 
-## 7. Regeln
+## 8. Regeln
 
 - Nur auf `feature/layout-connections` committen und pushen; kein Merge nach `main`, kein Tag/Release, Version bleibt
   0.8.0 (Release 0.9.0 macht Jasper nach dem Testlabor).

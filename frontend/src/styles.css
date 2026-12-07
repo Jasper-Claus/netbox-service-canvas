@@ -290,6 +290,9 @@
 }
 
 /* Edge panel */
+.nsc-root .nsc-panel[hidden] {
+  display: none;
+}
 .nsc-root .nsc-panel {
   display: flex;
   flex-direction: column;
@@ -1250,7 +1253,8 @@
 /* Connection list */
 .nsc-root .nsc-conn-filters {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  /* two per row in the narrow panel, so "All protocols" is not cut off */
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
   gap: 0.25rem;
 }
 .nsc-root .nsc-conn-list {
