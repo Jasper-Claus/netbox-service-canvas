@@ -5,10 +5,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Planned as 0.9.0: a tidier auto layout and better connection management. NetBox 4.5 to 4.7 stay supported. No new
-migrations.
+Planned as 0.9.0: a tidier auto layout, better connection management and virtualization clusters (VM → host →
+cluster, [#20](https://github.com/Jasper-Claus/netbox-service-canvas/issues/20)). NetBox 4.5 to 4.7 stay supported.
+One new migration (`0013`: clusters as canvas nodes, `CanvasGroup.collapsed`).
 
 ### Added
+- **Clusters (VMware, Proxmox, …) on the canvas** ([#20](https://github.com/Jasper-Claus/netbox-service-canvas/issues/20)):
+  a virtualization cluster is a node type of its own (sidebar *Clusters*). Its hosts (`Device.cluster`) and VMs
+  (`VirtualMachine.cluster`) are linked by derived "in cluster" lines; a VM pinned to a host on the canvas is linked to
+  that host only. The canvas assistant adds the clusters of the VMs it places.
+- **Impact analysis follows VM → host → cluster** without drawing anything by hand:
+  a VM pinned to a host fails with that host (as before); a VM that only has a cluster keeps running while one host of
+  its cluster on the canvas is left and is shown as **degraded** (new colour, with the services and applications on
+  it), and fails once all hosts are down (unreachable when the rest is only unreachable). A failed cluster takes all
+  its VMs down, not its hosts. Works also when the cluster itself is not on the canvas.
+- **Collapsible groups**: the arrow in a group's title collapses it into a compact box showing how many objects it
+  hides and – during an impact analysis – the worst impact among them, so a cluster with hundreds of VMs stays
+  readable. Stored per group (`collapsed`, layout API, REST API and YAML); size, positions and members are kept, so
+  expanding restores the drawing. Viewers can collapse and expand too (not saved for them).
 - **Auto layout like a flowchart**: one column per object type – network devices (router/switch icon or cabled to
   two or more devices; the switch next to the hosts, the router further out), prefixes and VLANs, hosts, VMs,
   services, applications – and one band of rows per host: its VMs right of it, the services of each VM right of that

@@ -12,7 +12,7 @@ from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, VRF, IPAddress, Prefix
 from users.models import ObjectPermission
 from utilities.testing import APITestCase, APIViewTestCases
-from virtualization.models import VirtualMachine, VMInterface
+from virtualization.models import Cluster, ClusterType, VirtualMachine, VMInterface
 
 from ..models import (
     Application,
@@ -905,6 +905,101 @@ class VirtualMachineHostGraphAPITest(APITestCase):
         self.grant_view()
         data = self.get(self.canvas_with(self.o['vm1']), 'missing')
         self.assertEqual(set(data['objects']), {self.device, f"ipam.service:{self.o['prometheus'].pk}"})
+
+
+class ClusterGraphAPITest(APITestCase):
+    """
+    Clusters on a canvas (#20): "in cluster" lines from Device.cluster and VirtualMachine.cluster, and the cluster
+    memberships the impact analysis uses (hosts as a redundancy group for VMs not pinned to a host).
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cluster_type = ClusterType.objects.create(name='vSphere', slug='vsphere')
+        cls.cluster = Cluster.objects.create(name='VMware A', type=cluster_type)
+        # Bypasses the clean() checks (site of the cluster), irrelevant here
+        Device = type(cls.o['device1'])
+        Device.objects.filter(pk__in=[cls.o['device1'].pk, cls.o['device2'].pk]).update(cluster=cls.cluster)
+        VirtualMachine.objects.filter(pk=cls.o['vm1'].pk).update(cluster=cls.cluster, device=None)
+        cls.vm = f"virtualization.virtualmachine:{cls.o['vm1'].pk}"
+        cls.h1 = f"dcim.device:{cls.o['device1'].pk}"
+        cls.h2 = f"dcim.device:{cls.o['device2'].pk}"
+        cls.cl = f"virtualization.cluster:{cls.cluster.pk}"
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine',
+            'virtualization.view_cluster',
+        )
+
+    def graph(self, *objects):
+        canvas = Canvas.objects.create(name=f'Canvas {Canvas.objects.count() + 1}')
+        for obj in objects:
+            CanvasNode.objects.create(canvas=canvas, object=obj, x=0, y=0)
+        url = reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def test_cluster_node_and_lines(self):
+        self.grant_view()
+        data = self.graph(self.cluster, self.o['device1'], self.o['device2'], self.o['vm1'])
+        desc = data['objects'][self.cl]
+        self.assertEqual(desc['type'], 'cluster')
+        self.assertEqual(desc['cluster']['host_count'], 2)
+        self.assertEqual(data['objects'][self.vm]['cluster_key'], self.cl)
+        self.assertEqual(data['objects'][self.h1]['cluster_key'], self.cl)
+        self.assertEqual(
+            sorted(e['id'] for e in data['edges']['in_cluster']),
+            sorted(f'in_cluster:{k}' for k in (self.h1, self.h2, self.vm)),
+        )
+        self.assertEqual(data['edges']['clusters'], [{
+            'key': self.cl, 'present': True, 'hosts': sorted([self.h1, self.h2]), 'vms': [self.vm],
+            'floating': [self.vm],
+        }])
+
+    def test_memberships_without_cluster_node(self):
+        """The impact analysis needs the hosts of a VM's cluster even when the cluster itself is not drawn."""
+        self.grant_view()
+        data = self.graph(self.o['device1'], self.o['device2'], self.o['vm1'])
+        self.assertEqual(data['edges']['in_cluster'], [])
+        self.assertEqual(data['edges']['clusters'][0]['present'], False)
+        self.assertEqual(data['edges']['clusters'][0]['floating'], [self.vm])
+
+    def test_pinned_vm_is_drawn_on_its_host(self):
+        self.grant_view()
+        VirtualMachine.objects.filter(pk=self.o['vm1'].pk).update(device=self.o['device1'])
+        data = self.graph(self.cluster, self.o['device1'], self.o['vm1'])
+        ids = {e['id'] for e in data['edges']['in_cluster']}
+        self.assertNotIn(f'in_cluster:{self.vm}', ids)
+        self.assertEqual(data['edges']['clusters'][0]['floating'], [])
+        self.assertEqual(data['edges']['clusters'][0]['vms'], [self.vm])
+
+    def test_collapsed_group_in_layout(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
+            'netbox_service_canvas.view_canvasgroup', 'netbox_service_canvas.change_canvasgroup',
+            'netbox_service_canvas.add_canvasgroup',
+        )
+        canvas = Canvas.objects.create(name='Collapse')
+        group = CanvasGroup.objects.create(canvas=canvas, name='VMware A', x=0, y=0, width=400, height=300)
+        url = reverse(f'{NAMESPACE}-api:canvas-layout', kwargs={'pk': canvas.pk})
+        payload = {'groups': [{'id': group.pk, 'name': 'VMware A', 'x': 0, 'y': 0, 'width': 400, 'height': 300,
+                               'collapsed': True}]}
+        response = self.client.put(url, payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        group.refresh_from_db()
+        self.assertTrue(group.collapsed)
+        response = self.client.get(url, **self.header)
+        self.assertTrue(response.data['groups'][0]['collapsed'])
+        # Not sending the flag leaves it unchanged
+        payload['groups'][0].pop('collapsed')
+        payload['groups'][0]['x'] = 100
+        self.client.put(url, payload, format='json', **self.header)
+        group.refresh_from_db()
+        self.assertTrue(group.collapsed)
 
 
 class NetworkGraphAPITest(APITestCase):
