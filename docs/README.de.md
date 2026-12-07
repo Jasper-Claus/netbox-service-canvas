@@ -229,6 +229,8 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - Protokolle umfassen SIP und MGCP, die Liste lässt sich über NetBox' `FIELD_CHOICES` erweitern.
 - **„Läuft auf“ aus NetBox**: Services hängen an ihrem Device oder ihrer VM, eine VM mit fest zugeordnetem Device
   läuft auf diesem. Nichts muss doppelt eingetragen werden.
+- **Cluster** (VMware, Proxmox, …) als Knoten: Hosts und VMs werden aus NetBox mit ihrem Cluster verbunden
+  (`Device.cluster`, `VirtualMachine.cluster`).
 - **Service-Vorlagen**: Der Dialog *Neuer Service* bietet rund 60 gängige Services an (Traefik, nginx, PostgreSQL,
   Grafana, Home Assistant, WireGuard, …). Ein Klick füllt Name, Protokoll, Ports und eine Application mit passendem
   Icon aus.
@@ -240,13 +242,22 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 
 ### Canvas zeichnen
 
-- **Canvas-Assistent**: Standort, Cluster oder Tag wählen, und die Canvas wird aus NetBox aufgebaut: Hosts, VMs,
+- **Auto-Layout wie ein Flussdiagramm**: eine Spalte pro Typ (Netz → Host → VM → Service → Application) und ein Band
+  pro Host, als *Spalten* oder *Zeilen*, mit rechtwinkligen Linien durch die Lücken, Gruppen, die sich nie
+  überlappen, und möglichst wenig Kreuzungen. *Nur die Auswahl* ordnet nur die markierten Objekte an.
+- **Einklappbare Gruppen**: eine Gruppe (zum Beispiel ein Cluster mit Hunderten VMs) zu einem kompakten Kasten
+  einklappen, der zeigt, wie viele Objekte er verbirgt, und bei einer Impact-Analyse den schlimmsten Zustand darunter.
+- **Canvas-Assistent**: Standort, Cluster oder Tag wählen, und die Canvas wird aus NetBox aufgebaut: Cluster, Hosts, VMs,
   Services und Applications in Spalten (Host → VM → Service → Application), eine Gruppe pro Standort, mit Platz für
   die Linien. Ideal für die erste Zeichnung; ergänzt nur, was noch nicht auf der Canvas liegt.
 - **Editor**: Drag & Drop aus einer durchsuchbaren Seitenleiste. **Fehlende ergänzen** holt die Services sowie die
   verkabelten Switches und Router zu dem, was schon auf der Canvas liegt. Gruppen, Notizen, automatisches Layout,
   Minimap und automatisches Speichern.
-- **Biegbare, farbige Linien**: die +-Punkte einer ausgewählten Linie ziehen, um sie um andere Knoten herumzuführen,
+- **Verbindungsliste**: alle Verbindungen der Canvas mit Suche und Filtern; Status, Protokoll, Art oder
+  Redundanzgruppe für viele auf einmal ändern. Das Ende einer ausgewählten Verbindung auf ein anderes Objekt ziehen,
+  um sie umzuhängen.
+- **Biegbare, farbige Linien**: die Segment-Griffe einer ausgewählten Linie ziehen (wie in draw.io, ohne Treppen oder
+  Mini-Stufen), um sie um andere Knoten herumzuführen,
   und pro Linie und Canvas eine Farbe wählen. Jeder Kasten hat sechs Andockpunkte; ein Klick darauf macht das
   Linienende dort fest. Linien können gebogen, gerade oder rechtwinklig sein, an einer
   gewählten Seite beginnen und enden, animiert werden und als **Nachrichtenweg** nummeriert werden, den ein Punkt
@@ -258,8 +269,12 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   dazwischen zu verlieren.
 - **Objekt ersetzen**, zum Beispiel nach einem Server-Upgrade: Der Knoten behält seinen Platz, Verbindungen und Hops
   können auf allen Canvases zum neuen Objekt wandern.
-- **Kabel-Ebene**: die in NetBox dokumentierten Kabel werden zwischen Devices gezeichnet, mit den Interface-Namen als
-  Beschriftung. Wege über Patchpanels zählen als eine Verbindung. In der Werkzeugleiste ein- und ausschaltbar.
+- **Kabel-Ebene**: die in NetBox dokumentierten Kabel werden zwischen Devices gezeichnet, mit den Port-Namen an beiden
+  Enden. Wege über Patchpanels zählen als eine Verbindung oder werden am Patchpanel geteilt, wenn es auf der Canvas
+  liegt. In der Werkzeugleiste ein- und ausschaltbar.
+- **Kabel auf der Canvas bearbeiten**: ein Kabel anklicken, um es auf einen anderen Port zu stecken (zum Beispiel
+  Switch-Port tauschen), Label, Typ, Status, Farbe und Länge zu ändern oder ein neues Kabel zwischen zwei Devices zu
+  ziehen. Alles wird in NetBox gespeichert.
 - **Suche** in der Werkzeugleiste: ein Objekt nach Name, Host, IP oder Port finden und hinspringen.
 - **Knoten-Panel**: Details, Verbindungen und Kabel des ausgewählten Objekts, Schnell-Bearbeiten für Services und
   Applications, Links zu den NetBox-Seiten.
@@ -272,7 +287,12 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   - **abhängig betroffen** (orange): alles, was einen davon braucht oder dessen Verbindung über einen ausgefallenen
     Hop läuft,
   - **nicht erreichbar** (gelb): alles hinter einem ausgefallenen Proxy, hinter einem Switch, an dem es als
-    einziges Kabel hing, oder dessen Netze alle ausgefallen sind.
+    einziges Kabel hing, oder dessen Netze alle ausgefallen sind,
+  - **eingeschränkt** (hellgelb): ein Cluster, der einen Teil seiner Hosts verloren hat, und seine VMs ohne festen
+    Host (HA startet sie auf den übrigen Hosts neu), samt dem, was darauf läuft.
+- **VM → Host → Cluster**: Eine VM mit festem Host fällt mit ihm aus; eine VM, die nur einen Cluster hat, fällt aus,
+  sobald alle Hosts ihres Clusters auf der Canvas ausgefallen sind. Ohne Linien von Hand, auch wenn der Cluster selbst
+  nicht auf der Canvas liegt.
 - Sie folgt Verknüpfungen zu anderen Canvases und berücksichtigt Redundanzgruppen.
 - **Mehrere Ausfälle gleichzeitig**: weitere Objekte zu einer laufenden Analyse hinzufügen („Zum Ausfall
   hinzufügen“), zum Beispiel beide Knoten eines Clusters oder einen Switch samt Uplink.

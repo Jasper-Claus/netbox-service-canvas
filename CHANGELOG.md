@@ -5,9 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Planned as 0.9.0: a tidier auto layout, better connection management and virtualization clusters (VM → host →
+## [0.9.0] – 2026-12-07
+
+A tidier auto layout, connections and cables edited right on the canvas, and virtualization clusters (VM → host →
 cluster, [#20](https://github.com/Jasper-Claus/netbox-service-canvas/issues/20)). NetBox 4.5 to 4.7 stay supported.
-One new migration (`0013`: clusters as canvas nodes, `CanvasGroup.collapsed`).
+
+**Upgrade:** one new migration (`0013`: clusters as canvas nodes, `CanvasGroup.collapsed`); `manage.py migrate` runs
+it, no data is changed. Existing canvases keep their layout until you run *Auto layout* again.
 
 ### Added
 - **Clusters (VMware, Proxmox, …) on the canvas** ([#20](https://github.com/Jasper-Claus/netbox-service-canvas/issues/20)):
@@ -76,14 +80,18 @@ One new migration (`0013`: clusters as canvas nodes, `CanvasGroup.collapsed`).
   status and kind; click to show one on the canvas. Tick several to change status, protocol, kind or redundancy group
   at once (one request per connection, failures are listed), to set the line colour or to delete them.
 
+### Fixed
+- Auto layout: groups could overlap each other or objects that are not their members, and notes could end up under
+  boxes (0.8.0, ELK layout). Both no longer happen with the new layout (covered by property tests on 60 random
+  canvases).
+- Auto layout dropped all hand-drawn bends; bends of lines whose ends did not move are now kept.
+
 ### Changed
 - One side panel at a time: selecting a connection, cable or object while the connection list is open covers the
   list (filters and ticks are kept); closing the panel shows the list again, so the canvas keeps its room.
 - Connection list: the filters wrap to two per row instead of being cut off ("All prot…").
 - Cable panel and *Draw a cable*: an empty cable type reads "Type: not set" instead of "—".
 - Dev scripts (`dev/demo_data.py`, `dev/test_scenario.py`) also run on NetBox 4.7 (services use `port_mappings`).
-- Auto layout keeps hand-drawn bends of lines whose ends did not move (before, all bends were dropped).
-- Notes are no longer covered by boxes after an auto layout: a covered note moves below the drawing.
 - `Canvas.edge_styles` also accepts the ids of derived edges (`cable:…`, `runs_on:…`, `part_of:…`, `member_of:…`,
   `resolves_to:…`) to store their routes.
 - Graph API: cables carry `ports` (port ids, port type and the cable at each end) and `color`; the editor config
@@ -304,7 +312,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.1...v0.6.0

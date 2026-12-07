@@ -236,6 +236,8 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - Protocols include SIP and MGCP, and the list can be extended with NetBox's `FIELD_CHOICES`.
 - **"Runs on" from NetBox**: services sit on their device or VM, and a VM pinned to a device runs on it. Nothing has
   to be entered twice.
+- **Clusters** (VMware, Proxmox, …) as nodes: hosts and VMs are linked to their cluster from NetBox
+  (`Device.cluster`, `VirtualMachine.cluster`).
 - **Service templates**: the *New service* dialog offers about 60 common services (Traefik, nginx, PostgreSQL,
   Grafana, Home Assistant, WireGuard, …). One click fills name, protocol, ports and an application with a matching
   icon.
@@ -246,12 +248,20 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 
 ### Draw the canvas
 
-- **Canvas assistant**: pick a site, cluster or tag and the canvas is built from NetBox: hosts, VMs, services and
+- **Auto layout like a flowchart**: one column per type (network → host → VM → service → application) and one band
+  per host, as *Columns* or *Rows*, with right-angled lines routed through the gaps, groups that never overlap and as
+  few crossings as possible. *Only the selection* arranges just the selected objects.
+- **Collapsible groups**: collapse a group (for example a cluster with hundreds of VMs) into a compact box that shows
+  how many objects it hides and, during an impact analysis, the worst impact among them.
+- **Canvas assistant**: pick a site, cluster or tag and the canvas is built from NetBox: clusters, hosts, VMs, services and
   applications in columns (host → VM → service → application), one group per site, with room for the lines. Ideal for
   a first drawing; it only adds what is not on the canvas yet.
 - **Editor**: drag and drop from a searchable sidebar. **Add missing** pulls in the services and the cabled switches
   and routers of what is already on the canvas. Groups, sticky notes, automatic layout, minimap and autosave.
-- **Bendable, colourable lines**: drag the + points of a selected line to route it around other nodes, and pick a
+- **Connection list**: every connection of the canvas with search and filters; change status, protocol, kind or
+  redundancy group of many at once. Drag the end of a selected connection onto another object to reconnect it.
+- **Bendable, colourable lines**: drag the segment handles of a selected line to route it around other nodes (like in
+  draw.io, without stairs or tiny jogs), and pick a
   colour per line and canvas. Every box has six attachment points; click one to fix a line end there. Lines can be curved, straight or drawn as steps, start and end at a chosen side, be
   animated, and be numbered as a **message path** that a dot plays through in order.
 - **Arranging**: resizable nodes, alignment guides while dragging, align and distribute for a selection, and
@@ -260,8 +270,11 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   to the link node, so large maps can be split without losing the lines between them.
 - **Replace an object**, for example after a server upgrade: the node keeps its place, and its connections and hops
   can move to the new object on every canvas.
-- **Physical layer**: the cables documented in NetBox are drawn between devices, with the interface names as label.
-  Paths through patch panels count as one link. Toggle it in the toolbar.
+- **Physical layer**: the cables documented in NetBox are drawn between devices, with the port names at both ends.
+  Paths through patch panels count as one link, or are split at the patch panel when it is on the canvas. Toggle it
+  in the toolbar.
+- **Edit cables on the canvas**: click a cable to plug it into another port (for example swap a switch port), change
+  label, type, status, colour and length, or draw a new cable between two devices. Everything is saved to NetBox.
 - **Search** in the toolbar: find an object by name, host, IP or port and jump to it.
 - **Node panel**: details, connections and cables of the selected object, quick edit for services and applications,
   links to the NetBox pages.
@@ -273,7 +286,12 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
     a failed VLAN,
   - **affected** (orange): everything that depends on one of them, or whose connection runs through a failed hop,
   - **unreachable** (yellow): everything behind a failed proxy, behind a switch that was its only cable, or whose
-    networks have all failed.
+    networks have all failed,
+  - **degraded** (light yellow): a cluster that lost some of its hosts and the VMs without a fixed host on it (HA
+    restarts them on the remaining hosts), with what runs on them.
+- **VM → host → cluster**: a VM pinned to a host fails with it; a VM that only has a cluster fails once all hosts of
+  its cluster on the canvas are down. Works without drawing anything by hand, also when the cluster itself is not on
+  the canvas.
 - It follows links to other canvases and respects redundancy groups.
 - **Several failures at once**: add more objects to a running analysis ("Add to failure"), for example both nodes of
   a cluster or a switch and its uplink.

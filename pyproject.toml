@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox-service-canvas"
-version = "0.8.0"
+version = "0.9.0"
 description = "Interactive canvas for NetBox: which services run where, how they talk to each other and what breaks if a host fails."
 readme = "README.md"
 license = "Apache-2.0"
@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 authors = [{ name = "Jasper Claus" }, { name = "sieteunoseis" }]
 keywords = [
     "netbox", "netbox-plugin", "homelab", "service-map", "dependency-mapping", "impact-analysis", "ipam", "dcim",
-    "diagram", "network-documentation",
+    "diagram", "network-documentation", "virtualization", "vmware", "proxmox", "auto-layout", "cabling",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
