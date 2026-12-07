@@ -9,6 +9,7 @@ import { useEditor } from '../context';
 import { parseKey } from '../graph';
 import { t } from '../i18n';
 import type { Cable, CablePortEnd, ObjectDescriptor } from '../types';
+import { safeHref } from '../util';
 
 interface Props {
   cable: Cable;
@@ -201,7 +202,7 @@ export function CablePanel({ cable, describe, onClose, onChanged }: Props) {
             <fieldset key={c.id} className="nsc-cable-fields mt-3" disabled={!canChange || busy}>
               <div className="d-flex align-items-center justify-content-between mb-1">
                 <span className="small fw-bold">{t('Cable #{id}', { id: c.id })}</span>
-                <a className="small" href={`${netboxBase}dcim/cables/${c.id}/`} target="_blank" rel="noreferrer">
+                <a className="small" href={safeHref(`${netboxBase}dcim/cables/${c.id}/`)} target="_blank" rel="noreferrer">
                   {t('Open in NetBox')} <i className="mdi mdi-open-in-new" />
                 </a>
               </div>
