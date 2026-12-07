@@ -650,7 +650,8 @@ class CanvasCablesAPITest(APITestCase):
         payload = {side: [{'object_type': 'dcim.interface', 'object_id': spare.pk}]}
         response = self.client.patch(url, payload, format='json', **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
-        names = {tuple(sorted(pair)) for pair in self.client.get(self.url(), **self.header).data['edges']['cables'][0]['interfaces']}
+        link = self.client.get(self.url(), **self.header).data['edges']['cables'][0]
+        names = {tuple(sorted(pair)) for pair in link['interfaces']}
         self.assertIn(('eth0', 'port9'), names)
 
         eth2 = Interface.objects.create(device=self.o['device1'], name='eth2', type='1000base-t')
