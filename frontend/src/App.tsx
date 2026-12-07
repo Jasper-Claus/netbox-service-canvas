@@ -82,6 +82,7 @@ import {
 import { applyRoutes, autoLayout, type LayoutDirection } from './layout';
 import { reconnectPatch, type ConnectionEnd } from './connections';
 import { ConnectionList } from './components/ConnectionList';
+import { CablePanel } from './components/CablePanel';
 import { LinkEdge } from './components/LinkEdge';
 import { undoKey, useUndoHistory } from './history';
 import { LINE_SHAPES, PROTOCOLS } from './choices';
@@ -95,7 +96,7 @@ import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
-const edgeTypes = { flow: FlowEdge, portal: FlowEdge, link: LinkEdge };
+const edgeTypes = { flow: FlowEdge, portal: FlowEdge, cable: FlowEdge, link: LinkEdge };
 const EMPTY_PAYLOAD: LayoutPayload = {
   groups: [], nodes: [], notes: [], deleted_nodes: [], deleted_groups: [], deleted_notes: [],
 };
@@ -220,6 +221,7 @@ function Editor({ config }: { config: EditorConfig }) {
   const [impactRoots, setImpactRoots] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisTab | null>(null);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const [selectedCableId, setSelectedCableId] = useState<string | null>(null);
   const [proxyWizard, setProxyWizard] = useState<ObjectDescriptor | null>(null);
   const [canvasWizard, setCanvasWizard] = useState(false);
   const [newApplication, setNewApplication] = useState<{ services: Array<{ id: number; display: string }> } | null>(null);
@@ -367,7 +369,7 @@ function Editor({ config }: { config: EditorConfig }) {
     return () => window.clearTimeout(timer);
   }, [nodes, edgeStyles, autosave, readOnly, loading, canSaveLayout, grid, save]);
 
-  const setEdgeStyle = useCallback((flowId: number, update: Partial<EdgeStyle>) => {
+  const setEdgeStyle = useCallback((flowId: number | string, update: Partial<EdgeStyle>) => {
     setEdgeStyles((styles) => {
       const key = String(flowId);
       const next: EdgeStyle = { ...styles[key], ...update, points: update.points ?? styles[key]?.points ?? [] };
@@ -655,6 +657,11 @@ function Editor({ config }: { config: EditorConfig }) {
     const target = descriptorFor(c.target);
     if (source && target && source.key !== target.key) setPendingConnect({ source, target });
   }, [descriptorFor]);
+
+  const selectedCable = useMemo(
+    () => (graphEdges.cables ?? []).find((c) => c.id === selectedCableId) ?? null,
+    [graphEdges.cables, selectedCableId],
+  );
 
   /** Connections with both ends on the canvas (what the connection list shows). */
   const canvasFlows = useMemo(
@@ -1286,6 +1293,11 @@ function Editor({ config }: { config: EditorConfig }) {
                 if (edge.data?.kind === 'flow' || edge.data?.kind === 'portal') {
                   setSelectedFlowId(edge.data.flow.id);
                   setSelectedNodeKey(null);
+                  setSelectedCableId(null);
+                } else if (edge.data?.kind === 'cable') {
+                  setSelectedCableId(edge.id);
+                  setSelectedFlowId(null);
+                  setSelectedNodeKey(null);
                 }
               }}
               onNodeDoubleClick={(_, node) => {
@@ -1297,11 +1309,13 @@ function Editor({ config }: { config: EditorConfig }) {
                 if (isObjectNode(node)) {
                   setSelectedNodeKey(node.id);
                   setSelectedFlowId(null);
+                  setSelectedCableId(null);
                 }
               }}
               onPaneClick={() => {
                 setSelectedFlowId(null);
                 setSelectedNodeKey(null);
+                setSelectedCableId(null);
               }}
               nodesDraggable={layoutEditable || notesEditable}
               nodesConnectable={!readOnly && (perms.add_connection || perms.change_service)}
@@ -1358,6 +1372,15 @@ function Editor({ config }: { config: EditorConfig }) {
                 void fitView({ nodes: [{ id: f.source }, { id: f.target }], maxZoom: 1.2, duration: 400 });
               }}
               onClose={() => setConnectionsOpen(false)}
+              onChanged={() => void refreshGraph()}
+            />
+          )}
+          {!preview && selectedCable && !selectedFlow && (
+            <CablePanel
+              key={selectedCable.id + selectedCable.cable_ids.join(',')}
+              cable={selectedCable}
+              describe={descriptorFor}
+              onClose={() => setSelectedCableId(null)}
               onChanged={() => void refreshGraph()}
             />
           )}

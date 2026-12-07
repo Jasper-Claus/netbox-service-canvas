@@ -19,6 +19,20 @@ migrations.
   the gaps between the columns; lines out of one box share a lane, lines between objects of the same column loop
   beside it. The routes are kept: connections become step lines with those bend points, derived lines follow their
   stored route (without one they are drawn from the sides facing each other, cables as step lines).
+- **Rows layout stays narrow**: laid out downwards, the services of one VM (or host) are stacked under it instead of
+  side by side – the "leaves stacked" policy of tree layouts in yEd and draw.io – and hang on a bus line.
+- **Groups never overlap** after an auto layout: members of a group are kept together (a group whose members belong
+  to different hosts is laid out as its own block), and anything still in the way is moved aside.
+- **Edit cables on the canvas**: click a cable for the cable panel – every port pair with a select to plug the cable
+  into another port of the same device (ports with another cable are disabled), and label, type, status, colour and
+  length of each cable, saved to NetBox. Bend points and sides are dragged like on a connection line. The cable colour
+  from NetBox colours the line.
+- **Port names at the cable ends** (`ge-0/0/5` at the switch, `eno1` at the server) instead of one label in the middle.
+- **Draw a cable**: connecting two devices offers *Cable*: choose an interface at each end (free ones only), type,
+  status, colour, label and length; the cable is created in NetBox.
+- **Patch panels**: a link through a patch panel is one line between the end devices; put the patch panel on the
+  canvas and the path is split there (server – patch panel – switch), each cable editable on its own.
+- **YAML export/import** keeps the routes of cables and the other derived lines (`routes`, objects by name).
 - **Lay out only the selection**: the selected objects (a selected group stands for its members) are arranged where
   they were, or at the nearest free spot; everything else keeps its place.
 - **Reconnect**: drag the grip at either end of a selected connection onto another object to move that end. The
@@ -32,7 +46,9 @@ migrations.
 - Auto layout keeps hand-drawn bends of lines whose ends did not move (before, all bends were dropped).
 - Notes are no longer covered by boxes after an auto layout: a covered note moves below the drawing.
 - `Canvas.edge_styles` also accepts the ids of derived edges (`cable:…`, `runs_on:…`, `part_of:…`, `member_of:…`,
-  `resolves_to:…`) to store their routes. YAML export/import still carries connection styles only.
+  `resolves_to:…`) to store their routes.
+- Graph API: cables carry `ports` (port ids, port type and the cable at each end) and `color`; the editor config
+  carries the permissions `add_cable` and `change_cable`.
 
 ## [0.8.0] – 2026-12-04
 

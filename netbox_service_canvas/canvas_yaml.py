@@ -11,6 +11,7 @@ connections in it. Connections that are not in the file are left alone, never de
 change and rolls everything back. Every write goes through snapshot() + full_clean() + save() (changelog).
 """
 
+import re
 from collections import Counter
 
 import yaml
@@ -266,6 +267,8 @@ def export_canvas(canvas, user):
                     item["line"] = line
             connections.append(item)
 
+    routes = _export_routes(styles, user)
+
     return {
         "netbox_canvas": FORMAT_VERSION,
         "canvas": {
@@ -297,7 +300,98 @@ def export_canvas(canvas, user):
             for n in canvas.notes.order_by("pk")
         ],
         "connections": connections,
+        **({"routes": routes} if routes else {}),
     }
+
+
+# Routes of derived lines (cables, "runs on", "part of", "member of", "resolves to") in Canvas.edge_styles are keyed by
+# edge ids built from primary keys. The export names the objects instead, so a route survives an import elsewhere.
+DERIVED_KINDS = ("cable", "runs_on", "part_of", "member_of", "resolves_to")
+_KEY = re.compile(r"([a-z_]+\.[a-z0-9_]+):(\d+)")
+
+
+def _derived_objects(key):
+    """(kind, [(label, pk), ...]) of a derived edge id, or None."""
+    kind, _sep, rest = key.partition(":")
+    if kind not in DERIVED_KINDS or not rest:
+        return None
+    if kind == "cable":
+        a, _sep, b = rest.partition("-")
+        if not (a.isdigit() and b.isdigit()):
+            return None
+        return kind, [("dcim.device", int(a)), ("dcim.device", int(b))]
+    found = [(label, int(pk)) for label, pk in _KEY.findall(rest)]
+    expected = 1 if kind == "runs_on" else 2
+    return (kind, found) if len(found) == expected else None
+
+
+def _derived_key(kind, objects):
+    """Derived edge id from resolved objects (inverse of _derived_objects); cables: lower device pk first."""
+    if kind == "cable":
+        a, b = sorted(obj.pk for _label, obj in objects)
+        return f"cable:{a}-{b}"
+    return kind + ":" + ":".join(f"{label}:{obj.pk}" for label, obj in objects)
+
+
+def _route_line(style):
+    line = {}
+    if style.get("points"):
+        line["points"] = [[_num(p["x"]), _num(p["y"])] for p in style["points"]]
+    for field in ("from", "to"):
+        if style.get(field):
+            line[field] = style[field]
+    return line
+
+
+def _export_routes(styles, user):
+    routes = []
+    for key, style in sorted(styles.items()):
+        parsed = _derived_objects(str(key))
+        if not parsed or not isinstance(style, dict):
+            continue
+        kind, objects = parsed
+        refs = []
+        for label, pk in objects:
+            model = ContentType.objects.get_by_natural_key(*label.split(".")).model_class()
+            qs = model.objects.restrict(user, "view") if hasattr(model.objects, "restrict") else model.objects
+            obj = qs.filter(pk=pk).first()
+            if obj is None:
+                break
+            refs.append(ref(label, obj))
+        line = _route_line(style)
+        if len(refs) == len(objects) and line:
+            routes.append({"kind": kind, "objects": refs, **line})
+    return routes
+
+
+def _import_routes(items, user):
+    """Styles of derived lines from the "routes" list; routes whose objects cannot be found are skipped."""
+    styles = {}
+    for index, item in enumerate(items or []):
+        where = f"routes[{index}]"
+        if not isinstance(item, dict) or item.get("kind") not in DERIVED_KINDS:
+            raise ValidationError({where: _('Unknown route kind.')})
+        try:
+            objects = [resolve(o, user, f"{where}.objects[{i}]") for i, o in enumerate(item.get("objects") or [])]
+        except ValidationError:
+            continue
+        kind = item["kind"]
+        if len(objects) != (1 if kind == "runs_on" else 2):
+            raise ValidationError({where: _('Wrong number of objects for this route.')})
+        style = {
+            "points": [{"x": float(pt[0]), "y": float(pt[1])} for pt in item.get("points") or []],
+        }
+        for field in ("from", "to"):
+            if item.get(field) in EDGE_SIDES:
+                style[field] = item[field]
+        # A cable is drawn from its lower device pk; if that order differs here, the route runs the other way
+        if kind == "cable" and objects[0][1].pk > objects[1][1].pk:
+            style["points"].reverse()
+            style["from"], style["to"] = style.get("to", ""), style.get("from", "")
+            style = {k: v for k, v in style.items() if v != ""}
+            style.setdefault("points", [])
+        styles[_derived_key(kind, objects)] = style
+    return styles
 
 
 def export_yaml(canvas, user):
@@ -398,6 +492,7 @@ def import_canvas(canvas, user, data, dry_run=False):
         styles = _import_connections(
             canvas, user, data.get("connections") or [], placed, summary
         )
+        styles.update(_import_routes(data.get("routes"), user))
         canvas.refresh_from_db()
         canvas.snapshot()
         canvas.edge_styles = styles

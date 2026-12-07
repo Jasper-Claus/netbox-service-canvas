@@ -123,6 +123,11 @@ interface Item {
   x: number;
   y: number;
   placed: boolean;
+  /** Column before any stacking (stacked leaves get sub-columns). */
+  baseCol: number;
+  /** Stacked leaf: the parent it hangs under and its place in the stack (0 = first). */
+  stackParent?: string;
+  stackIndex?: number;
 }
 
 interface Graph {
@@ -152,7 +157,9 @@ function buildGraph(objects: CanvasNode[], edges: CanvasEdge[], direction: Layou
     const size = frameSize(n, direction);
     const layer = layerOf(n, cablePeers);
     const name = isObjectNode(n) ? n.data.desc?.name ?? n.id : n.id;
-    items.set(n.id, { id: n.id, node: n, name, col: layer, layer, w: size.width, h: size.height, x: 0, y: 0, placed: false });
+    items.set(n.id, {
+      id: n.id, node: n, name, col: layer, baseCol: layer, layer, w: size.width, h: size.height, x: 0, y: 0, placed: false,
+    });
   }
   const hostOf = new Map<string, string>();
   const servicesOf = new Map<string, string[]>();
@@ -203,7 +210,7 @@ function buildGraph(objects: CanvasNode[], edges: CanvasEdge[], direction: Layou
     frontier = next;
   }
   for (const item of items.values()) {
-    if (item.layer === 1) item.col = 1 + (10 - (dist.get(item.id) ?? 1)) / 100;
+    if (item.layer === 1) item.col = item.baseCol = 1 + (10 - (dist.get(item.id) ?? 1)) / 100;
   }
   return { items, hostOf, servicesOf, peers, flowPeers, cablePeers };
 }
@@ -223,30 +230,77 @@ function placeByTarget(entries: Array<{ item: Item; target: number }>) {
  * Rows like a flowchart: every host gets a band, its VMs right of it, the services of each VM right of that VM, the
  * applications right of their first service. Networks and network devices sit at the height of what they connect.
  */
-function placeRows(g: Graph, groupOf: (id: string) => string | null, rank: ReadonlyMap<string, number> = new Map()) {
+function placeRows(
+  g: Graph, groupOf: (id: string) => string | null, rank: ReadonlyMap<string, number> = new Map(), stack = false,
+) {
   const items = [...g.items.values()];
-  for (const item of items) item.placed = false;
+  for (const item of items) {
+    item.placed = false;
+    item.col = item.baseCol;
+    delete item.stackParent;
+    delete item.stackIndex;
+  }
   const byRank = (a: Item, b: Item) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0) || byName(a.name, b.name);
+  const groupKey = (item: Item) => groupOf(item.id) ?? '';
+  // A group whose members hang under different parents is laid out on its own (its members become band roots), so
+  // that the group stays one block instead of a box across other bands
+  const parentOf = (item: Item) => {
+    const host = g.hostOf.get(item.id);
+    return host && g.items.has(host) && g.items.get(host)!.layer < item.layer ? host : null;
+  };
+  const parentsByGroup = new Map<string, Set<string>>();
+  for (const item of items) {
+    const grp = groupOf(item.id);
+    if (!grp) continue;
+    const set = parentsByGroup.get(grp) ?? new Set<string>();
+    set.add(parentOf(item) ?? '');
+    parentsByGroup.set(grp, set);
+  }
+  const detached = (item: Item) => {
+    const grp = groupOf(item.id);
+    return !!grp && (parentsByGroup.get(grp)?.size ?? 0) > 1;
+  };
   const childrenOf = new Map<string, Item[]>();
   for (const item of items) {
-    const host = g.hostOf.get(item.id);
-    if (!host || !g.items.has(host)) continue;
     // Only "downstream" children: VMs of a device, services/IPs of a device or VM
-    if (g.items.get(host)!.layer >= item.layer) continue;
+    const host = parentOf(item);
+    if (!host || detached(item)) continue;
     childrenOf.set(host, [...(childrenOf.get(host) ?? []), item]);
   }
-  for (const list of childrenOf.values()) list.sort((a, b) => a.layer - b.layer || byRank(a, b));
+  // Members of one group next to each other, then by layer and neighbours
+  for (const list of childrenOf.values()) {
+    list.sort((a, b) => byName(groupKey(a), groupKey(b)) || a.layer - b.layer || byRank(a, b));
+  }
+  /**
+   * Stacked leaves (rows layout): when all children of a box are leaves of one type, they are placed one behind the
+   * other along the flow instead of side by side, like the "leaves stacked" policy of tree layouts. Keeps it narrow.
+   */
+  const stacked = (item: Item) => {
+    const kids = childrenOf.get(item.id) ?? [];
+    return stack && kids.length > 1 && kids.every((k) => !childrenOf.has(k.id) && k.layer === kids[0].layer);
+  };
 
   /** Height of the subtree right of `item` (its children and theirs). */
   const subtree = (item: Item): number => {
     const kids = childrenOf.get(item.id) ?? [];
     if (!kids.length) return item.h;
+    if (stacked(item)) return Math.max(item.h, ...kids.map((k) => k.h));
     const inner = kids.reduce((s, k) => s + subtree(k), 0) + ROW_GAP * (kids.length - 1);
     return Math.max(item.h, inner);
   };
   /** Place the children of `item` from `top`, each centred on its own subtree. */
   const placeKids = (item: Item, top: number, height: number) => {
     const kids = childrenOf.get(item.id) ?? [];
+    if (stacked(item)) {
+      kids.forEach((k, i) => {
+        k.y = top + (height - k.h) / 2;
+        k.placed = true;
+        k.col = k.baseCol + i / 1000;
+        k.stackParent = item.id;
+        k.stackIndex = i;
+      });
+      return;
+    }
     const inner = kids.reduce((s, k) => s + subtree(k), 0) + ROW_GAP * Math.max(0, kids.length - 1);
     let y = top + (height - inner) / 2;
     for (const k of kids) {
@@ -259,17 +313,13 @@ function placeRows(g: Graph, groupOf: (id: string) => string | null, rank: Reado
   };
 
   // Band roots: network devices that run services (top), hosts, VMs without a host, services without a host
-  const isChild = (item: Item) => {
-    const host = g.hostOf.get(item.id);
-    return !!host && g.items.has(host) && g.items.get(host)!.layer < item.layer;
-  };
-  const groupKey = (item: Item) => groupOf(item.id) ?? '';
+  const isChild = (item: Item) => !!parentOf(item) && !detached(item);
   const roots = [
     ...items.filter((i) => i.layer === 1 && childrenOf.has(i.id)).sort(byRank),
     ...items.filter((i) => i.layer === 3)
       .sort((a, b) => byName(groupKey(a), groupKey(b)) || byRank(a, b)),
     ...items.filter((i) => (i.layer === 4 || i.layer === 5) && !isChild(i))
-      .sort((a, b) => a.layer - b.layer || byRank(a, b)),
+      .sort((a, b) => byName(groupKey(a), groupKey(b)) || a.layer - b.layer || byRank(a, b)),
   ];
   let top = 0;
   let previousGroup: string | null | undefined;
@@ -372,11 +422,14 @@ const laneOf = (edge: CanvasEdge) => (edge.data && 'lane' in edge.data ? edge.da
  * columns along a free row gap, into the left side of the target. Lines inside one column go out and back in on the
  * right. Lines from the same box share their vertical lane (a fan-out like a flowchart).
  */
+type FrameSide = 'right' | 'left' | 'top';
+
 function routeAll(
   segments: Segment[], columns: number[], colX: Map<number, { x0: number; x1: number; gapAfter: number }>,
   obstacles: Map<number, Box[]>, plan: Map<string, { first: string; second?: string }>, lanes: Map<number, Channel>,
-): Map<string, { points: Point[]; from: 'right' | 'left'; to: 'right' | 'left' }> {
-  const routes = new Map<string, { points: Point[]; from: 'right' | 'left'; to: 'right' | 'left' }>();
+  stackTops: ReadonlyMap<string, number>,
+): Map<string, { points: Point[]; from: FrameSide; to: FrameSide }> {
+  const routes = new Map<string, { points: Point[]; from: FrameSide; to: FrameSide }>();
   const laneX = (col: number, group: string) => {
     const c = colX.get(col)!;
     const list = lanes.get(col)!.groups;
@@ -395,6 +448,15 @@ function routeAll(
     const ia = columns.indexOf(first.col);
     const ib = columns.indexOf(second.col);
     let points: Point[];
+    if (second.stackParent === first.id && (second.stackIndex ?? 0) > 0) {
+      // Further boxes of a stack: along a bus line just before the stack, into the side of each box
+      const bus = (stackTops.get(first.id) ?? second.y) - ROW_GAP / 2;
+      const end = anchorPoint({ x: second.x, y: second.y, width: second.w, height: second.h }, 'top');
+      const x = laneX(first.col, p.first);
+      points = [{ x, y: a.y }, { x, y: bus }, { x: end.x, y: bus }];
+      routes.set(edge.id, { points, from: 'right', to: 'top' });
+      continue;
+    }
     if (seg.same || ib === ia + 1) {
       const x = laneX(first.col, p.first);
       points = Math.abs(a.y - b.y) < 0.5 && !seg.same ? [] : [{ x, y: a.y }, { x, y: b.y }];
@@ -459,7 +521,7 @@ function planLanes(segments: Segment[], columns: number[]): { plan: Map<string, 
     }
     const first = `out:${seg.first.id}:${lane}`;
     add(seg.first.col, first, seg.first.y);
-    if (!seg.same && ib > ia + 1) {
+    if (!seg.same && ib > ia + 1 && seg.second.stackParent !== seg.first.id) {
       const second = `in:${seg.second.id}:${lane}`;
       add(columns[ib - 1], second, seg.second.y);
       plan.set(seg.edge.id, { first, second });
@@ -481,16 +543,93 @@ function planLanes(segments: Segment[], columns: number[]): { plan: Map<string, 
   return { plan, lanes };
 }
 
+/** Group padding in the frame: x along the flow, y across it (DOWN swaps the axes). */
+function framePadding(direction: LayoutDirection) {
+  const p = GROUP_PADDING;
+  return direction === 'RIGHT'
+    ? { x0: p.left, x1: p.right, y0: p.top, y1: p.bottom }
+    : { x0: p.top, x1: p.bottom, y0: p.left, y1: p.right };
+}
+
+/**
+ * Groups must not overlap each other or boxes that are not their members. Whatever is in the way is pushed further
+ * across the flow (with everything after it in its column), until nothing overlaps any more.
+ */
+function separateGroups(
+  items: Item[], groupChain: (id: string) => string[], pad: { x0: number; x1: number; y0: number; y1: number }, grid: number,
+) {
+  const margin = Math.max(grid, 4);
+  const memberOf = new Map(items.map((i) => [i.id, new Set(groupChain(i.id))]));
+  const groupIds = [...new Set(items.flatMap((i) => [...memberOf.get(i.id)!]))];
+  if (!groupIds.length) return;
+  const boxOfGroup = (gid: string) => {
+    const members = items.filter((i) => memberOf.get(i.id)!.has(gid));
+    // Nested groups: the inner box plus the outer padding
+    const depth = (i: Item) => [...memberOf.get(i.id)!].indexOf(gid);
+    const extra = Math.max(0, ...members.map(depth)) * (pad.y0 + pad.y1) / 2;
+    return {
+      x: Math.min(...members.map((m) => m.x)) - pad.x0 - extra - margin,
+      y: Math.min(...members.map((m) => m.y)) - pad.y0 - extra - margin,
+      x2: Math.max(...members.map((m) => m.x + m.w)) + pad.x1 + extra + margin,
+      y2: Math.max(...members.map((m) => m.y + m.h)) + pad.y1 + extra + margin,
+      members,
+    };
+  };
+  const hit = (a: { x: number; y: number; x2: number; y2: number }, b: { x: number; y: number; x2: number; y2: number }) =>
+    a.x < b.x2 && b.x < a.x2 && a.y < b.y2 && b.y < a.y2;
+  /** Push `targets` and everything below them in their columns down by `dy`. */
+  const push = (targets: Item[], dy: number) => {
+    const step = grid ? Math.ceil(dy / grid) * grid : dy;
+    const from = new Map<number, number>();
+    for (const t of targets) from.set(t.col, Math.min(from.get(t.col) ?? Infinity, t.y));
+    for (const i of items) {
+      const start = from.get(i.col);
+      if (start !== undefined && i.y >= start - 0.5) i.y += step;
+    }
+  };
+  for (let round = 0; round < 200; round++) {
+    const boxes = groupIds.map((gid) => ({ gid, ...boxOfGroup(gid) }));
+    let fixed = false;
+    // A box that is not a member of the group
+    for (const b of boxes) {
+      const intruder = items.find((i) => !memberOf.get(i.id)!.has(b.gid)
+        && hit(b, { x: i.x, y: i.y, x2: i.x + i.w, y2: i.y + i.h }));
+      if (!intruder) continue;
+      const top = Math.min(...b.members.map((m) => m.y));
+      if (intruder.y + intruder.h / 2 >= top) push([intruder], b.y2 - intruder.y + ROW_GAP / 2);
+      else push(b.members, intruder.y + intruder.h + ROW_GAP / 2 - b.y);
+      fixed = true;
+      break;
+    }
+    if (fixed) continue;
+    // Two groups, neither inside the other
+    outer: for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        const nested = a.members.every((m) => memberOf.get(m.id)!.has(b.gid)) || b.members.every((m) => memberOf.get(m.id)!.has(a.gid));
+        if (nested || !hit(a, b)) continue;
+        const [upper, lower] = a.y <= b.y ? [a, b] : [b, a];
+        push(lower.members.filter((m) => !upper.members.includes(m)), upper.y2 - lower.y + ROW_GAP / 2);
+        fixed = true;
+        break outer;
+      }
+    }
+    if (!fixed) return;
+  }
+}
+
 /**
  * Lays out `objects` (object nodes only) in columns and rows and routes `edges` between them. Returns frame-free
  * results: absolute positions (top-left, before snapping is applied by the caller) and routes in canvas coordinates.
  */
 function columnLayout(
   objects: CanvasNode[], edges: CanvasEdge[], grid: number, direction: LayoutDirection,
-  groupOf: (id: string) => string | null,
+  groupOf: (id: string) => string | null, groupChain: (id: string) => string[] = () => [],
 ): { positions: Map<string, Point>; routes: Record<string, EdgeRoute> } {
   const g = buildGraph(objects, edges, direction);
-  placeRows(g, groupOf);
+  // Rows layout (top to bottom): leaves under one box are stacked, so the drawing does not grow too wide
+  const stack = direction === 'DOWN';
+  placeRows(g, groupOf, new Map(), stack);
   // A few sweeps: order siblings by the mean height of their neighbours (shorter lines, fewer crossings)
   for (let sweep = 0; sweep < 3; sweep++) {
     const rank = new Map<string, number>();
@@ -498,7 +637,7 @@ function columnLayout(
       const near = [...(g.flowPeers.get(item.id) ?? [])].map((p) => g.items.get(p)!).filter(Boolean);
       rank.set(item.id, near.length ? mean(near.map((p) => p.y + p.h / 2)) : item.y + item.h / 2);
     }
-    placeRows(g, groupOf, rank);
+    placeRows(g, groupOf, rank, stack);
   }
   const items = g.items;
   const columns = [...new Set([...items.values()].map((i) => i.col))].sort((a, b) => a - b);
@@ -510,7 +649,11 @@ function columnLayout(
   let x = 0;
   for (const col of columns) {
     const width = Math.max(...[...items.values()].filter((i) => i.col === col).map((i) => i.w));
-    const gapAfter = Math.max(COLUMN_GAP, lanes.get(col)!.groups.length * LANE + 50);
+    // Between the boxes of one stack only a small gap (plus room for lanes, if any)
+    const next = columns[columns.indexOf(col) + 1];
+    const inStack = next !== undefined && next - col < 0.01;
+    const lanesWidth = lanes.get(col)!.groups.length * LANE;
+    const gapAfter = inStack ? Math.max(ROW_GAP + 16, lanesWidth + 24) : Math.max(COLUMN_GAP, lanesWidth + 50);
     const x0 = snap(x, grid);
     colX.set(col, { x0, x1: x0 + width, gapAfter });
     x = x0 + width + gapAfter;
@@ -531,6 +674,8 @@ function columnLayout(
     }
   }
 
+  separateGroups([...items.values()], groupChain, framePadding(direction), grid);
+
   const obstacles = new Map<number, Box[]>();
   for (const [col, list] of byCol) obstacles.set(col, list.map((i) => ({ x: i.x, y: i.y, width: i.w, height: i.h })));
   // Group boxes are obstacles in every column they reach
@@ -539,25 +684,33 @@ function columnLayout(
     const grp = groupOf(i.id);
     if (grp) groups.set(grp, [...(groups.get(grp) ?? []), i]);
   }
+  const pad = framePadding(direction);
   for (const members of groups.values()) {
     const box = {
-      x: Math.min(...members.map((m) => m.x)) - GROUP_PADDING.left,
-      y: Math.min(...members.map((m) => m.y)) - GROUP_PADDING.top,
+      x: Math.min(...members.map((m) => m.x)) - pad.x0,
+      y: Math.min(...members.map((m) => m.y)) - pad.y0,
       width: 0, height: 0,
     };
-    box.width = Math.max(...members.map((m) => m.x + m.w)) + GROUP_PADDING.right - box.x;
-    box.height = Math.max(...members.map((m) => m.y + m.h)) + GROUP_PADDING.bottom - box.y;
+    box.width = Math.max(...members.map((m) => m.x + m.w)) + pad.x1 - box.x;
+    box.height = Math.max(...members.map((m) => m.y + m.h)) + pad.y1 - box.y;
     for (const col of columns) {
       const c = colX.get(col)!;
       if (box.x < c.x1 && box.x + box.width > c.x0) obstacles.get(col)!.push(box);
     }
   }
 
-  const frameRoutes = routeAll(segments, columns, colX, obstacles, plan, lanes);
+  const stackTops = new Map<string, number>();
+  for (const i of items.values()) {
+    if (i.stackParent) stackTops.set(i.stackParent, Math.min(stackTops.get(i.stackParent) ?? Infinity, i.y));
+  }
+  const frameRoutes = routeAll(segments, columns, colX, obstacles, plan, lanes, stackTops);
 
   // Back to canvas coordinates
   const toCanvas = (p: Point): Point => (direction === 'RIGHT' ? p : { x: p.y, y: p.x });
-  const side = (s: 'right' | 'left'): Side => (direction === 'RIGHT' ? s : s === 'right' ? 'bottom' : 'top');
+  const side = (s: FrameSide): Side => {
+    if (direction === 'RIGHT') return s;
+    return ({ right: 'bottom', left: 'top', top: 'left' } as const)[s];
+  };
   const positions = new Map<string, Point>();
   for (const i of items.values()) positions.set(i.id, toCanvas({ x: i.x, y: i.y }));
   const routes: Record<string, EdgeRoute> = {};
@@ -607,7 +760,13 @@ function layoutAll(
   const objects = nodes.filter(isObjectNode);
   // Innermost group of an object (used to keep the members of a group together)
   const groupOf = (id: string) => byId.get(id)?.parentId ?? null;
-  const { positions, routes } = columnLayout(objects, edges, grid, direction, groupOf);
+  /** Groups around an object, innermost first. */
+  const groupChain = (id: string) => {
+    const chain: string[] = [];
+    for (let g = groupOf(id); g; g = byId.get(g)?.parentId ?? null) chain.push(g);
+    return chain;
+  };
+  const { positions, routes } = columnLayout(objects, edges, grid, direction, groupOf, groupChain);
 
   // Groups: around their (laid-out) members, innermost first
   const finalAbs = new Map<string, Box>();

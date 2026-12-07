@@ -719,6 +719,8 @@ def editor_config(request, instance, preview=False):
             "add_service": has("ipam.add_service"),
             "change_service": has("ipam.change_service"),
             "add_device": has("dcim.add_device"),
+            "add_cable": has("dcim.add_cable"),
+            "change_cable": has("dcim.change_cable"),
             "add_virtualmachine": has("virtualization.add_virtualmachine"),
             "add_application": has("netbox_service_canvas.add_application"),
             "change_application": has("netbox_service_canvas.change_application"),

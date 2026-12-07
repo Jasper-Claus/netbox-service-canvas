@@ -219,6 +219,25 @@ export interface Cable {
   active: boolean;
   /** The link runs through patch panels or other pass-through ports. */
   patched: boolean;
+  /** Every pair of ports of the link (same order as `interfaces`); older backends do not send it. */
+  ports?: CablePortPair[];
+  /** Colour of all cables of the link ("rrggbb"), empty when none or mixed. */
+  color?: string;
+}
+
+/** One end of a link: the port and the cable plugged into it. */
+export interface CablePortEnd {
+  type: 'dcim.interface' | 'dcim.frontport' | 'dcim.rearport';
+  id: number;
+  name: string;
+  /** Key of the device the port belongs to. */
+  device: string;
+  cable: number | null;
+}
+
+export interface CablePortPair {
+  a: CablePortEnd;
+  b: CablePortEnd;
 }
 
 export interface GraphEdges {
@@ -256,6 +275,9 @@ export interface Perms {
   add_service: boolean;
   change_service: boolean;
   add_device: boolean;
+  /** NetBox cables (dcim); older backends do not send them. */
+  add_cable?: boolean;
+  change_cable?: boolean;
   add_virtualmachine: boolean;
   add_application: boolean;
   change_application: boolean;

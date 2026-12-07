@@ -34,7 +34,7 @@ export interface EditorContextValue {
   /** Connection protocols offered in the editor ([value, label]). */
   protocols: Array<[string, string]>;
   /** Change the look of a connection line on this canvas (saved with the layout). */
-  setEdgeStyle: (flowId: number, update: Partial<EdgeStyle>) => void;
+  setEdgeStyle: (key: number | string, update: Partial<EdgeStyle>) => void;
   /** Remove an object node from the canvas (the NetBox object stays). */
   removeNode: (key: string) => void;
   /** Give a resized object node its default size again. */

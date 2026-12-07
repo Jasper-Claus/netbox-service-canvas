@@ -8,9 +8,10 @@ import { anchorPoint, baseSide, labelFraction, lineEnds, SIDES, type Rect, type 
 import type { FlowEdgeData } from '../graph';
 import { t } from '../i18n';
 import type { LineShape, Point } from '../types';
+import { endLabel } from '../cables';
 
-/** Connection lines and lines to a linked canvas share the drawing and the bend-point editing. */
-type FlowEdgeType = Edge<Extract<FlowEdgeData, { kind: 'flow' | 'portal' }>, 'flow' | 'portal'>;
+/** Connection lines, lines to a linked canvas and cables share the drawing and the bend-point editing. */
+type FlowEdgeType = Edge<Extract<FlowEdgeData, { kind: 'flow' | 'portal' | 'cable' }>, 'flow' | 'portal' | 'cable'>;
 
 /**
  * Smooth path through all points (Catmull-Rom spline converted to cubic Bézier segments). With only start and end it
@@ -73,6 +74,19 @@ export function stepPoints(points: Point[]): Point[] {
     result.push(b);
   }
   return result;
+}
+
+/** Point `distance` px along a polyline from its first point (the last point when it is shorter). */
+export function pointAtDistance(points: Point[], distance: number): Point {
+  let left = distance;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len >= left && len > 0) return { x: a.x + ((b.x - a.x) * left) / len, y: a.y + ((b.y - a.y) * left) / len };
+    left -= len;
+  }
+  return points[points.length - 1] ?? { x: 0, y: 0 };
 }
 
 export interface LineGeometry {
@@ -204,16 +218,21 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
   const { screenToFlowPosition } = useReactFlow();
   // Handles keep the same size on screen at every zoom level
   const zoom = useStore((s) => s.transform[2]);
-  const flowId = data?.flow.id;
+  const cable = data?.kind === 'cable' ? data.cable : null;
+  const flowId = data && data.kind !== 'cable' ? data.flow.id : undefined;
+  /** Key of this line in Canvas.edge_styles: the connection id, or the edge id of a cable. */
+  const styleKey: number | string | undefined = cable ? id : flowId;
   const points = data?.points ?? [];
-  const shape: LineShape = data?.line ?? defaultLine;
+  // Cables are always drawn with right angles, like a wiring plan
+  const shape: LineShape = cable ? 'step' : (data && 'line' in data ? data.line : undefined) ?? defaultLine;
+  const lane = data && 'lane' in data ? data.lane ?? 0 : 0;
 
   // Ends sit on the side of each box that faces the other one (or the side chosen for this line), not on fixed handles
   const sourceRect = nodeRect(useInternalNode(source));
   const targetRect = nodeRect(useInternalNode(target));
   let { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition } = props;
   if (sourceRect && targetRect) {
-    const ends = lineEnds(sourceRect, targetRect, points, data?.from, data?.to, data?.lane ?? 0);
+    const ends = lineEnds(sourceRect, targetRect, points, data?.from, data?.to, lane);
     ({ x: sourceX, y: sourceY } = ends.source);
     ({ x: targetX, y: targetY } = ends.target);
     sourcePosition = baseSide(ends.sourceSide) as Position;
@@ -230,22 +249,22 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
   });
   const path = geometry.path;
   // Parallel lines between the same two boxes: labels spread along the lines instead of all in the middle
-  const at = labelFraction(data?.lane ?? 0, source, target);
+  const at = labelFraction(lane, source, target);
   const spread = at === 0.5 ? null
     : geometry.guide.length >= 2 ? pointAlong(geometry.guide, at) : bezierPoint(path, at);
   const { x: labelX, y: labelY } = spread ?? geometry.label;
 
   /** Drag the bend point at `index` (inserted first when `insert` is set) until the pointer is released. */
   const startDrag = useCallback((event: ReactPointerEvent, index: number, insert: boolean) => {
-    if (flowId === undefined) return;
+    if (styleKey === undefined) return;
     event.stopPropagation();
     event.preventDefault();
     let current = [...points];
     if (insert) current.splice(index, 0, round(screenToFlowPosition({ x: event.clientX, y: event.clientY })));
-    setEdgeStyle(flowId, { points: current });
+    setEdgeStyle(styleKey, { points: current });
     const move = (e: PointerEvent) => {
       current = current.map((p, i) => (i === index ? round(screenToFlowPosition({ x: e.clientX, y: e.clientY })) : p));
-      setEdgeStyle(flowId, { points: current });
+      setEdgeStyle(styleKey, { points: current });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -253,13 +272,13 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-  }, [flowId, points, screenToFlowPosition, setEdgeStyle]);
+  }, [styleKey, points, screenToFlowPosition, setEdgeStyle]);
 
   /** Attach one end to a point of its box; clicking the point it is already fixed to lets it follow the other box. */
   const pickEnd = useCallback((end: 'from' | 'to', side: Side) => {
-    if (flowId === undefined) return;
-    setEdgeStyle(flowId, { [end]: data?.[end] === side ? undefined : side });
-  }, [flowId, data, setEdgeStyle]);
+    if (styleKey === undefined) return;
+    setEdgeStyle(styleKey, { [end]: data?.[end] === side ? undefined : side });
+  }, [styleKey, data, setEdgeStyle]);
 
   /** Drag a line end onto another object: the connection then starts or ends there (written to NetBox on release). */
   const startRewire = useCallback((event: ReactPointerEvent, end: 'source' | 'target') => {
@@ -280,15 +299,15 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
   }, [flowId, reconnect, screenToFlowPosition]);
 
   const removePoint = useCallback((index: number) => {
-    if (flowId === undefined) return;
-    setEdgeStyle(flowId, { points: points.filter((_, i) => i !== index) });
-  }, [flowId, points, setEdgeStyle]);
+    if (styleKey === undefined) return;
+    setEdgeStyle(styleKey, { points: points.filter((_, i) => i !== index) });
+  }, [styleKey, points, setEdgeStyle]);
 
   const showHandles = selected && edgesEditable;
   const scale = 1 / (zoom || 1);
   const place = (p: Point) => ({ transform: `translate(${p.x}px, ${p.y}px) scale(${scale}) translate(-50%, -50%)` });
   const resolved = sourceRect && targetRect
-    ? lineEnds(sourceRect, targetRect, points, data?.from, data?.to, data?.lane ?? 0)
+    ? lineEnds(sourceRect, targetRect, points, data?.from, data?.to, lane)
     : null;
   const anchors = showHandles && sourceRect && targetRect && resolved
     ? ([['from', sourceRect, resolved.sourceSide], ['to', targetRect, resolved.targetSide]] as const).flatMap(
@@ -319,7 +338,7 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
         style={style}
         markerEnd={markerEnd}
         markerStart={markerStart}
-        label={label}
+        label={cable ? undefined : label}
         labelX={labelX}
         labelY={labelY}
         labelStyle={labelStyle}
@@ -329,13 +348,30 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
         labelBgBorderRadius={labelBgBorderRadius}
         interactionWidth={interactionWidth ?? 20}
       />
+      {cable && (
+        // Port names at both ends of a cable, just outside the boxes
+        <EdgeLabelRenderer>
+          {([['source', endLabel(cable.interfaces.map((p) => p[0])), stepPoints(all)],
+            ['target', endLabel(cable.interfaces.map((p) => p[1])), stepPoints([...all].reverse())]] as const)
+            .filter(([, text]) => text)
+            .map(([end, text, line]) => {
+              const at = pointAtDistance(line, 30);
+              return (
+                <div key={end} className="nsc-port-label nodrag nopan" style={{ transform: `translate(${at.x}px, ${at.y}px) translate(-50%, -110%)` }}
+                  title={cable.interfaces.map((p) => `${p[0]} ↔ ${p[1]}`).join('\n')}>
+                  {text}
+                </div>
+              );
+            })}
+        </EdgeLabelRenderer>
+      )}
       {rewire && (
         <path
           className="nsc-rewire-preview"
           d={polylinePath([rewire.end === 'source' ? { x: targetX, y: targetY } : { x: sourceX, y: sourceY }, rewire.at])}
         />
       )}
-      {playing && data?.step && data.flow.status !== 'disabled' ? (
+      {playing && data && data.kind !== 'cable' && data.step && data.flow.status !== 'disabled' ? (
         <MessageDot path={path} step={data.step} steps={stepCount} color={(style?.stroke as string) ?? 'currentColor'} />
       ) : null}
       {showHandles && (

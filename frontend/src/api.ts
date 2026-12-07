@@ -1,3 +1,4 @@
+import { PORT_ENDPOINTS, type CableRecord, type PortRecord, type PortType } from './cables';
 import type { CanvasFooter, EditorConfig, ExtraType, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
 import type { ImportSummary } from './components/ImportModal';
 import type { ReplaceResult } from './components/ReplaceModal';
@@ -214,6 +215,30 @@ export class Api {
   /** Searches "app.model" objects without `ordering` (not every model has a name field). */
   searchAny(label: string, q: string, limit = 25) {
     return request<ListResponse<BriefObject>>('GET', `${this.listUrl(label)}${query({ q, limit, brief: 1 })}`);
+  }
+
+  /** NetBox cables by id (full objects with terminations). */
+  async cables(ids: number[]) {
+    if (!ids.length) return [];
+    const params = ids.map((id) => `id=${id}`).join('&');
+    const list = await request<ListResponse<CableRecord>>('GET', `${this.root}dcim/cables/?${params}&limit=${ids.length}`);
+    return list.results;
+  }
+
+  /** Ports of one type of a device (interfaces, front or rear ports). */
+  async ports(type: PortType, deviceId: number) {
+    const list = await request<ListResponse<PortRecord>>(
+      'GET', `${this.root}${PORT_ENDPOINTS[type]}${query({ device_id: deviceId, limit: 1000 })}`,
+    );
+    return list.results;
+  }
+
+  updateCable(id: number, data: Record<string, unknown>) {
+    return request<CableRecord>('PATCH', `${this.root}dcim/cables/${id}/`, data);
+  }
+
+  createCable(data: Record<string, unknown>) {
+    return request<CableRecord>('POST', `${this.root}dcim/cables/`, data);
   }
 
   updateService(id: number, data: Record<string, unknown>) {

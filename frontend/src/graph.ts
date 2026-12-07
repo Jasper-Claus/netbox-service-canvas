@@ -86,10 +86,16 @@ export function styleKeyOf(edge: CanvasEdge): string | null {
   return DERIVED_STYLE_KEY.test(edge.id) ? edge.id : null;
 }
 
-/** A derived line, drawn by the link edge along its stored route (if any). */
+/**
+ * A derived line along its stored route (if any). Cables are drawn by the editable cable edge (bend points, sides,
+ * port names at the ends), the other derived lines by the plain link edge.
+ */
 function withRoute(edge: CanvasEdge, style?: EdgeStyle): CanvasEdge {
-  const route = style?.points?.length ? { points: style.points, from: style.from, to: style.to } : {};
-  return { ...edge, type: 'link', data: { ...edge.data, ...route } as FlowEdgeData };
+  const cable = edge.data?.kind === 'cable';
+  const route = style?.points?.length || style?.from || style?.to
+    ? { points: style.points ?? [], from: style.from, to: style.to }
+    : {};
+  return { ...edge, type: cable ? 'cable' : 'link', data: { ...edge.data, ...route } as FlowEdgeData };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -433,11 +439,15 @@ export function cableEdge(c: Cable): CanvasEdge {
     target: c.target,
     type: 'straight',
     className: `nsc-edge-cable${c.active ? '' : ' nsc-edge-cable-inactive'}`,
-    style: { strokeWidth: 3, ...(c.active ? {} : { strokeDasharray: '8 4' }) },
+    style: {
+      strokeWidth: 3,
+      ...(c.color && /^[0-9a-f]{6}$/i.test(c.color) ? { stroke: `#${c.color}` } : {}),
+      ...(c.active ? {} : { strokeDasharray: '8 4' }),
+    },
     label: cableLabel(c),
     labelBgPadding: [4, 2] as [number, number],
     labelBgBorderRadius: 3,
-    selectable: false,
+    selectable: true,
     focusable: false,
     deletable: false,
     data: { kind: 'cable', cable: c },

@@ -463,6 +463,52 @@ describe('auto layout quality (Testlabor fixture)', () => {
     }
   });
 
+  it('keeps groups apart from each other and from non-members, also when members are scattered', async () => {
+    // "rack" holds pve1 and pve2; a second group holds services of different VMs and hosts; a third one a lone VM
+    const nodes = fixtureNodes();
+    const extra: CanvasNode[] = [
+      { id: groupNodeId('apps'), type: 'group', position: { x: 2000, y: 600 }, width: 300, height: 300, style: { width: 300, height: 300 },
+        data: { kind: 'group', clientKey: 'apps', dbId: 2, name: 'Apps', color: '2196f3' } },
+      { id: groupNodeId('mon'), type: 'group', position: { x: 2400, y: 600 }, width: 300, height: 300, style: { width: 300, height: 300 },
+        data: { kind: 'group', clientKey: 'mon', dbId: 3, name: 'Monitoring', color: '4caf50' } },
+    ];
+    const moved = nodes.map((n) => {
+      if (['paperless', 'nfs', 'grafana'].some((name) => n.id === k(name))) return { ...n, parentId: groupNodeId('apps'), position: { x: 30, y: 60 } };
+      if (n.id === k('monitoring-vm')) return { ...n, parentId: groupNodeId('mon'), position: { x: 30, y: 60 } };
+      return n;
+    });
+    for (const direction of ['RIGHT', 'DOWN'] as const) {
+      const result = await autoLayout([...extra, ...moved], fixtureEdges(), 10, { direction });
+      expect(checkNoOverlap(result.nodes), direction).toEqual([]);
+      const boxes = absolute(result.nodes);
+      const groups = result.nodes.filter((n) => n.type === 'group');
+      for (let i = 0; i < groups.length; i++) {
+        for (let j = i + 1; j < groups.length; j++) {
+          expect(overlap(boxes.get(groups[i].id)!, boxes.get(groups[j].id)!), `${direction}: ${groups[i].id} / ${groups[j].id}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('stacks the services of a VM under it when laid out downwards, so the drawing stays narrow', async () => {
+    const down = await run('DOWN');
+    const right = await run('RIGHT');
+    const boxes = absolute(down.result.nodes);
+    const docker = ['paperless', 'immich', 'nextcloud', 'vaultwarden'].map((name) => boxes.get(k(name))!);
+    // one column under docker-vm (same x), one below the other
+    expect(new Set(docker.map((b) => b.x)).size).toBe(1);
+    expect(new Set(docker.map((b) => b.y)).size).toBe(docker.length);
+    const extent = (nodes: CanvasNode[], axis: 'x' | 'y') => {
+      const all = [...absolute(nodes).values()];
+      const size = axis === 'x' ? 'width' : 'height';
+      return Math.max(...all.map((b) => b[axis] + b[size])) - Math.min(...all.map((b) => b[axis]));
+    };
+    // far narrower than all services side by side
+    const services = SPECS.filter((sp) => sp.type === 'service').length;
+    expect(extent(down.result.nodes, 'x')).toBeLessThan(services * 220 * 0.7);
+    expect(right.result.nodes.length).toBe(down.result.nodes.length);
+  });
+
   it('leaves an empty canvas alone', async () => {
     const result = await autoLayout([], [], 10);
     expect(result.nodes).toEqual([]);

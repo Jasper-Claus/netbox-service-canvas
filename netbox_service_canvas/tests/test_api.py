@@ -638,6 +638,34 @@ class CanvasCablesAPITest(APITestCase):
                 self.assertEqual(pair[end]['device'], f'dcim.device:{iface.device_id}')
             self.assertEqual(pair['a']['device'], link['source'])
 
+    def test_editor_payloads_swap_port_and_create_cable(self):
+        # The editor changes cables through the NetBox API with exactly these payloads (frontend/src/cables.ts)
+        self.grant_view()
+        self.add_permissions('dcim.view_cable', 'dcim.change_cable', 'dcim.add_cable')
+        spare = Interface.objects.create(device=self.switch, name='port9', type='1000base-t')
+        old = Interface.objects.get(device=self.switch, name='port1')
+        cable = old.cable
+        side = 'a_terminations' if cable.a_terminations[0] == old else 'b_terminations'
+        url = reverse('dcim-api:cable-detail', kwargs={'pk': cable.pk})
+        payload = {side: [{'object_type': 'dcim.interface', 'object_id': spare.pk}]}
+        response = self.client.patch(url, payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        names = {tuple(sorted(pair)) for pair in self.client.get(self.url(), **self.header).data['edges']['cables'][0]['interfaces']}
+        self.assertIn(('eth0', 'port9'), names)
+
+        eth2 = Interface.objects.create(device=self.o['device1'], name='eth2', type='1000base-t')
+        port10 = Interface.objects.create(device=self.switch, name='port10', type='1000base-t')
+        response = self.client.post(reverse('dcim-api:cable-list'), {
+            'a_terminations': [{'object_type': 'dcim.interface', 'object_id': eth2.pk}],
+            'b_terminations': [{'object_type': 'dcim.interface', 'object_id': port10.pk}],
+            'status': 'connected', 'type': 'cat6', 'color': 'ff0000', 'length': 2.5, 'length_unit': 'm',
+        }, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        response = self.client.patch(reverse('dcim-api:cable-detail', kwargs={'pk': response.data['id']}), {
+            'label': 'K1', 'type': '', 'status': 'planned', 'color': '', 'length': None, 'length_unit': '',
+        }, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+
     def test_graph_cable_colour_empty_when_mixed(self):
         cable = Cable.objects.first()
         cable.color = '00ff00'
@@ -1254,6 +1282,51 @@ class CanvasYamlAPITest(APITestCase):
         self.assertEqual((conn['source'], conn['target'], conn['port']), ({'device': 'Device 1'},
                                                                           {'service': 'grafana@Device 2'}, 3000))
         self.assertEqual(conn['line'], {'points': [[500, 70]], 'color': 'd63939'})
+
+    def test_routes_of_derived_lines_round_trip(self):
+        # Routes of cables and "runs on" lines are exported with object names and keyed by the new ids on import
+        d1, d2 = self.o['device1'], self.o['device2']
+        grafana = self.o['grafana']
+        route = {'points': [{'x': 300, 'y': 40}, {'x': 300, 'y': 90}], 'from': 'right', 'to': 'left'}
+        self.canvas.edge_styles = {
+            **self.canvas.edge_styles,
+            f'cable:{d1.pk}-{d2.pk}': route,
+            f'runs_on:ipam.service:{grafana.pk}': route,
+            'cable:999998-999999': route,  # devices that no longer exist: not exported
+        }
+        self.canvas.save()
+        self.grant()
+        data = yaml.safe_load(self.export())
+        kinds = {(r['kind'], tuple(tuple(o.items())[0] for o in r['objects'])) for r in data['routes']}
+        self.assertEqual(kinds, {
+            ('cable', (('device', 'Device 1'), ('device', 'Device 2'))),
+            ('runs_on', (('service', 'grafana@Device 2'),)),
+        })
+        self.assertEqual(data['routes'][0]['points'], [[300, 40], [300, 90]])
+
+        copy = Canvas.objects.create(name='Copy')
+        response = self.do_import(copy, yaml.safe_dump(data))
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[f'cable:{d1.pk}-{d2.pk}'], route)
+        self.assertEqual(copy.edge_styles[f'runs_on:ipam.service:{grafana.pk}'], route)
+
+    def test_cable_route_turns_round_when_the_device_order_differs(self):
+        d1, d2 = self.o['device1'], self.o['device2']
+        self.grant()
+        data = yaml.safe_load(self.export())
+        data['routes'] = [{
+            'kind': 'cable', 'objects': [{'device': 'Device 2'}, {'device': 'Device 1'}],
+            'points': [[1, 2], [3, 4]], 'from': 'top', 'to': 'left',
+        }]
+        copy = Canvas.objects.create(name='Copy')
+        self.assertHttpStatus(self.do_import(copy, yaml.safe_dump(data)), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        low, high = sorted((d1.pk, d2.pk))
+        expected = {'points': [{'x': 3.0, 'y': 4.0}, {'x': 1.0, 'y': 2.0}], 'from': 'left', 'to': 'top'}
+        if d2.pk < d1.pk:
+            expected = {'points': [{'x': 1.0, 'y': 2.0}, {'x': 3.0, 'y': 4.0}], 'from': 'top', 'to': 'left'}
+        self.assertEqual(copy.edge_styles[f'cable:{low}-{high}'], expected)
 
     def test_round_trip_into_a_new_canvas(self):
         self.grant()
