@@ -921,6 +921,23 @@
   border-top: 3px solid #0d9488;
   background: color-mix(in srgb, #0d9488 6%, var(--nsc-card));
 }
+/* Overlay networks (VPN, Tailscale): their traffic runs over the host's other networks */
+.nsc-root .nsc-node-prefix.nsc-node-overlay {
+  border-top: 3px dashed #7048e8;
+  border-style: dashed;
+  border-color: #7048e8;
+  background: color-mix(in srgb, #7048e8 6%, var(--nsc-card));
+}
+.nsc-root .nsc-node-prefix.nsc-node-overlay .nsc-node-head .mdi {
+  color: #7048e8;
+}
+.nsc-root .nsc-edge-member-of.nsc-edge-overlay .react-flow__edge-path {
+  stroke: #7048e8;
+}
+.nsc-root .nsc-edge-overlay-down .react-flow__edge-path {
+  stroke: #f59f00;
+  opacity: 1;
+}
 .nsc-root .nsc-node-prefix .nsc-node-head .mdi,
 .nsc-root .nsc-node-vlan .nsc-node-head .mdi {
   color: #0d9488;

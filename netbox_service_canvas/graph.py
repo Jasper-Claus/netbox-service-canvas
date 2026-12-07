@@ -18,6 +18,7 @@ from django.urls import reverse
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, IPAddress, Prefix, Service
 from virtualization.models import Cluster, VirtualMachine, VMInterface
+from vpn.models import TunnelTermination
 
 from .compat import service_ports
 from .icons import device_icon, vm_icon
@@ -59,6 +60,8 @@ CLUSTER = "virtualization.cluster"
 CANVAS_LABEL = "netbox_service_canvas.canvas"
 DNS_RECORD = "netbox_vitalqip.dnsrecord"
 ENDPOINT = "netbox_endpoints.endpoint"
+# Tag slug of overlay prefixes (VPN, Tailscale) whose tunnels are not documented as vpn.TunnelTermination
+OVERLAY_TAG = "overlay"
 
 
 def register_optional_types():
@@ -208,6 +211,7 @@ def describe(obj, label=None):
             "vrf": str(obj.vrf) if obj.vrf_id else None,
             "vlan_key": make_key(VLAN_LABEL, obj.vlan_id) if obj.vlan_id else None,
             "vid": None,
+            "overlay": _is_overlay_prefix(obj),
         }
     elif label == VLAN_LABEL:
         data["status"] = _status(obj)
@@ -320,7 +324,7 @@ def fetch_objects(user, keys_by_label):
         elif label == APPLICATION:
             qs = qs.prefetch_related("services")
         elif label == PREFIX:
-            qs = qs.select_related("vrf", "vlan")
+            qs = qs.select_related("vrf", "vlan").prefetch_related("tags")
         elif label == VLAN_LABEL:
             qs = qs.select_related("site", "group")
         elif label == IP_LABEL:
@@ -551,7 +555,10 @@ def _prefix_matches(prefix, address, vrf_id):
 
 
 def _host_ips(user, keys_by_label):
-    """(member key, IP address, VRF id) for every IP address on an interface of the given devices/VMs."""
+    """
+    (member key, IP address, VRF id, interface, IP pk) for every IP address on an interface of the given devices/VMs.
+    `interface` is (content type id, interface pk), the key of the interface in `_overlay_interfaces`.
+    """
     result = []
     for label, iface_model, host_field in (
         (DEVICE, Interface, "device_id"),
@@ -568,16 +575,48 @@ def _host_ips(user, keys_by_label):
         if not hosts:
             continue
         ct = ContentType.objects.get_for_model(iface_model)
-        for address, vrf_id, iface_id in (
+        for address, vrf_id, iface_id, ip_pk in (
             _visible(IPAddress.objects.all(), user)
             .filter(
                 assigned_object_type=ct,
                 assigned_object_id__in=hosts,
             )
-            .values_list("address", "vrf_id", "assigned_object_id")
+            .values_list("address", "vrf_id", "assigned_object_id", "pk")
         ):
-            result.append((make_key(label, hosts[iface_id]), address, vrf_id))
+            result.append(
+                (
+                    make_key(label, hosts[iface_id]),
+                    address,
+                    vrf_id,
+                    (ct.pk, iface_id),
+                    ip_pk,
+                )
+            )
     return result
+
+
+def _overlay_interfaces(interfaces):
+    """
+    The interfaces among `interfaces` ((content type id, pk) pairs) that terminate a tunnel (vpn.TunnelTermination):
+    the interface of an overlay network such as WireGuard or Tailscale. Maps each to its outside (underlay) IP
+    address as (address, VRF id), or None if the termination has no outside IP.
+    """
+    result = {}
+    by_ct = defaultdict(set)
+    for ct_id, pk in interfaces:
+        by_ct[ct_id].add(pk)
+    for ct_id, pks in by_ct.items():
+        for pk, address, vrf_id in TunnelTermination.objects.filter(
+            termination_type_id=ct_id, termination_id__in=pks
+        ).values_list("termination_id", "outside_ip__address", "outside_ip__vrf_id"):
+            if result.get((ct_id, pk)) is None:
+                result[(ct_id, pk)] = (address, vrf_id) if address is not None else None
+    return result
+
+
+def _is_overlay_prefix(prefix):
+    """A prefix tagged "overlay" (fallback for overlay networks without a documented tunnel)."""
+    return any(tag.slug == OVERLAY_TAG for tag in prefix.tags.all())
 
 
 def _host_vlans(keys_by_label, vlan_pks):
@@ -625,18 +664,71 @@ def member_of_edges(user, keys_by_label, objects):
 
     def add(source, target):
         edge_id = f"member_of:{source}:{target}"
-        edges[edge_id] = {"id": edge_id, "source": source, "target": target}
+        edges.setdefault(edge_id, {"id": edge_id, "source": source, "target": target})
+
+    def best_prefix(address, vrf_id):
+        matches = [p for p in prefixes if _prefix_matches(p, address, vrf_id)]
+        return max(matches, key=lambda p: p.prefix.prefixlen) if matches else None
 
     if prefixes:
-        for member, address, vrf_id in _host_ips(user, keys_by_label):
-            matches = [p for p in prefixes if _prefix_matches(p, address, vrf_id)]
-            if matches:
-                best = max(matches, key=lambda p: p.prefix.prefixlen)
-                add(member, make_key(PREFIX, best.pk))
+        host_ips = _host_ips(user, keys_by_label)
+        tunnels = _overlay_interfaces({row[3] for row in host_ips})
+        tagged = {p.pk for p in prefixes if _is_overlay_prefix(p)}
+        # Overlay memberships: edge id -> underlay prefix keys (None: underlay = the host's other networks)
+        overlay = {}
+        # The prefix key and IP pk of every host IP, to propose an outside IP for a missing tunnel termination
+        located = []
+        for member, address, vrf_id, iface, ip_pk in host_ips:
+            best = best_prefix(address, vrf_id)
+            if best is None:
+                continue
+            target = make_key(PREFIX, best.pk)
+            located.append((member, target, iface, ip_pk))
+            add(member, target)
+            edge_id = f"member_of:{member}:{target}"
+            if iface in tunnels:
+                outside = tunnels[iface]
+                underlay = best_prefix(*outside) if outside else None
+                via = overlay.get(edge_id) or set()
+                if underlay is not None and underlay.pk != best.pk:
+                    via.add(make_key(PREFIX, underlay.pk))
+                overlay[edge_id] = via
+                if outside is None:
+                    edges[edge_id]["tunnel_issue"] = "no_outside_ip"
+            elif best.pk in tagged:
+                overlay.setdefault(edge_id, None)
+                edges[edge_id].setdefault("tunnel_issue", "no_termination")
+                ct = ContentType.objects.get_for_id(iface[0])
+                edges[edge_id].setdefault(
+                    "interface", {"type": f"{ct.app_label}.{ct.model}", "id": iface[1]}
+                )
+        for edge_id, via in overlay.items():
+            edge = edges[edge_id]
+            edge["overlay"] = True
+            if via is None:
+                # Tag fallback: the overlay runs over the host's networks that are not overlays themselves
+                via = {
+                    e["target"]
+                    for e in edges.values()
+                    if e["source"] == edge["source"]
+                    and e["target"].startswith(f"{PREFIX}:")
+                    and f"member_of:{e['source']}:{e['target']}" not in overlay
+                }
+            edge["via"] = sorted(via)
+            if edge.get("tunnel_issue") == "no_termination":
+                edge["outside_ip_id"] = next(
+                    (
+                        ip_pk
+                        for member, target, iface, ip_pk in located
+                        if member == edge["source"]
+                        and target in via
+                        and iface[1] != edge["interface"]["id"]
+                    ),
+                    None,
+                )
         for ip in objects_ips:
-            matches = [p for p in prefixes if _prefix_matches(p, ip.address, ip.vrf_id)]
-            if matches:
-                best = max(matches, key=lambda p: p.prefix.prefixlen)
+            best = best_prefix(ip.address, ip.vrf_id)
+            if best is not None:
                 add(make_key(IP_LABEL, ip.pk), make_key(PREFIX, best.pk))
         for prefix in prefixes:
             if prefix.vlan_id in vlan_pks:
@@ -813,6 +905,11 @@ def build_edges(user, node_keys, descriptors):
             )
             if edge["source"] in present and edge["target"] in present
         ]
+    # Prefixes that are overlays by a tunnel termination (not only by tag) are drawn as overlays too
+    for edge in member_of:
+        network = (descriptors.get(edge["target"]) or {}).get("network") if edge.get("overlay") else None
+        if network is not None:
+            network["overlay"] = True
     member_of += resolves_to
     in_cluster, clusters = cluster_edges(descriptors, present)
     portals = portal_edges(user, keys_by_label, present)

@@ -56,6 +56,8 @@ export interface NetworkInfo {
   vlan_key: string | null;
   /** VLANs only: the VLAN ID. */
   vid: number | null;
+  /** Prefixes only: tagged "overlay" (VPN, Tailscale). Older backends do not send it. */
+  overlay?: boolean;
 }
 
 /** Compact description of a NetBox object, as returned by the plugin's graph endpoint. */
@@ -199,6 +201,20 @@ export interface MemberOf {
   id: string;
   source: string; // device, VM or prefix key
   target: string; // prefix or VLAN key
+  /**
+   * Host in an overlay network (VPN, Tailscale): its traffic runs over other networks, the underlay. Found from a
+   * vpn.TunnelTermination on the interface (underlay = prefix of its outside IP) or from the prefix tag "overlay"
+   * (underlay = the host's other networks). Older backends do not send it.
+   */
+  overlay?: boolean;
+  /** Overlay only: keys of the underlay prefixes on the canvas. The host is in the overlay while one of them is up. */
+  via?: string[];
+  /** Overlay only: the tunnel is not documented completely (no termination, or one without outside IP). */
+  tunnel_issue?: 'no_termination' | 'no_outside_ip';
+  /** tunnel_issue "no_termination": the overlay interface ("dcim.interface" or "virtualization.vminterface", pk). */
+  interface?: { type: string; id: number };
+  /** tunnel_issue "no_termination": an IP of the host in an underlay prefix, proposed as outside IP. */
+  outside_ip_id?: number | null;
 }
 
 /** A host device or VM and its virtualization cluster (VMs pinned to a host on the canvas are linked to the host). */

@@ -65,3 +65,27 @@ describe('data check', () => {
     expect(texts.filter((text) => !(text in DE))).toEqual([]);
   });
 });
+
+describe('overlay without documented tunnel', () => {
+  it('proposes to document the tunnel with the LAN IP as outside IP', () => {
+    const objects = [
+      { key: 'dcim.device:3', type: 'device', name: 'cluster-node-3' },
+      { key: 'ipam.prefix:1', type: 'prefix', name: '192.168.2.0/24' },
+      { key: 'ipam.prefix:2', type: 'prefix', name: '100.64.0.0/10' },
+    ] as ObjectDescriptor[];
+    const issues = checkData(objects, {
+      runs_on: [], part_of: [], flows: [],
+      member_of: [{
+        id: 'member_of:dcim.device:3:ipam.prefix:2', source: 'dcim.device:3', target: 'ipam.prefix:2',
+        overlay: true, via: ['ipam.prefix:1'], tunnel_issue: 'no_termination',
+        interface: { type: 'dcim.interface', id: 7 }, outside_ip_id: 42,
+      }],
+    });
+    const issue = issues.find((i) => i.rule === 'overlay-tunnel')!;
+    expect(issue.params.via).toBe('192.168.2.0/24');
+    expect(issue.fix?.action).toEqual({
+      type: 'tunnel-termination', name: '100.64.0.0/10 cluster-node-3',
+      interfaceType: 'dcim.interface', interfaceId: 7, outsideIpId: 42,
+    });
+  });
+});

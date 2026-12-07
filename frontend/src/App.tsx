@@ -408,6 +408,11 @@ function Editor({ config }: { config: EditorConfig }) {
     [nodes],
   );
 
+  const names = useMemo(
+    () => new Map(nodes.filter(isObjectNode).map((n) => [n.data.key, n.data.desc?.name ?? n.data.key])),
+    [nodes],
+  );
+
   const impact = useMemo(
     () => (impactRoots.length ? computeImpact(impactRoots, graphEdges) : null),
     [impactRoots, graphEdges],
@@ -431,16 +436,27 @@ function Editor({ config }: { config: EditorConfig }) {
             ? impact.flows.has(e.data.portal.flow.id)
           : e.data?.kind === 'cable'
             ? down(e.source) && down(e.target)
-            : failed.has(e.source) && failed.has(e.target);
+            : failed.has(e.source) && failed.has(e.target)
+              || (e.data?.kind === 'member_of' && impact.overlayDown.has(e.id));
         edge = {
           ...edge,
           className: `${edge.className ?? ''} ${hit ? 'nsc-edge-impact' : 'nsc-edge-dim'}`,
           data: hit || !edge.data ? edge.data : { ...edge.data, faded: true },
         };
+        // Overlay (VPN, Tailscale) whose underlay failed: the host is not reachable over it any more
+        if (e.data?.kind === 'member_of' && impact.overlayDown.has(e.id)) {
+          const via = (e.data.memberOf.via ?? []).map((k) => names.get(k) ?? k).join(', ');
+          edge = {
+            ...edge,
+            className: `${edge.className ?? ''} nsc-edge-overlay-down`,
+            label: t('Not reachable over the overlay: it runs over {via}', { via }),
+            labelShowBg: true,
+          };
+        }
       }
       return edge;
     });
-  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, selectedCableId, selectedLinkId, impact, edgeStyles]);
+  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, selectedCableId, selectedLinkId, impact, edgeStyles, names]);
 
   /**
    * Hover highlight: resting the mouse on an object shows its lines strongly and fades the others, so it is clear what

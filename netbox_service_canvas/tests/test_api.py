@@ -1119,6 +1119,83 @@ class NetworkGraphAPITest(APITestCase):
         self.assertFalse(canvas.nodes.exists())
 
 
+class OverlayGraphAPITest(APITestCase):
+    """
+    Overlay networks (Tailscale, WireGuard): "member of" edges to an overlay prefix name the underlay prefixes
+    ("via"), from a vpn.TunnelTermination with outside IP or, without one, from the prefix tag "overlay".
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cls.lan = Prefix.objects.create(prefix='192.168.2.0/24')
+        cls.ts = Prefix.objects.create(prefix='100.64.0.0/10')
+        device = cls.o['device1']
+        cls.eth0 = Interface.objects.create(device=device, name='eth0', type='1000base-t')
+        cls.ts0 = Interface.objects.create(device=device, name='tailscale0', type='virtual')
+        cls.lan_ip = IPAddress.objects.create(address='192.168.2.151/24', assigned_object=cls.eth0)
+        IPAddress.objects.create(address='100.120.216.94/32', assigned_object=cls.ts0)
+        cls.device = f'dcim.device:{device.pk}'
+        cls.klan = f'ipam.prefix:{cls.lan.pk}'
+        cls.kts = f'ipam.prefix:{cls.ts.pk}'
+
+    def setUp(self):
+        super().setUp()
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'ipam.view_prefix', 'ipam.view_ipaddress',
+        )
+        self.canvas = Canvas.objects.create(name='Overlay')
+        for obj in (self.o['device1'], self.lan, self.ts):
+            CanvasNode.objects.create(canvas=self.canvas, object=obj, x=0, y=0)
+
+    def graph(self):
+        url = reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': self.canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def edge(self, data, target):
+        return next(e for e in data['edges']['member_of'] if e['source'] == self.device and e['target'] == target)
+
+    def test_plain_networks(self):
+        data = self.graph()
+        self.assertNotIn('overlay', self.edge(data, self.kts))
+        self.assertFalse(data['objects'][self.kts]['network']['overlay'])
+
+    def test_tunnel_termination(self):
+        from vpn.models import Tunnel, TunnelTermination
+        tunnel = Tunnel.objects.create(name='tailnet', status='active', encapsulation='wireguard')
+        TunnelTermination.objects.create(tunnel=tunnel, role='peer', termination=self.ts0, outside_ip=self.lan_ip)
+        data = self.graph()
+        edge = self.edge(data, self.kts)
+        self.assertTrue(edge['overlay'])
+        self.assertEqual(edge['via'], [self.klan])
+        self.assertNotIn('tunnel_issue', edge)
+        self.assertNotIn('overlay', self.edge(data, self.klan))
+        self.assertTrue(data['objects'][self.kts]['network']['overlay'])
+
+    def test_tunnel_termination_without_outside_ip(self):
+        from vpn.models import Tunnel, TunnelTermination
+        tunnel = Tunnel.objects.create(name='tailnet', status='active', encapsulation='wireguard')
+        TunnelTermination.objects.create(tunnel=tunnel, role='peer', termination=self.ts0)
+        edge = self.edge(self.graph(), self.kts)
+        self.assertTrue(edge['overlay'])
+        self.assertEqual(edge['via'], [])
+        self.assertEqual(edge['tunnel_issue'], 'no_outside_ip')
+
+    def test_overlay_tag_fallback(self):
+        self.ts.tags.add(Tag.objects.create(name='overlay', slug='overlay'))
+        data = self.graph()
+        edge = self.edge(data, self.kts)
+        self.assertTrue(edge['overlay'])
+        self.assertEqual(edge['via'], [self.klan])
+        self.assertEqual(edge['tunnel_issue'], 'no_termination')
+        self.assertEqual(edge['interface'], {'type': 'dcim.interface', 'id': self.ts0.pk})
+        self.assertEqual(edge['outside_ip_id'], self.lan_ip.pk)
+        self.assertTrue(data['objects'][self.kts]['network']['overlay'])
+
+
 class IPAddressCircuitGraphAPITest(APITestCase):
     """
     IP addresses (e.g. load balancer VIPs) and circuits as nodes and connection endpoints.

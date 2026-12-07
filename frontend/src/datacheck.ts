@@ -6,7 +6,9 @@ import type { Flow, GraphEdges, ObjectDescriptor } from './types';
 export type FixAction =
   | { type: 'delete'; flowId: number }
   | { type: 'update'; flowId: number; data: Record<string, unknown> }
-  | { type: 'merge-bi'; keepId: number; deleteId: number };
+  | { type: 'merge-bi'; keepId: number; deleteId: number }
+  /** Document an overlay (Tailscale, WireGuard) in NetBox: a tunnel terminated on the interface, with outside IP. */
+  | { type: 'tunnel-termination'; name: string; interfaceType: string; interfaceId: number; outsideIpId: number };
 
 export interface Issue {
   /** Stable id (rule + objects), used as React key and to dismiss. */
@@ -36,6 +38,8 @@ function flowName(f: Flow, name: (k: string) => string): string {
  *   - a connection to a host although one of its services listens on that port (should end at the service)
  *   - a connection without port although the target service has exactly one
  *   - a proxy connection to a device/VM, an application without services, a service nobody uses
+ *   - a host in an overlay network (prefix tagged "overlay") whose tunnel is not documented (vpn.TunnelTermination
+ *     with outside IP), so the impact analysis has to guess the underlay
  */
 export function checkData(objects: ObjectDescriptor[], edges: GraphEdges): Issue[] {
   const byKey = new Map(objects.map((o) => [o.key, o]));
@@ -163,6 +167,34 @@ export function checkData(objects: ObjectDescriptor[], edges: GraphEdges): Issue
         params: { name: o.name },
       });
     }
+  }
+  // 8. Overlay networks (VPN, Tailscale) without a documented tunnel
+  for (const m of edges.member_of ?? []) {
+    if (!m.overlay || !m.tunnel_issue) continue;
+    const params = { host: name(m.source), network: name(m.target) };
+    if (m.tunnel_issue === 'no_outside_ip') {
+      issues.push({
+        id: `overlay-outside:${m.id}`, rule: 'overlay-outside', severity: 'info', keys: [m.source, m.target],
+        text: '{host}: the tunnel termination of its overlay IP in {network} has no outside IP, so the network it runs over is unknown.',
+        params,
+      });
+      continue;
+    }
+    const via = (m.via ?? []).map(name).join(', ');
+    issues.push({
+      id: `overlay-tunnel:${m.id}`, rule: 'overlay-tunnel', severity: 'info', keys: [m.source, m.target],
+      text: via
+        ? '{host} has an overlay IP in {network}, but no tunnel termination with outside IP. The impact analysis assumes the overlay runs over {via}.'
+        : '{host} has an overlay IP in {network}, but no tunnel termination with outside IP.',
+      params: via ? { ...params, via } : params,
+      fix: m.interface && m.outside_ip_id ? {
+        label: 'Document the tunnel in NetBox',
+        action: {
+          type: 'tunnel-termination', name: `${params.network} ${params.host}`,
+          interfaceType: m.interface.type, interfaceId: m.interface.id, outsideIpId: m.outside_ip_id,
+        },
+      } : undefined,
+    });
   }
   return issues;
 }

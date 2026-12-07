@@ -31,7 +31,9 @@ export function DataCheck({ issues, onSelectObject, onSelectFlow, onFixed }: Pro
   const allowed = (action: FixAction) => !readOnly && (
     action.type === 'delete' ? perms.delete_connection
       : action.type === 'update' ? perms.change_connection
-        : perms.change_connection && perms.delete_connection
+        // NetBox checks the VPN permissions itself
+        : action.type === 'tunnel-termination' ? true
+          : perms.change_connection && perms.delete_connection
   );
 
   const apply = async (issue: Issue) => {
@@ -41,7 +43,9 @@ export function DataCheck({ issues, onSelectObject, onSelectFlow, onFixed }: Pro
     try {
       if (action.type === 'delete') await api.deleteConnection(action.flowId);
       else if (action.type === 'update') await api.updateConnection(action.flowId, action.data);
-      else {
+      else if (action.type === 'tunnel-termination') {
+        await api.createTunnelTermination(action.name, action.interfaceType, action.interfaceId, action.outsideIpId);
+      } else {
         await api.updateConnection(action.keepId, { direction: 'bi' });
         await api.deleteConnection(action.deleteId);
       }

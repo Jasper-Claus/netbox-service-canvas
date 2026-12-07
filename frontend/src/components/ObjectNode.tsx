@@ -113,7 +113,7 @@ function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) 
 
   return (
     <div
-      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}${sized ? ' nsc-node-sized' : ''}`}
+      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}${sized ? ' nsc-node-sized' : ''}${desc.network?.overlay ? ' nsc-node-overlay' : ''}`}
       style={{ ['--nsc-status' as string]: statusColorVar(desc.status?.color) }}
       title={desc.status ? t('Status: {status}. Click for details', { status: desc.status.label }) : t('Click for details')}
     >

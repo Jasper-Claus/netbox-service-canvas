@@ -14,6 +14,7 @@ import {
   isNetworkKey,
   LABEL_TO_TYPE,
   makeKey,
+  memberOfEdge,
   parseKey,
   placeNew,
   reparent,
@@ -30,7 +31,7 @@ import { searchObjects } from './components/CanvasSearch';
 import {
   addHandles, bezierPoint, halfway, lineGeometry, pointAlong, polylinePath, smoothPath, stepPoints, stepTiming,
 } from './components/FlowEdge';
-import type { Flow, GraphResponse, ObjectDescriptor } from './types';
+import type { Flow, GraphEdges, GraphResponse, ObjectDescriptor } from './types';
 import { parsePorts, slugify } from './util';
 import { guessProtocol } from './choices';
 
@@ -980,5 +981,43 @@ describe('collapsed groups', () => {
   it('nothing is dropped into a collapsed group', () => {
     const nodes = buildNodes(graph, 10);
     expect(findGroupAt(nodes, { x: 100, y: 100, width: 220, height: 64 })).toBeNull();
+  });
+});
+
+describe('overlay networks (VPN, Tailscale)', () => {
+  // cluster-node-3: eth0 192.168.2.151/24 (LAN), tailscale0 100.120.216.94/32 in 100.64.0.0/10 over the LAN
+  const NODE = 'dcim.device:3';
+  const LAN = 'ipam.prefix:1';
+  const TS = 'ipam.prefix:2';
+  const graphEdges = (overlay: boolean): GraphEdges => ({
+    runs_on: [], part_of: [], flows: [], cables: [],
+    member_of: [
+      { id: `member_of:${NODE}:${LAN}`, source: NODE, target: LAN },
+      overlay
+        ? { id: `member_of:${NODE}:${TS}`, source: NODE, target: TS, overlay: true, via: [LAN] }
+        : { id: `member_of:${NODE}:${TS}`, source: NODE, target: TS },
+    ],
+  });
+
+  it('makes the host unreachable when the underlay fails', () => {
+    const impact = computeImpact(LAN, graphEdges(true));
+    expect(impactRole(impact, NODE)).toBe('unreachable');
+    expect(impact.overlayDown.has(`member_of:${NODE}:${TS}`)).toBe(true);
+  });
+
+  it('keeps the host reachable when only the overlay fails', () => {
+    const impact = computeImpact(TS, graphEdges(true));
+    expect(impactRole(impact, NODE)).toBe('none');
+    expect(impact.overlayDown.size).toBe(0);
+  });
+
+  it('treats a network without overlay data as independent (as before)', () => {
+    expect(impactRole(computeImpact(LAN, graphEdges(false)), NODE)).toBe('none');
+  });
+
+  it('draws overlay memberships dashed', () => {
+    const edge = memberOfEdge(graphEdges(true).member_of![1]);
+    expect(edge.className).toContain('nsc-edge-overlay');
+    expect(edge.style?.strokeDasharray).toBeTruthy();
   });
 });

@@ -451,8 +451,8 @@ export function memberOfEdge(m: MemberOf): CanvasEdge {
     source: m.source,
     target: m.target,
     type: 'straight',
-    className: 'nsc-edge-member-of',
-    style: { strokeWidth: 1.5 },
+    className: m.overlay ? 'nsc-edge-member-of nsc-edge-overlay' : 'nsc-edge-member-of',
+    style: m.overlay ? { strokeWidth: 1.5, strokeDasharray: '6 4' } : { strokeWidth: 1.5 },
     selectable: true,
     focusable: false,
     deletable: false,
@@ -806,6 +806,8 @@ export interface Impact {
    * not pinned to a host (HA restarts them on the remaining hosts), and what runs on them. Not counted as affected.
    */
   degraded: Set<string>;
+  /** Overlay memberships (member_of edge ids) that are down because all their underlay networks failed. */
+  overlayDown: Set<string>;
 }
 
 /**
@@ -820,7 +822,8 @@ export interface Impact {
  *   4. Cables: a device whose cables (on the canvas) all lead to failed or unreachable devices is unreachable, and so
  *      is everything running on it. Example: a switch fails, the servers only cabled to it become unreachable.
  *   5. Networks: a prefix fails together with its VLAN. A device/VM whose networks (on the canvas) have all failed is
- *      unreachable. A failing member never affects the network; connections passing through a failed network (hop)
+ *      unreachable. An overlay network (VPN, Tailscale) counts only while one of its underlay networks is up: its
+ *      traffic runs over them, so a host whose LAN fails is unreachable even though its overlay prefix is fine. A failing member never affects the network; connections passing through a failed network (hop)
  *      break as in 2.
  *   6. DNS records: unreachable once all IP addresses they resolve to (on the canvas) have failed or are unreachable.
  *   7. Clusters: all VMs of a failed cluster fail. The cluster's hosts on the canvas are a redundancy group for its VMs
@@ -913,11 +916,16 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
     cablePeers.get(c.target)!.add(c.source);
   }
   const networksOf = new Map<string, Set<string>>();
+  // Overlay memberships: member|network -> underlay networks
+  const underlayOf = new Map<string, { id: string; via: string[] }>();
   for (const m of edges.member_of ?? []) {
     if (isNetworkKey(m.source)) continue;
     if (!networksOf.has(m.source)) networksOf.set(m.source, new Set());
     networksOf.get(m.source)!.add(m.target);
+    if (m.overlay && m.via?.length) underlayOf.set(`${m.source}|${m.target}`, { id: m.id, via: m.via });
   }
+  const overlayDown = new Set<string>();
+  for (const { id, via } of underlayOf.values()) if (via.every((v) => direct.has(v))) overlayDown.add(id);
   const indirect = new Set<string>();
   const unreachable = new Set<string>();
   const flows = new Set<number>();
@@ -974,7 +982,7 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
       // DNS records: unreachable once every IP they resolve to has failed or is unreachable (GSLB: one per site)
       const down = isDnsRecordKey(member)
         ? (n: string) => failed.has(n) || unreachable.has(n)
-        : (n: string) => direct.has(n);
+        : (n: string) => direct.has(n) || overlayDown.has(underlayOf.get(`${member}|${n}`)?.id ?? '');
       if ([...networks].every(down) && markUnreachable(member)) changed = true;
     }
     for (const r of edges.runs_on) {
@@ -1040,7 +1048,7 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
     unreachable.delete(r);
     degraded.delete(r);
   }
-  return { root, roots, direct, indirect, unreachable, flows, degraded };
+  return { root, roots, direct, indirect, unreachable, flows, degraded, overlayDown };
 }
 
 export function impactRole(impact: Impact | null, key: string): ImpactRole | undefined {

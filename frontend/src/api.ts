@@ -241,6 +241,26 @@ export class Api {
     return request<CableRecord>('POST', `${this.root}dcim/cables/`, data);
   }
 
+  /**
+   * Documents an overlay network (Tailscale, WireGuard) in NetBox: a tunnel terminated on the overlay interface, whose
+   * outside IP is the address the tunnel runs over (underlay).
+   */
+  async createTunnelTermination(name: string, interfaceType: string, interfaceId: number, outsideIpId: number) {
+    const tunnel = await request<{ id: number }>('POST', `${this.root}vpn/tunnels/`, {
+      name: name.slice(0, 100), status: 'active', encapsulation: 'wireguard',
+    });
+    try {
+      return await request<{ id: number }>('POST', `${this.root}vpn/tunnel-terminations/`, {
+        tunnel: tunnel.id, role: 'peer', termination_type: interfaceType, termination_id: interfaceId,
+        outside_ip: outsideIpId,
+      });
+    } catch (e) {
+      // Do not leave a tunnel without termination behind
+      await request('DELETE', `${this.root}vpn/tunnels/${tunnel.id}/`).catch(() => undefined);
+      throw e;
+    }
+  }
+
   updateService(id: number, data: Record<string, unknown>) {
     return request<{ id: number }>('PATCH', `${this.root}ipam/services/${id}/`, data);
   }
