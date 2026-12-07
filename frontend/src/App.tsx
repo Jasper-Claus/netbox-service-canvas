@@ -433,6 +433,32 @@ function Editor({ config }: { config: EditorConfig }) {
     });
   }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, impact, edgeStyles]);
 
+  /**
+   * Hover highlight: resting the mouse on an object shows its lines strongly and fades the others, so it is clear what
+   * belongs to what in a dense drawing. A short delay keeps it calm while the mouse just passes over boxes; the impact
+   * view has its own highlight and wins.
+   */
+  const [hoverNode, setHoverNode] = useState<string | null>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const hoverEnter = useCallback((_: unknown, node: CanvasNode) => {
+    window.clearTimeout(hoverTimer.current);
+    if (!isObjectNode(node)) return;
+    hoverTimer.current = window.setTimeout(() => setHoverNode(node.id), 250);
+  }, []);
+  const hoverLeave = useCallback(() => {
+    window.clearTimeout(hoverTimer.current);
+    setHoverNode(null);
+  }, []);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+  const shownEdges = useMemo(() => {
+    if (!hoverNode || impact) return edges;
+    if (!edges.some((e) => e.source === hoverNode || e.target === hoverNode)) return edges;
+    return edges.map((e) => ({
+      ...e,
+      className: `${e.className ?? ''} ${e.source === hoverNode || e.target === hoverNode ? 'nsc-edge-focus' : 'nsc-edge-faded'}`,
+    }));
+  }, [edges, hoverNode, impact]);
+
   /** Nodes as rendered: impact highlight and per-type draggability are derived, not stored. */
   const displayNodes = useMemo(() => {
     if (!impact && layoutEditable === notesEditable) return nodes;
@@ -1280,7 +1306,10 @@ function Editor({ config }: { config: EditorConfig }) {
             )}
             <ReactFlow<CanvasNode, CanvasEdge>
               nodes={displayNodes}
-              edges={edges}
+              edges={shownEdges}
+              onNodeMouseEnter={hoverEnter}
+              onNodeMouseLeave={hoverLeave}
+              onNodeDragStart={hoverLeave}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               onNodesChange={handleNodesChange}

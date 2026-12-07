@@ -20,9 +20,18 @@ migrations.
   beside it. The routes are kept: connections become step lines with those bend points, derived lines follow their
   stored route (without one they are drawn from the sides facing each other, cables as step lines).
 - **Rows layout stays narrow**: laid out downwards, the services of one VM (or host) are stacked under it instead of
-  side by side – the "leaves stacked" policy of tree layouts in yEd and draw.io – and hang on a bus line.
-- **Groups never overlap** after an auto layout: members of a group are kept together (a group whose members belong
-  to different hosts is laid out as its own block), and anything still in the way is moved aside.
+  side by side – the "leaves stacked" policy of tree layouts in yEd and draw.io – and hang on a bus line. More than
+  six wrap into further stacks side by side (8 services: 2 × 4, 20 services: 4 × 5), so long lists do not stretch the
+  drawing.
+- **Groups never overlap** after an auto layout, neither each other nor objects that are not members: groups are
+  laid out as blocks (like clusters in ELK or dagre). A group that fits the host → VM → service bands (a rack of
+  hosts, a host with its VMs, the services of one VM) stays inside its band; a group that does not (services of
+  different hosts) becomes a block of its own. Decided before anything is placed, so nothing is pushed around
+  afterwards.
+- **Fewer crossings**: several orderings are tried (barycentre sweeps, then swapping neighbours as in Graphviz
+  `dot`) and the one with the fewest crossing lines wins – deterministic, the same result on every run.
+- **Hover highlight**: rest the mouse on an object and its lines are drawn stronger, all others fade (not during the
+  impact view, which has its own highlight).
 - **Edit cables on the canvas**: click a cable for the cable panel – every port pair with a select to plug the cable
   into another port of the same device (ports with another cable are disabled), and label, type, status, colour and
   length of each cable, saved to NetBox. Bend points and sides are dragged like on a connection line. The cable colour

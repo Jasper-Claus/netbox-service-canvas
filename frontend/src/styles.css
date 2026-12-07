@@ -973,6 +973,16 @@
   stroke: #d63939 !important;
   stroke-width: 3 !important;
 }
+/* Hover highlight: the lines of the object under the mouse, the rest faded */
+.nsc-root .react-flow__edge {
+  transition: opacity 0.15s ease;
+}
+.nsc-root .nsc-edge-faded {
+  opacity: 0.15;
+}
+.nsc-root .nsc-edge-focus .react-flow__edge-path {
+  stroke-width: 2.5;
+}
 .nsc-root .nsc-edge-dim {
   opacity: 0.2;
 }

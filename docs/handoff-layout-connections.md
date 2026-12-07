@@ -35,30 +35,37 @@ CHANGELOG: Abschnitt `[Unreleased]` beschreibt alles für Nutzer.
 
 ### Frontend (`frontend/src`)
 
-- **`layout.ts`** – komplettes Auto-Layout, keine externe Bibliothek mehr.
-  - `layerOf()`: Spalte je Typ (0 Circuit, 1 Netzgerät, 2 Prefix/VLAN, 3 Host/Endpoint, 4 VM, 5 Service/IP/DNS,
-    6 Application, 7 Canvas-Link). Netzgerät = Router/Switch-Icon oder Kabel zu ≥ 2 Geräten. Netzgeräte bekommen
-    Unterspalten nach Kabel-Abstand zu den Hosts (Switch näher an den Hosts, Router weiter außen).
-  - Rechnung in einem „Frame“: Fluss immer links → rechts; `DOWN` wird am Ende transponiert (`frameSize`,
-    `toCanvas`, `side()`).
-  - `placeRows()`: Bänder je Wurzel (Netzgeräte mit Services, Hosts, VMs ohne Host, Services ohne Host); Kinder
-    über `hostOf` (runs_on-Kanten + `desc.service.parent_key`/`desc.host_key`). Kinder mittig zu ihrem Teilbaum.
-    Applications auf Höhe ihres ersten Service. Netze/Netzgeräte/Circuits/Canvas-Links per Baryzentrum.
-    Drei Sweeps sortieren Geschwister nach dem Mittel ihrer Flow-Nachbarn.
-  - **Gestapelte Blätter** (nur `DOWN`): sind alle Kinder Blätter gleichen Typs, liegen sie hintereinander in
-    Unterspalten (`stackParent`, `stackIndex`); Anbindung über eine „Bus“-Linie (`routeAll`, Seite `top` im Frame).
-  - **Gruppen**: Mitglieder zusammenhalten (Sortierung nach Gruppe); Gruppen, deren Mitglieder unter verschiedenen
-    Eltern hängen, werden „detached“ (Mitglieder werden Band-Wurzeln). Danach `separateGroups()`: schiebt
-    Störer bzw. Gruppen quer zum Fluss, bis nichts überlappt (max. 200 Runden).
-  - `routeAll()` / `planLanes()`: eigenes orthogonales Routing durch die Gassen zwischen den Spalten; Linien aus
-    derselben Box teilen eine Lane; Linien innerhalb einer Spalte als Schleife rechts daneben; lange Linien über
-    eine freie Zeilenlücke („track“).
+- **Auto-Layout** (keine externe Bibliothek), aufgeteilt:
+  - `layout.ts`: öffentliche API (`autoLayout`, `layoutAll`, `layoutSelection`, `applyRoutes`), `finish()` (Spalten-x,
+    Snapping, Routing, Bewertung) und `columnLayout()` (Sweeps + Transpose, s. u.).
+  - `layout/model.ts`: Konstanten, `layerOf()` (Spalte je Typ: 0 Circuit, 1 Netzgerät, 2 Prefix/VLAN, 3 Host/Endpoint,
+    4 VM, 5 Service/IP/DNS, 6 Application, 7 Canvas-Link; Netzgeräte mit Unterspalten nach Kabel-Abstand),
+    `buildGraph()`, `Item`. Rechnung im „Frame“: Fluss immer links → rechts, `DOWN` wird am Ende transponiert.
+  - `layout/rows.ts` `placeRows()`: Platzierung quer zum Fluss in drei Schritten (Kommentar am Dateianfang):
+    1. **Baum** Host → VM → Service (`hostOf`); jeder Teilbaum ein zusammenhängender Bereich, Box mittig.
+    2. **Gruppen als Blöcke** (Cluster wie in ELK/dagre): Mitglieder einer Gruppe sind ein Block in der
+       Geschwisterliste, der Block reserviert das Padding. Vorab wird je Gruppe entschieden, ob sie in den Baum passt
+       (alle „äußeren“ Mitglieder unter demselben Elternteil; kein Nicht-Mitglied unter einem Mitglied innerhalb der
+       Spalten der Box; Mitglieder außerhalb des Baums nur bei Blöcken auf oberster Ebene). Sonst „detached“: eigener
+       Block auf oberster Ebene. Damit sind Überlappungen **konstruktiv ausgeschlossen**, `separateGroups()` ist weg.
+    3. **Freie Objekte** (Netzgeräte, Netze, Apps, Circuits, Links) per Baryzentrum in den nächsten freien Platz der
+       Spalte, außerhalb fremder Gruppenboxen (`nearestFit`); Gruppen nur aus freien Objekten als Block.
+    - Gestapelte Blätter (nur `DOWN`) brechen nach `STACK_MAX` = 6 in weitere Stapel um (`stackCol`), je Stapel eine
+      Bus-Linie.
+  - `layout/route.ts`: orthogonales Routing (`planLanes`, `routeAll`, Gassensuche über verschmolzene Intervalle),
+    `countCrossings()` (Sweep-Line + Fenwick-Baum, O(n log n)).
+  - **Kreuzungsminimierung** in `columnLayout()`: 6 Baryzentrum-Sweeps, dann Transpose wie in Graphviz `dot`
+    (Nachbarn in Geschwisterlisten tauschen, behalten wenn weniger Kreuzungen). Feste Versuchszahl je Größe
+    (`TRANSPOSE_WORK`), kein Zeitlimit → deterministisch. 360 Knoten / 500 Linien ≈ 0,4 s.
   - `layoutSelection()`: nur Auswahl, als Block an alter Stelle oder nächster freier Stelle.
   - `applyRoutes()`: schreibt Routen in `Canvas.edge_styles` (Verbindungen: `line: 'step'`; Kabel/abgeleitete Linien
     unter ihrer Edge-ID), entfernt Knicke an bewegten Linien.
+- **`layout.random.test.ts`** – Property-Test: 60 zufällige Canvases × 2 Richtungen mit allen Gruppenformen (Host +
+  VMs, Rack, verstreute Services, verschachtelt, nur Netz, gemischt): keine Überlappung, Mitglieder innen, Gruppen
+  getrennt, Ausdehnung begrenzt. Der alte Code fiel bei 13 von 60 Seeds durch.
 - **`layout.quality.test.ts`** – Testlabor-Fixture (Router, Switch, VLAN/Prefix, 3 Hosts, 5 VMs, 14 Services, 1 App,
   Gruppe „rack“, Notiz) mit eigener, unabhängiger Geometrie: keine Überlappungen, eine Spalte je Typ, Host-Bänder,
-  Zentrierung, rechte Winkel, Kreuzungs-Obergrenze (50), Idempotenz, Auswahl-Layout, Gruppen nie überlappend
+  Zentrierung, rechte Winkel, Kreuzungs-Obergrenzen (Spalten 40, Zeilen 48), P1-Regression (Gruppe Host + VMs), Idempotenz, Auswahl-Layout, Gruppen nie überlappend
   (beide Richtungen, auch verstreute Gruppen), gestapelte Services im Zeilen-Layout.
 - `connections.ts` (+ Test): Filter, Sortierung, Bulk-Payloads, `runBulk`, `reconnectPatch`.
 - `cables.ts` (+ Test): Port-Optionen, `swapPort` (PATCH der Termination auf der richtigen Seite), `newCablePayload`,
@@ -82,47 +89,26 @@ CHANGELOG: Abschnitt `[Unreleased]` beschreibt alles für Nutzer.
 - Tests in `tests/test_api.py`: Kabel-Ports/Farbe, Patchpanel (mit/ohne Panel auf dem Canvas), die exakten
   API-Payloads des Editors gegen die NetBox-API (Port-Tausch, Kabel anlegen/ändern), `edge_styles`-Keys, YAML-Routen.
 
-## 4. Offene Fehler
+## 4. Behobene Fehler
 
-### P1 – Layout explodiert in die Höhe (von Jasper im Testlabor gemeldet, NICHT reproduziert)
+### P1 – Layout explodiert in die Höhe (behoben)
 
-Nach Auto-Layout auf Jaspers echtem Canvas: extrem hohe Zeichnung, ein Gruppen-Hintergrund über die ganze Höhe,
-nur noch dünne senkrechte Linien sichtbar (Screenshot im Chat). Die Fixture-Tests sind grün, der Fehler hängt also
-an Daten, die die Fixture nicht abdeckt.
+Reproduziert mit einer Gruppe „Host + seine VMs“ (typischer Fall): Höhe 193 582 px. Ursache: Die Gruppe galt als
+„verstreut“ (Mitglieder mit verschiedenen Eltern: Host ohne, VMs unter dem Host), die VMs wurden Band-Wurzeln weit
+unter dem Host, die Gruppenbox spannte über alles, und `separateGroups()` schob 200 Runden lang alles nach unten.
+Jetzt: Elternteile **innerhalb** der Gruppe zählen nicht, Gruppen sind Blöcke, keine Schiebe-Schleife mehr. Höhe
+1 622 px. Regressionstest in `layout.quality.test.ts`, Property-Test in `layout.random.test.ts`.
 
-Vermutung (ungeprüft): `separateGroups()` oszilliert. Bei einem Störer oberhalb der Gruppenmitglieder wird
-`push(b.members, …)` aufgerufen; `push()` verschiebt **alles ab der kleinsten Mitglieds-y in diesen Spalten**,
-also auch andere Gruppen/Störer. Zwei Gruppen in denselben Spalten oder eine Gruppe mit Mitgliedern in mehreren
-Spalten können sich so gegenseitig in 200 Runden immer weiter nach unten schieben. Weitere Kandidaten:
-verschachtelte Gruppen (`extra`-Padding), Gruppen mit Mitgliedern aus mehreren Spalten (Box über Spalten ohne
-Mitglieder), detached Gruppen mit gemischten Typen.
+### P2 – Kreuzungen (verbessert)
 
-Vorgehen:
-1. Jasper um den YAML-Export des betroffenen Canvas bitten (Editor → Datei → YAML) oder `GET
-   /api/plugins/service-canvas/canvases/<id>/graph/` als JSON; daraus eine zweite Fixture bauen
-   (`src/fixtures/…` + Test), Fehler reproduzieren.
-2. Test ergänzen: Ausdehnung des Layouts begrenzt (z. B. Höhe ≤ Summe der Box-Höhen + Abstände) und
-   `separateGroups` terminiert ohne Rundenlimit.
-3. Besser deterministisch statt Schiebe-Schleife: Gruppen als Blöcke behandeln (Mitglieder einer Gruppe in jeder
-   Spalte lückenlos, Padding beim Bandaufbau reservieren) und `separateGroups` nur noch als Absicherung mit
-   Assertion im Test.
+Fixture: Spalten 52 → 37, Zeilen 52 → 44 (ELK v0.8.0: 44). Rest sind überwiegend Schleifen zwischen Services
+derselben Spalte (fest durch „eine Spalte je Typ“). Hover-Hervorhebung als UX-Hilfe eingebaut.
 
-### P2 – Kreuzungen
+## 5. Offen / Ideen
 
-Kreuzungen auf der Fixture: Spalten-Layout 50 (vorher ELK 44), Zeilen-Layout ähnlich. Ursache: Verbindungen zwischen
-Services derselben Spalte laufen als Schleifen. Ideen: Reihenfolge der Services innerhalb eines Bands per
-Kreuzungsminimierung (Barycenter/Median über mehrere Sweeps inkl. Schleifen); Schleifen abwechselnd links/rechts nur
-wo die Nachbargasse frei ist (ein einfacher Versuch hat es verschlechtert); Hover-Hervorhebung (Linien eines
-Objekts kräftig, Rest blass) als UX-Lösung.
-
-## 5. Optimierungs-Wünsche (nach P1)
-
-- Zeilen-Layout kompakt halten (Jasper: „nicht so weit in die Länge gezogen, man soll sehen, was wozu gehört“):
-  Breite/Höhe mit Seitenverhältnis-Ziel, Stapel umbrechen (z. B. max. 6 Services pro Stapel, dann zweiter Stapel).
-- Hover-Hervorhebung (siehe P2).
-- Nicht im Browser geklickt: Reconnect-Griffe, Kabel-Panel, Verbindungsliste, Kabel anlegen. Bitte prüfen (z. B.
-  mit `dev/`-Testdaten und Playwright), insbesondere: Kabel-Knicke speichern, Port-Tausch, Bulk-Änderungen.
-- `layout.ts` ist groß (~1000 Zeilen): ggf. in `layout/columns.ts`, `layout/route.ts`, `layout/groups.ts` teilen.
+- Seltene Gruppen (z. B. VM + Apps, Host außerhalb) werden „detached“; deren Nicht-Mitglieds-Services liegen dann
+  als Wurzeln nebeneinander statt gestapelt.
+- Port-Labels an Kabelenden (eigener DOM-Layer) blenden bei der Hover-Hervorhebung nicht mit aus.
 
 ## 6. Prüfen
 

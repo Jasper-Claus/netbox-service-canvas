@@ -309,10 +309,12 @@ function crossings(lines: Map<string, Point[]>): number {
 /**
  * Line crossings on this fixture. Before this rework (ELK, v0.8.0): 44 as drawn then. The strict flowchart rows
  * (one column per object type, every service in the one service column) route connections between services as loops
- * beside that column; on this fixture that gives 50 crossings, 37 of them between such loops. The value is a ceiling
- * against regressions, not a target.
+ * beside that column; with barycentre sweeps only that gave 50. Choosing the best of the sweeps by counted crossings
+ * plus the transpose step of Graphviz dot gives 37 (columns) and 44 (rows). The values are ceilings against
+ * regressions with a little room, not targets.
  */
-const MAX_CROSSINGS = 50;
+const MAX_CROSSINGS = 40;
+const MAX_CROSSINGS_DOWN = 48;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Tests
@@ -401,6 +403,37 @@ describe('auto layout quality (Testlabor fixture)', () => {
   it('keeps line crossings under the ceiling', async () => {
     const { edges, result } = await run();
     expect(crossings(polylines(result.nodes, edges, result.routes, true))).toBeLessThanOrEqual(MAX_CROSSINGS);
+  });
+
+  it('keeps line crossings under the ceiling when laid out downwards', async () => {
+    const { edges, result } = await run('DOWN');
+    expect(crossings(polylines(result.nodes, edges, result.routes, true))).toBeLessThanOrEqual(MAX_CROSSINGS_DOWN);
+  });
+
+  it('keeps a group of a host with its VMs as one compact block (regression: the drawing exploded in height)', async () => {
+    // "rack" holds pve1, pve2 and the VMs of pve1: members of one band, so the group must not span the drawing
+    const nodes = fixtureNodes().map((n) => (['proxy-vm', 'docker-vm', 'db-vm'].some((name) => n.id === k(name))
+      ? { ...n, parentId: RACK, position: { x: 30, y: 60 } } : n));
+    for (const direction of ['RIGHT', 'DOWN'] as const) {
+      const plain = await autoLayout(fixtureNodes(), fixtureEdges(), 10, { direction });
+      const result = await autoLayout(nodes, fixtureEdges(), 10, { direction });
+      expect(checkNoOverlap(result.nodes), direction).toEqual([]);
+      const size = (list: CanvasNode[]) => {
+        const all = [...absolute(list).values()];
+        return (Math.max(...all.map((b) => b.x + b.width)) - Math.min(...all.map((b) => b.x)))
+          * (Math.max(...all.map((b) => b.y + b.height)) - Math.min(...all.map((b) => b.y)));
+      };
+      // about as large as without the group (padding only), not orders of magnitude larger
+      expect(size(result.nodes), direction).toBeLessThan(size(plain.nodes) * 1.5);
+      const boxes = absolute(result.nodes);
+      const rack = boxes.get(RACK)!;
+      const members = ['pve1', 'pve2', 'proxy-vm', 'docker-vm', 'db-vm'].map((name) => boxes.get(k(name))!);
+      const across = direction === 'RIGHT' ? 'height' : 'width';
+      const span = (direction === 'RIGHT'
+        ? Math.max(...members.map((b) => b.y + b.height)) - Math.min(...members.map((b) => b.y))
+        : Math.max(...members.map((b) => b.x + b.width)) - Math.min(...members.map((b) => b.x)));
+      expect(rack[across], direction).toBeLessThan(span + 200);
+    }
   });
 
   it('puts every object type in exactly one column (network devices: one per cable hop)', async () => {
