@@ -529,4 +529,6 @@ export const DE: Record<string, string> = {
   "This device has no interfaces in NetBox.": "Dieses Gerät hat in NetBox keine Interfaces.",
   "The cable is created in NetBox. Patch panels in between: create the cables in NetBox, the canvas follows the path.": "Das Kabel wird in NetBox angelegt. Mit Patchpanel dazwischen: die Kabel in NetBox anlegen, die Canvas folgt dem Weg.",
   "Type: not set": "Typ: nicht gesetzt",
+  "Drag to move this piece up or down; double-click to reset the line": "Ziehen: dieses Stück nach oben oder unten verschieben; Doppelklick: Linie zurücksetzen",
+  "Drag to move this piece left or right; double-click to reset the line": "Ziehen: dieses Stück nach links oder rechts verschieben; Doppelklick: Linie zurücksetzen",
 };

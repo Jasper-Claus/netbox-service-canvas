@@ -35,6 +35,13 @@ migrations.
 - **Groups drawn around objects keep them**: a group without members that lies around objects (drawn over them, but
   they were never moved into it) takes them in on a full auto layout, instead of ending up as an empty box below the
   drawing.
+- **Edit every line like in draw.io**: right-angled lines (step connections, cables, "runs on", "part of", "member
+  of") show a handle on each segment when selected. A horizontal segment moves only up or down, a vertical one only
+  left or right; the neighbouring segments grow or shrink, nothing else changes, so dragging never adds stairs.
+  Segments at a box keep a short stub, corners that are no longer corners disappear, and pieces closer than 10 px snap
+  onto one level (an end slides along the side of its box if needed), so no tiny jogs remain – also not after an auto
+  layout. Double-click a handle to let the line route itself again. "Runs on", "part of" and "member of" lines can now
+  be selected and are drawn with right angles like all other lines.
 - **Escape** closes the open side panel (selection first, then the connection list).
 - **Edit cables on the canvas**: click a cable for the cable panel – every port pair with a select to plug the cable
   into another port of the same device (ports with another cable are disabled), and label, type, status, colour and

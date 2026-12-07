@@ -222,6 +222,8 @@ function Editor({ config }: { config: EditorConfig }) {
   const [analysis, setAnalysis] = useState<AnalysisTab | null>(null);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [selectedCableId, setSelectedCableId] = useState<string | null>(null);
+  /** Selected "runs on", "part of" or "member of" line: shows its segment handles. */
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
   const [proxyWizard, setProxyWizard] = useState<ObjectDescriptor | null>(null);
   const [canvasWizard, setCanvasWizard] = useState(false);
   const [newApplication, setNewApplication] = useState<{ services: Array<{ id: number; display: string }> } | null>(null);
@@ -417,6 +419,8 @@ function Editor({ config }: { config: EditorConfig }) {
       let edge = e;
       if ((e.data?.kind === 'flow' || e.data?.kind === 'portal') && e.data.flow.id === selectedFlowId) {
         edge = { ...edge, selected: true, className: `${edge.className} nsc-edge-selected` };
+      } else if (e.id === selectedCableId || e.id === selectedLinkId) {
+        edge = { ...edge, selected: true, className: `${edge.className ?? ''} nsc-edge-selected` };
       }
       if (impact && failed) {
         const down = (k: string) => failed.has(k) || impact.unreachable.has(k);
@@ -431,7 +435,7 @@ function Editor({ config }: { config: EditorConfig }) {
       }
       return edge;
     });
-  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, impact, edgeStyles]);
+  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, selectedCableId, selectedLinkId, impact, edgeStyles]);
 
   /**
    * Hover highlight: resting the mouse on an object shows its lines strongly and fades the others, so it is clear what
@@ -1157,9 +1161,10 @@ function Editor({ config }: { config: EditorConfig }) {
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (document.querySelector('.nsc-modal-backdrop')) return;
-      if (selectedFlowId !== null || selectedCableId !== null || selectedNodeKey !== null) {
+      if (selectedFlowId !== null || selectedCableId !== null || selectedLinkId !== null || selectedNodeKey !== null) {
         setSelectedFlowId(null);
         setSelectedCableId(null);
+        setSelectedLinkId(null);
         setSelectedNodeKey(null);
       } else if (connectionsOpen) {
         setConnectionsOpen(false);
@@ -1168,7 +1173,7 @@ function Editor({ config }: { config: EditorConfig }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedFlowId, selectedCableId, selectedNodeKey, connectionsOpen]);
+  }, [selectedFlowId, selectedCableId, selectedLinkId, selectedNodeKey, connectionsOpen]);
 
   const removeFromCanvas = useCallback((key: string) => {
     setNodes((ns) => ns.filter((n) => n.id !== key));
@@ -1344,8 +1349,15 @@ function Editor({ config }: { config: EditorConfig }) {
                   setSelectedFlowId(edge.data.flow.id);
                   setSelectedNodeKey(null);
                   setSelectedCableId(null);
+                  setSelectedLinkId(null);
                 } else if (edge.data?.kind === 'cable') {
                   setSelectedCableId(edge.id);
+                  setSelectedFlowId(null);
+                  setSelectedNodeKey(null);
+                  setSelectedLinkId(null);
+                } else if (edge.data) {
+                  setSelectedLinkId(edge.id);
+                  setSelectedCableId(null);
                   setSelectedFlowId(null);
                   setSelectedNodeKey(null);
                 }
@@ -1360,12 +1372,14 @@ function Editor({ config }: { config: EditorConfig }) {
                   setSelectedNodeKey(node.id);
                   setSelectedFlowId(null);
                   setSelectedCableId(null);
+                  setSelectedLinkId(null);
                 }
               }}
               onPaneClick={() => {
                 setSelectedFlowId(null);
                 setSelectedNodeKey(null);
                 setSelectedCableId(null);
+                setSelectedLinkId(null);
               }}
               nodesDraggable={layoutEditable || notesEditable}
               nodesConnectable={!readOnly && (perms.add_connection || perms.change_service)}

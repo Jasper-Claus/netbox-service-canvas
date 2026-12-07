@@ -9,6 +9,8 @@ import type { FlowEdgeData } from '../graph';
 import { t } from '../i18n';
 import type { LineShape, Point } from '../types';
 import { endLabel } from '../cables';
+import { cornersFromPath, orthoCorners, roundedPath, snapSteps, SNAP, type EndBoxes } from '../ortho';
+import { OrthoHandles } from './OrthoHandles';
 
 /** Connection lines, lines to a linked canvas and cables share the drawing and the bend-point editing. */
 type FlowEdgeType = Edge<Extract<FlowEdgeData, { kind: 'flow' | 'portal' | 'cable' }>, 'flow' | 'portal' | 'cable'>;
@@ -122,6 +124,29 @@ export function lineGeometry(
     return { path, label: { x, y }, guide: [] };
   }
   return { path: smoothPath(all), label: halfway(all), guide: [] };
+}
+
+/** Ends of a line and the sides it leaves and enters. */
+export interface StepEnds {
+  source: Point;
+  sourceSide: Side;
+  target: Point;
+  targetSide: Side;
+}
+
+/**
+ * Corners of a right-angled line: through its stored corners, or (without any) along React Flow's step route, which
+ * also handles boxes that face away from each other.
+ */
+export function stepCorners(ends: StepEnds, points: Point[], boxes?: EndBoxes): Point[] {
+  if (points.length) return orthoCorners(ends.source, ends.sourceSide, points, ends.target, ends.targetSide, boxes);
+  const [path] = getSmoothStepPath({
+    sourceX: ends.source.x, sourceY: ends.source.y, sourcePosition: baseSide(ends.sourceSide) as Position,
+    targetX: ends.target.x, targetY: ends.target.y, targetPosition: baseSide(ends.targetSide) as Position,
+    borderRadius: 0,
+  });
+  const corners = cornersFromPath(path);
+  return corners.length >= 2 ? snapSteps(corners, SNAP, boxes) : [ends.source, ends.target];
 }
 
 /** Point at parameter t of a cubic Bézier path "M x,y C x,y x,y x,y" (as built by getBezierPath). */
@@ -241,12 +266,18 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
 
   const ends = { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition };
   const [bezier, bezierX, bezierY] = getBezierPath(ends);
-  const step = shape === 'step' && !points.length ? getSmoothStepPath({ ...ends, borderRadius: 6 }) : null;
   const all = [{ x: sourceX, y: sourceY }, ...points, { x: targetX, y: targetY }];
-  const geometry = lineGeometry(shape, all, points.length > 0, {
-    curved: [bezier, bezierX, bezierY],
-    step: step ? [step[0], step[1], step[2]] : [bezier, bezierX, bezierY],
-  });
+  const resolved = sourceRect && targetRect
+    ? lineEnds(sourceRect, targetRect, points, data?.from, data?.to, lane)
+    : null;
+  // Right-angled lines: the stored points are the corners, edited a whole segment at a time (see ortho.ts)
+  const corners = shape === 'step' && resolved ? stepCorners(resolved, points, { source: sourceRect!, target: targetRect! }) : null;
+  const geometry: LineGeometry = corners
+    ? { path: roundedPath(corners), label: halfway(corners), guide: corners }
+    : lineGeometry(shape, all, points.length > 0, {
+      curved: [bezier, bezierX, bezierY],
+      step: [bezier, bezierX, bezierY],
+    });
   const path = geometry.path;
   // Parallel lines between the same two boxes: labels spread along the lines instead of all in the middle
   const at = labelFraction(lane, source, target);
@@ -306,9 +337,6 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
   const showHandles = selected && edgesEditable;
   const scale = 1 / (zoom || 1);
   const place = (p: Point) => ({ transform: `translate(${p.x}px, ${p.y}px) scale(${scale}) translate(-50%, -50%)` });
-  const resolved = sourceRect && targetRect
-    ? lineEnds(sourceRect, targetRect, points, data?.from, data?.to, lane)
-    : null;
   const anchors = showHandles && sourceRect && targetRect && resolved
     ? ([['from', sourceRect, resolved.sourceSide], ['to', targetRect, resolved.targetSide]] as const).flatMap(
       ([end, rect, current]) => SIDES.map((side) => ({
@@ -317,7 +345,8 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     : [];
   // Reconnect grips sit just outside the two drawn ends of a connection line
   const grips = showHandles && reconnect && data?.kind === 'flow' && resolved
-    ? ([['source', resolved.sourceSide, { x: sourceX, y: sourceY }], ['target', resolved.targetSide, { x: targetX, y: targetY }]] as const)
+    ? ([['source', resolved.sourceSide, corners?.[0] ?? { x: sourceX, y: sourceY }],
+      ['target', resolved.targetSide, corners?.[corners.length - 1] ?? { x: targetX, y: targetY }]] as const)
       .map(([end, side, at]) => {
         const out = 16 * scale;
         const edge = baseSide(side);
@@ -326,7 +355,7 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
         return { end, at: { x: at.x + dx, y: at.y + dy } };
       })
     : [];
-  const adds = showHandles
+  const adds = showHandles && !corners
     ? addHandles(all, points, bezier, { x: labelX, y: labelY }, 40 * scale, geometry.guide)
     : [];
 
@@ -351,8 +380,8 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
       {cable && (
         // Port names at both ends of a cable, just outside the boxes
         <EdgeLabelRenderer>
-          {([['source', endLabel(cable.interfaces.map((p) => p[0])), stepPoints(all)],
-            ['target', endLabel(cable.interfaces.map((p) => p[1])), stepPoints([...all].reverse())]] as const)
+          {([['source', endLabel(cable.interfaces.map((p) => p[0])), geometry.guide],
+            ['target', endLabel(cable.interfaces.map((p) => p[1])), [...geometry.guide].reverse()]] as const)
             .filter(([, text]) => text)
             .map(([end, text, line]) => {
               const at = pointAtDistance(line, 30);
@@ -413,7 +442,7 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
               <i className="mdi mdi-cursor-move" />
             </div>
           ))}
-          {points.map((p, i) => (
+          {!corners && points.map((p, i) => (
             <div
               key={`pt-${i}`}
               className="nsc-edge-handle nodrag nopan"
@@ -427,6 +456,9 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
             />
           ))}
         </EdgeLabelRenderer>
+      )}
+      {showHandles && corners && resolved && styleKey !== undefined && (
+        <OrthoHandles corners={corners} styleKey={styleKey} from={resolved.sourceSide} to={resolved.targetSide} />
       )}
     </>
   );

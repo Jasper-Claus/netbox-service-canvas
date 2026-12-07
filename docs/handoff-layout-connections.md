@@ -74,6 +74,12 @@ CHANGELOG: Abschnitt `[Unreleased]` beschreibt alles für Nutzer.
   `LinkEdge.tsx` (runs_on/part_of/member_of entlang gespeicherter Route), `FlowEdge.tsx` (jetzt auch für Kabel:
   Knicke, Seiten, Port-Namen an den Enden, Reconnect-Griffe bei Verbindungen), `Toolbar.tsx` (Auto-Layout-Menü,
   Button „Verbindungen“).
+- **Linien bearbeiten wie in draw.io** (`ortho.ts` + Test, `components/OrthoHandles.tsx`): gespeicherte Punkte einer
+  rechtwinkligen Linie sind ihre Ecken. `moveSegment()` verschiebt ein Segment nur quer zu seiner Richtung (Stummel
+  von 20 px an Boxen), `snapSteps()` schließt Stücke < `SNAP` = 10 px (notfalls rutscht ein Ende entlang seiner
+  Boxseite), `orthoCorners()` passt die Enden an bewegte Boxen an, ohne Stufen. `FlowEdge` (Step-Verbindungen,
+  Kabel) und `LinkEdge` (runs_on/part_of/member_of, jetzt immer rechtwinklig und auswählbar) zeigen die
+  Segment-Griffe; Doppelklick setzt die Linie zurück. Auswahl abgeleiteter Linien: `selectedLinkId` in `App.tsx`.
 - `App.tsx`: `runAutoLayout({direction, selection})`, `reconnectFlow`, Kabel-Auswahl → `CablePanel`.
 - `i18n.de.ts`: alle neuen Texte (der i18n-Test prüft nur literale `t('…')`-Aufrufe).
 
@@ -109,6 +115,8 @@ derselben Spalte (fest durch „eine Spalte je Typ“). Hover-Hervorhebung als U
 - Auto-Layout Spalten/Zeilen im Editor, leere Gruppe „Internet-Zugang“ übernimmt ihre Objekte.
 - Hover-Hervorhebung, Esc, Verbindungsliste (Filter, Bulk-Status → in NetBox gespeichert), Reconnect-Griffe sichtbar.
 - Kabel-Panel: Port-Tausch pve2 eth0 ↔ switch port3 → port5, in NetBox gespeichert, Hinweis angezeigt.
+- Segment ziehen bei Verbindung, Kabel, „läuft auf“, „gehört zu“: keine Diagonalen, keine Mini-Stufen, gespeichert
+  (Autosave). Nach Auto-Layout (Spalten): 48 Linien, 0 Diagonalen, 0 Stücke < 10 px.
 - Nicht geklickt: Kabel neu anlegen über den Verbinden-Dialog, Reconnect per Ziehen bis zum Speichern, Kabel-Knicke
   speichern.
 
