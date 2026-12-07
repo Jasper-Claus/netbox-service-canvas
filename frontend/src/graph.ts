@@ -10,6 +10,7 @@ import type {
   Flow,
   GraphEdges,
   GraphResponse,
+  InCluster,
   LayoutPayload,
   ObjectDescriptor,
   MemberOf,
@@ -21,6 +22,7 @@ import type {
   SnapNode,
   SnapNote,
   Snapshot,
+  Point,
 } from './types';
 
 export const NODE_WIDTH = 220;
@@ -44,6 +46,11 @@ export type GroupNodeData = {
   dbId: number | null;
   name: string;
   color: string;
+  /** Drawn as a compact box; its objects are hidden. */
+  collapsed?: boolean;
+  /** Set for display only: number of objects hidden in the collapsed group and the worst impact among them. */
+  hiddenCount?: number;
+  impact?: ImpactRole;
 };
 
 export type NoteNodeData = {
@@ -55,7 +62,7 @@ export type NoteNodeData = {
 };
 
 /** Impact analysis highlight of a node: the analysed object, directly or indirectly affected, or unaffected. */
-export type ImpactRole = 'root' | 'direct' | 'indirect' | 'unreachable' | 'none';
+export type ImpactRole = 'root' | 'direct' | 'indirect' | 'unreachable' | 'degraded' | 'none';
 
 export type ObjectNode = Node<ObjectNodeData & { impact?: ImpactRole }, 'object'>;
 export type GroupNode = Node<GroupNodeData, 'group'>;
@@ -64,12 +71,42 @@ export type CanvasNode = ObjectNode | GroupNode | NoteNode;
 
 export type FlowEdgeData =
   | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
-  | { kind: 'runs_on'; runsOn: RunsOn }
-  | { kind: 'part_of'; partOf: PartOf }
-  | { kind: 'member_of'; memberOf: MemberOf }
+  | ({ kind: 'runs_on'; runsOn: RunsOn } & DerivedRoute)
+  | ({ kind: 'part_of'; partOf: PartOf } & DerivedRoute)
+  | ({ kind: 'member_of'; memberOf: MemberOf } & DerivedRoute)
+  | ({ kind: 'in_cluster'; inCluster: InCluster } & DerivedRoute)
   | { kind: 'portal'; portal: Portal; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
-  | { kind: 'cable'; cable: Cable };
-export type CanvasEdge = Edge<FlowEdgeData>;
+  | ({ kind: 'cable'; cable: Cable } & DerivedRoute);
+export type CanvasEdge = Edge<FlowEdgeData & Faded>;
+
+/** Route of a derived line (cable, "runs on", "part of", "member of") stored by the auto layout; none = facing sides. */
+export type DerivedRoute = { points?: Point[]; from?: Side; to?: Side };
+
+/** Display only: the line is faded (hover highlight or impact view), so are its labels drawn outside the SVG. */
+export type Faded = { faded?: boolean };
+
+/** Style keys of derived lines in Canvas.edge_styles are their edge ids ("cable:1-2", "runs_on:ipam.service:3", …). */
+export const DERIVED_STYLE_KEY = /^(cable|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$/;
+
+/** Key of an edge in Canvas.edge_styles: the connection id for connection and portal lines, else the edge id. */
+export function styleKeyOf(edge: CanvasEdge): string | null {
+  const data = edge.data;
+  if (!data) return null;
+  if (data.kind === 'flow' || data.kind === 'portal') return String(data.flow.id);
+  return DERIVED_STYLE_KEY.test(edge.id) ? edge.id : null;
+}
+
+/**
+ * A derived line along its stored route (if any). Cables are drawn by the editable cable edge (bend points, sides,
+ * port names at the ends), the other derived lines by the plain link edge.
+ */
+function withRoute(edge: CanvasEdge, style?: EdgeStyle): CanvasEdge {
+  const cable = edge.data?.kind === 'cable';
+  const route = style?.points?.length || style?.from || style?.to
+    ? { points: style.points ?? [], from: style.from, to: style.to }
+    : {};
+  return { ...edge, type: cable ? 'cable' : 'link', data: { ...edge.data, ...route } as FlowEdgeData };
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Keys
@@ -121,7 +158,13 @@ export const LABEL_TO_TYPE: Record<string, ObjectDescriptor['type']> = {
   'netbox_service_canvas.canvas': 'canvas',
   'netbox_vitalqip.dnsrecord': 'dnsrecord',
   'netbox_endpoints.endpoint': 'endpoint',
+  'virtualization.cluster': 'cluster',
 };
+
+/** Virtualization cluster keys. */
+export function isClusterKey(key: string): boolean {
+  return key.startsWith('virtualization.cluster:');
+}
 
 /** DNS record keys (netbox-vitalqip). */
 export function isDnsRecordKey(key: string): boolean {
@@ -210,7 +253,8 @@ export function findGroupAt(nodes: CanvasNode[], rect: Rect): GroupNode | null {
   let best: GroupNode | null = null;
   let bestArea = Infinity;
   for (const n of nodes) {
-    if (!isGroupNode(n)) continue;
+    // A collapsed group is drawn small: nothing is dropped into its (hidden) area
+    if (!isGroupNode(n) || n.data.collapsed) continue;
     const pos = absolutePosition(n, byId);
     const size = nodeSize(n);
     const area = size.width * size.height;
@@ -220,6 +264,53 @@ export function findGroupAt(nodes: CanvasNode[], rect: Rect): GroupNode | null {
     }
   }
   return best;
+}
+
+/** Height of a collapsed group: its title bar with the number of hidden objects. */
+export const COLLAPSED_GROUP_HEIGHT = 48;
+
+const ROLE_RANK: Record<ImpactRole, number> = { root: 5, direct: 4, indirect: 3, unreachable: 2, degraded: 1, none: 0 };
+
+/**
+ * Collapsed groups as drawn: the group shrinks to its title bar and everything inside (also nested groups) is hidden.
+ * The group shows how many objects it hides and the worst impact among them. Display only: the stored size, positions
+ * and membership stay as they are, so expanding restores the drawing.
+ */
+export function collapseGroups(nodes: CanvasNode[], roleOf?: (key: string) => ImpactRole | undefined): CanvasNode[] {
+  const collapsed = new Set(nodes.filter((n) => isGroupNode(n) && n.data.collapsed).map((n) => n.id));
+  if (!collapsed.size) return nodes;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  /** The outermost collapsed group a node is hidden in, or null. */
+  const hiddenIn = (n: CanvasNode): string | null => {
+    let found: string | null = null;
+    for (let p = n.parentId ? byId.get(n.parentId) : undefined; p; p = p.parentId ? byId.get(p.parentId) : undefined) {
+      if (collapsed.has(p.id)) found = p.id;
+    }
+    return found;
+  };
+  const count = new Map<string, number>();
+  const worst = new Map<string, ImpactRole>();
+  const hidden = new Set<string>();
+  for (const n of nodes) {
+    const group = hiddenIn(n);
+    if (!group) continue;
+    hidden.add(n.id);
+    if (!isObjectNode(n)) continue;
+    count.set(group, (count.get(group) ?? 0) + 1);
+    const role = roleOf?.(n.data.key);
+    if (role && role !== 'none' && ROLE_RANK[role] > ROLE_RANK[worst.get(group) ?? 'none']) worst.set(group, role);
+  }
+  return nodes.map((n) => {
+    if (hidden.has(n.id)) return { ...n, hidden: true };
+    if (!isGroupNode(n) || !collapsed.has(n.id)) return n;
+    const { width } = nodeSize(n);
+    return {
+      ...n,
+      height: COLLAPSED_GROUP_HEIGHT,
+      style: { ...n.style, width, height: COLLAPSED_GROUP_HEIGHT },
+      data: { ...n.data, hiddenCount: count.get(n.id) ?? 0, impact: worst.get(n.id) },
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -249,7 +340,9 @@ export function buildNodes(graph: GraphResponse, grid: number): CanvasNode[] {
     width: g.width,
     height: g.height,
     zIndex: -1,
-    data: { kind: 'group', clientKey: groupKeyForDb(g.id), dbId: g.id, name: g.name, color: g.color },
+    data: {
+      kind: 'group', clientKey: groupKeyForDb(g.id), dbId: g.id, name: g.name, color: g.color, collapsed: !!g.collapsed,
+    },
   }));
   const objects: ObjectNode[] = graph.nodes.map((n) => {
     const key = makeKey(n.object_type, n.object_id);
@@ -330,7 +423,7 @@ export function runsOnEdge(r: RunsOn): CanvasEdge {
     type: 'straight',
     className: 'nsc-edge-runs-on',
     style: { strokeDasharray: '4 4', strokeWidth: 1.5 },
-    selectable: false,
+    selectable: true,
     focusable: false,
     deletable: false,
     data: { kind: 'runs_on', runsOn: r },
@@ -345,7 +438,7 @@ export function partOfEdge(p: PartOf): CanvasEdge {
     type: 'straight',
     className: 'nsc-edge-part-of',
     style: { strokeDasharray: '1 5', strokeWidth: 2.5, strokeLinecap: 'round' },
-    selectable: false,
+    selectable: true,
     focusable: false,
     deletable: false,
     data: { kind: 'part_of', partOf: p },
@@ -360,10 +453,25 @@ export function memberOfEdge(m: MemberOf): CanvasEdge {
     type: 'straight',
     className: 'nsc-edge-member-of',
     style: { strokeWidth: 1.5 },
-    selectable: false,
+    selectable: true,
     focusable: false,
     deletable: false,
     data: { kind: 'member_of', memberOf: m },
+  };
+}
+
+export function inClusterEdge(c: InCluster): CanvasEdge {
+  return {
+    id: c.id,
+    source: c.source,
+    target: c.target,
+    type: 'straight',
+    className: 'nsc-edge-in-cluster',
+    style: { strokeDasharray: '6 3', strokeWidth: 1.5 },
+    selectable: true,
+    focusable: false,
+    deletable: false,
+    data: { kind: 'in_cluster', inCluster: c },
   };
 }
 
@@ -412,11 +520,15 @@ export function cableEdge(c: Cable): CanvasEdge {
     target: c.target,
     type: 'straight',
     className: `nsc-edge-cable${c.active ? '' : ' nsc-edge-cable-inactive'}`,
-    style: { strokeWidth: 3, ...(c.active ? {} : { strokeDasharray: '8 4' }) },
+    style: {
+      strokeWidth: 3,
+      ...(c.color && /^[0-9a-f]{6}$/i.test(c.color) ? { stroke: `#${c.color}` } : {}),
+      ...(c.active ? {} : { strokeDasharray: '8 4' }),
+    },
     label: cableLabel(c),
     labelBgPadding: [4, 2] as [number, number],
     labelBgBorderRadius: 3,
-    selectable: false,
+    selectable: true,
     focusable: false,
     deletable: false,
     data: { kind: 'cable', cable: c },
@@ -432,18 +544,21 @@ export function buildEdges(
   const result: CanvasEdge[] = [];
   if (options.showCables ?? true) {
     for (const c of edges.cables ?? []) {
-      if (present.has(c.source) && present.has(c.target)) result.push(cableEdge(c));
+      if (present.has(c.source) && present.has(c.target)) result.push(withRoute(cableEdge(c), styles[c.id]));
     }
   }
   if (options.showRunsOn) {
     for (const r of edges.runs_on) {
-      if (present.has(r.source) && present.has(r.target)) result.push(runsOnEdge(r));
+      if (present.has(r.source) && present.has(r.target)) result.push(withRoute(runsOnEdge(r), styles[r.id]));
     }
     for (const p of edges.part_of ?? []) {
-      if (present.has(p.source) && present.has(p.target)) result.push(partOfEdge(p));
+      if (present.has(p.source) && present.has(p.target)) result.push(withRoute(partOfEdge(p), styles[p.id]));
     }
     for (const m of edges.member_of ?? []) {
-      if (present.has(m.source) && present.has(m.target)) result.push(memberOfEdge(m));
+      if (present.has(m.source) && present.has(m.target)) result.push(withRoute(memberOfEdge(m), styles[m.id]));
+    }
+    for (const c of edges.in_cluster ?? []) {
+      if (present.has(c.source) && present.has(c.target)) result.push(withRoute(inClusterEdge(c), styles[c.id]));
     }
   }
   // Several connections between the same two boxes are drawn side by side
@@ -490,6 +605,7 @@ export function snapshotFromNodes(nodes: CanvasNode[], grid: number): Snapshot {
       y: snap(n.position.y, grid),
       width: snap(size.width, grid),
       height: snap(size.height, grid),
+      collapsed: !!n.data.collapsed,
     };
   }
   for (const n of nodes) {
@@ -510,7 +626,7 @@ export function snapshotFromNodes(nodes: CanvasNode[], grid: number): Snapshot {
 
 function sameGroup(a: SnapGroup, b: SnapGroup): boolean {
   return a.name === b.name && a.color === b.color && a.x === b.x && a.y === b.y && a.width === b.width
-    && a.height === b.height;
+    && a.height === b.height && !!a.collapsed === !!b.collapsed;
 }
 
 function sameNote(a: SnapNote, b: SnapNote): boolean {
@@ -548,7 +664,7 @@ export function diffLayout(saved: Snapshot, current: Snapshot): LayoutPayload | 
     const before = saved.groups[g.clientKey];
     if (before && before.dbId !== null && sameGroup(before, g)) continue;
     const item: Record<string, unknown> = {
-      name: g.name, color: g.color, x: g.x, y: g.y, width: g.width, height: g.height,
+      name: g.name, color: g.color, x: g.x, y: g.y, width: g.width, height: g.height, collapsed: !!g.collapsed,
     };
     if (g.dbId !== null) item.id = g.dbId;
     else item.key = g.clientKey;
@@ -685,6 +801,11 @@ export interface Impact {
   unreachable: Set<string>;
   /** Connections that break: failed target (or either end if bidirectional), failed proxy or failed hop. */
   flows: Set<number>;
+  /**
+   * Objects that keep running with less redundancy: a cluster that lost some (not all) of its hosts, its VMs that are
+   * not pinned to a host (HA restarts them on the remaining hosts), and what runs on them. Not counted as affected.
+   */
+  degraded: Set<string>;
 }
 
 /**
@@ -702,6 +823,10 @@ export interface Impact {
  *      unreachable. A failing member never affects the network; connections passing through a failed network (hop)
  *      break as in 2.
  *   6. DNS records: unreachable once all IP addresses they resolve to (on the canvas) have failed or are unreachable.
+ *   7. Clusters: all VMs of a failed cluster fail. The cluster's hosts on the canvas are a redundancy group for its VMs
+ *      that are not pinned to a host: they fail with the cluster once all hosts have failed, are unreachable once all
+ *      hosts are failed or unreachable, and are only degraded (with the cluster and what runs on them) while some
+ *      hosts are left. VMs pinned to a host fail with that host (1.).
  */
 export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges): Impact {
   const rootList = Array.isArray(rootOrRoots) ? rootOrRoots : [rootOrRoots];
@@ -734,6 +859,7 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
     groups.get(key)!.push(f);
   }
 
+  const clusters = edges.clusters ?? [];
   const direct = new Set<string>();
   for (const r of roots) {
     direct.add(r);
@@ -759,6 +885,21 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
       if (direct.has(m.target) && isNetworkKey(m.source) && !direct.has(m.source)) {
         direct.add(m.source);
         changed = true;
+      }
+    }
+    for (const c of clusters) {
+      // All hosts down: the cluster (if drawn) and its VMs without a host fail
+      const allHostsDown = c.hosts.length > 0 && c.hosts.every((h) => direct.has(h));
+      if (allHostsDown && c.present && !direct.has(c.key)) {
+        direct.add(c.key);
+        changed = true;
+      }
+      const vms = direct.has(c.key) ? c.vms : allHostsDown ? c.floating : [];
+      for (const vm of vms) {
+        if (!direct.has(vm)) {
+          direct.add(vm);
+          changed = true;
+        }
       }
     }
   }
@@ -839,6 +980,48 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
     for (const r of edges.runs_on) {
       if (unreachable.has(r.target) && markUnreachable(r.source)) changed = true;
     }
+    for (const c of clusters) {
+      if (!c.hosts.length || direct.has(c.key)) continue;
+      const out = (h: string) => failed.has(h) || unreachable.has(h);
+      if (!c.hosts.every(out)) continue;
+      const members = c.present ? [c.key, ...c.floating] : c.floating;
+      if (c.hosts.every((h) => failed.has(h))) {
+        // All hosts failed, some only through a dependency: their VMs go down with them
+        for (const k of members) {
+          if (!failed.has(k)) {
+            failed.add(k);
+            indirect.add(k);
+            unreachable.delete(k);
+            changed = true;
+          }
+        }
+      } else {
+        for (const k of members) if (markUnreachable(k)) changed = true;
+      }
+    }
+  }
+  // Clusters that lost some of their hosts keep running with less redundancy
+  const degraded = new Set<string>();
+  const affected = (k: string) => failed.has(k) || unreachable.has(k) || roots.has(k);
+  for (const c of clusters) {
+    if (!c.hosts.some((h) => failed.has(h) || unreachable.has(h))) continue;
+    for (const k of c.present ? [c.key, ...c.floating] : c.floating) if (!affected(k)) degraded.add(k);
+  }
+  changed = degraded.size > 0;
+  while (changed) {
+    changed = false;
+    for (const r of edges.runs_on) {
+      if (degraded.has(r.target) && !degraded.has(r.source) && !affected(r.source)) {
+        degraded.add(r.source);
+        changed = true;
+      }
+    }
+    for (const p of edges.part_of ?? []) {
+      if (degraded.has(p.source) && !degraded.has(p.target) && !affected(p.target)) {
+        degraded.add(p.target);
+        changed = true;
+      }
+    }
   }
   // Link nodes show what happens behind them: affected if a far object fails or depends on a failure
   for (const [link, fars] of linkFars) {
@@ -855,8 +1038,9 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
     direct.delete(r);
     indirect.delete(r);
     unreachable.delete(r);
+    degraded.delete(r);
   }
-  return { root, roots, direct, indirect, unreachable, flows };
+  return { root, roots, direct, indirect, unreachable, flows, degraded };
 }
 
 export function impactRole(impact: Impact | null, key: string): ImpactRole | undefined {
@@ -865,6 +1049,7 @@ export function impactRole(impact: Impact | null, key: string): ImpactRole | und
   if (impact.direct.has(key)) return 'direct';
   if (impact.indirect.has(key)) return 'indirect';
   if (impact.unreachable.has(key)) return 'unreachable';
+  if (impact.degraded?.has(key)) return 'degraded';
   return 'none';
 }
 

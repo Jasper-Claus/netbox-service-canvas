@@ -6,6 +6,8 @@ import { useEditor } from '../context';
 import { parseKey } from '../graph';
 import type { Flow, ObjectDescriptor } from '../types';
 import { Modal } from './Modal';
+import { NewCableFields } from './NewCableFields';
+import { newCablePayload, type NewCable } from '../cables';
 import { t } from '../i18n';
 
 interface Props {
@@ -20,7 +22,7 @@ interface Props {
   flows?: Flow[];
 }
 
-type Mode = 'runs_on' | 'flow';
+type Mode = 'runs_on' | 'flow' | 'cable';
 
 /** Which of the two objects is the service and which the host, if a "runs on" relation is possible. */
 export function runsOnPair(a: ObjectDescriptor, b: ObjectDescriptor): { service: ObjectDescriptor; host: ObjectDescriptor } | null {
@@ -34,7 +36,10 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
   const pair = runsOnPair(source, target);
   const canRunsOn = !!pair && perms.change_service;
   const canFlow = perms.add_connection;
-  const [mode, setMode] = useState<Mode>(canFlow ? 'flow' : 'runs_on');
+  // Two devices: a physical cable is the likely wish
+  const canCable = !!perms.add_cable && source.type === 'device' && target.type === 'device';
+  const [mode, setMode] = useState<Mode>(canCable ? 'cable' : canFlow ? 'flow' : 'runs_on');
+  const [cable, setCable] = useState<NewCable>({ a: null, b: null, status: 'connected', length_unit: 'm' });
 
   const suggestion = useMemo(() => suggestConnection(source, target, describe), [source, target, describe]);
   const duplicates = useMemo(() => existingBetween(flows, source.key, target.key), [flows, source.key, target.key]);
@@ -55,7 +60,16 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
     setBusy(true);
     setError(null);
     try {
-      if (mode === 'runs_on' && pair) {
+      if (mode === 'cable') {
+        const payload = newCablePayload(cable);
+        if ('error' in payload) {
+          setError(t(payload.error));
+          setBusy(false);
+          return;
+        }
+        await api.createCable(payload.data);
+        onDone({ message: t('Cable created.') });
+      } else if (mode === 'runs_on' && pair) {
         const host = parseKey(pair.host.key)!;
         await api.setServiceParent(pair.service.id, host.label, host.id);
         onDone({ message: t('{service} now runs on {host}.', { service: pair.service.name, host: pair.host.name }) });
@@ -95,7 +109,7 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || (mode === 'flow' ? !canFlow || !portValid : !canRunsOn)}
+            disabled={busy || (mode === 'cable' ? !cable.a || !cable.b : mode === 'flow' ? !canFlow || !portValid : !canRunsOn)}
             onClick={submit}
           >
             {busy ? t('Saving…') : t('Create')}
@@ -107,6 +121,14 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
         <strong>{source.name}</strong> <i className="mdi mdi-arrow-right" /> <strong>{target.name}</strong>
       </p>
       <div className="mb-3">
+        {canCable && (
+          <div className="form-check">
+            <input className="form-check-input" type="radio" id="nsc-mode-cable" checked={mode === 'cable'} onChange={() => setMode('cable')} />
+            <label className="form-check-label" htmlFor="nsc-mode-cable">
+              {t('Cable')} <span className="text-muted">{t('creates a NetBox cable between two interfaces')}</span>
+            </label>
+          </div>
+        )}
         <div className="form-check">
           <input
             className="form-check-input"
@@ -143,6 +165,8 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
             : t('The service "{service}" will be assigned to "{host}".', { service: pair.service.name, host: pair.host.name })}
         </div>
       )}
+
+      {mode === 'cable' && <NewCableFields source={source} target={target} value={cable} onChange={setCable} />}
 
       {mode === 'flow' && (
         <>

@@ -60,6 +60,7 @@ import {
   findGroupAt,
   groupNodeId,
   impactRole,
+  collapseGroups,
   isGroupNode,
   isNoteNode,
   isObjectNode,
@@ -79,7 +80,11 @@ import {
   type NoteNode as NoteNodeType,
   type ObjectNode as ObjectNodeType,
 } from './graph';
-import { autoLayout } from './layout';
+import { applyRoutes, autoLayout, type LayoutDirection } from './layout';
+import { reconnectPatch, type ConnectionEnd } from './connections';
+import { ConnectionList } from './components/ConnectionList';
+import { CablePanel } from './components/CablePanel';
+import { LinkEdge } from './components/LinkEdge';
 import { undoKey, useUndoHistory } from './history';
 import { LINE_SHAPES, PROTOCOLS } from './choices';
 import type {
@@ -92,7 +97,7 @@ import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
-const edgeTypes = { flow: FlowEdge, portal: FlowEdge };
+const edgeTypes = { flow: FlowEdge, portal: FlowEdge, cable: FlowEdge, link: LinkEdge };
 const EMPTY_PAYLOAD: LayoutPayload = {
   groups: [], nodes: [], notes: [], deleted_nodes: [], deleted_groups: [], deleted_notes: [],
 };
@@ -160,7 +165,7 @@ function Editor({ config }: { config: EditorConfig }) {
   const storagePrefix = `nsc:${config.canvas.id}:`;
   const netboxBase = config.urls.api.replace(/api\/?$/, '') || '/';
 
-  const { screenToFlowPosition, fitView, getNodesBounds } = useReactFlow<CanvasNode, CanvasEdge>();
+  const { screenToFlowPosition, fitView, getNodesBounds, getIntersectingNodes } = useReactFlow<CanvasNode, CanvasEdge>();
   const colorMode = useColorMode();
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -216,6 +221,10 @@ function Editor({ config }: { config: EditorConfig }) {
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
   const [impactRoots, setImpactRoots] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisTab | null>(null);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const [selectedCableId, setSelectedCableId] = useState<string | null>(null);
+  /** Selected "runs on", "part of" or "member of" line: shows its segment handles. */
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
   const [proxyWizard, setProxyWizard] = useState<ObjectDescriptor | null>(null);
   const [canvasWizard, setCanvasWizard] = useState(false);
   const [newApplication, setNewApplication] = useState<{ services: Array<{ id: number; display: string }> } | null>(null);
@@ -363,7 +372,7 @@ function Editor({ config }: { config: EditorConfig }) {
     return () => window.clearTimeout(timer);
   }, [nodes, edgeStyles, autosave, readOnly, loading, canSaveLayout, grid, save]);
 
-  const setEdgeStyle = useCallback((flowId: number, update: Partial<EdgeStyle>) => {
+  const setEdgeStyle = useCallback((flowId: number | string, update: Partial<EdgeStyle>) => {
     setEdgeStyles((styles) => {
       const key = String(flowId);
       const next: EdgeStyle = { ...styles[key], ...update, points: update.points ?? styles[key]?.points ?? [] };
@@ -411,6 +420,8 @@ function Editor({ config }: { config: EditorConfig }) {
       let edge = e;
       if ((e.data?.kind === 'flow' || e.data?.kind === 'portal') && e.data.flow.id === selectedFlowId) {
         edge = { ...edge, selected: true, className: `${edge.className} nsc-edge-selected` };
+      } else if (e.id === selectedCableId || e.id === selectedLinkId) {
+        edge = { ...edge, selected: true, className: `${edge.className ?? ''} nsc-edge-selected` };
       }
       if (impact && failed) {
         const down = (k: string) => failed.has(k) || impact.unreachable.has(k);
@@ -421,16 +432,52 @@ function Editor({ config }: { config: EditorConfig }) {
           : e.data?.kind === 'cable'
             ? down(e.source) && down(e.target)
             : failed.has(e.source) && failed.has(e.target);
-        edge = { ...edge, className: `${edge.className ?? ''} ${hit ? 'nsc-edge-impact' : 'nsc-edge-dim'}` };
+        edge = {
+          ...edge,
+          className: `${edge.className ?? ''} ${hit ? 'nsc-edge-impact' : 'nsc-edge-dim'}`,
+          data: hit || !edge.data ? edge.data : { ...edge.data, faded: true },
+        };
       }
       return edge;
     });
-  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, impact, edgeStyles]);
+  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, selectedCableId, selectedLinkId, impact, edgeStyles]);
+
+  /**
+   * Hover highlight: resting the mouse on an object shows its lines strongly and fades the others, so it is clear what
+   * belongs to what in a dense drawing. A short delay keeps it calm while the mouse just passes over boxes; the impact
+   * view has its own highlight and wins.
+   */
+  const [hoverNode, setHoverNode] = useState<string | null>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const hoverEnter = useCallback((_: unknown, node: CanvasNode) => {
+    window.clearTimeout(hoverTimer.current);
+    if (!isObjectNode(node)) return;
+    hoverTimer.current = window.setTimeout(() => setHoverNode(node.id), 250);
+  }, []);
+  const hoverLeave = useCallback(() => {
+    window.clearTimeout(hoverTimer.current);
+    setHoverNode(null);
+  }, []);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+  const shownEdges = useMemo(() => {
+    if (!hoverNode || impact) return edges;
+    if (!edges.some((e) => e.source === hoverNode || e.target === hoverNode)) return edges;
+    return edges.map((e) => {
+      const focus = e.source === hoverNode || e.target === hoverNode;
+      return {
+        ...e,
+        className: `${e.className ?? ''} ${focus ? 'nsc-edge-focus' : 'nsc-edge-faded'}`,
+        // Port names at cable ends are drawn outside the edge's SVG group and fade separately
+        data: focus || !e.data ? e.data : { ...e.data, faded: true },
+      };
+    });
+  }, [edges, hoverNode, impact]);
 
   /** Nodes as rendered: impact highlight and per-type draggability are derived, not stored. */
   const displayNodes = useMemo(() => {
-    if (!impact && layoutEditable === notesEditable) return nodes;
-    return nodes.map((n) => {
+    const roleOf = impact ? (key: string) => impactRole(impact, key) : undefined;
+    if (!impact && layoutEditable === notesEditable) return collapseGroups(nodes);
+    return collapseGroups(nodes, roleOf).map((n) => {
       let next = n;
       if (isNoteNode(n)) {
         if (!notesEditable) next = { ...n, draggable: false };
@@ -479,6 +526,7 @@ function Editor({ config }: { config: EditorConfig }) {
       const next: GroupNodeType = { ...n, data: { ...n.data } };
       if (update.name !== undefined) next.data.name = update.name;
       if (update.color !== undefined) next.data.color = update.color;
+      if (update.collapsed !== undefined) next.data.collapsed = update.collapsed;
       if (update.width !== undefined || update.height !== undefined) {
         const width = update.width ?? nodeSize(n).width;
         const height = update.height ?? nodeSize(n).height;
@@ -652,6 +700,17 @@ function Editor({ config }: { config: EditorConfig }) {
     if (source && target && source.key !== target.key) setPendingConnect({ source, target });
   }, [descriptorFor]);
 
+  const selectedCable = useMemo(
+    () => (graphEdges.cables ?? []).find((c) => c.id === selectedCableId) ?? null,
+    [graphEdges.cables, selectedCableId],
+  );
+
+  /** Connections with both ends on the canvas (what the connection list shows). */
+  const canvasFlows = useMemo(
+    () => graphEdges.flows.filter((f) => placedKeys.has(f.source) && placedKeys.has(f.target)),
+    [graphEdges.flows, placedKeys],
+  );
+
   const selectedFlow = useMemo(
     () => graphEdges.flows.find((f) => f.id === selectedFlowId)
       ?? (graphEdges.portals ?? []).find((p) => p.flow.id === selectedFlowId)?.flow
@@ -663,22 +722,62 @@ function Editor({ config }: { config: EditorConfig }) {
   // Toolbar actions
   // -------------------------------------------------------------------------------------------------------------------
 
-  const runAutoLayout = useCallback(async () => {
+  /**
+   * Auto layout of the whole canvas or of the selected objects only. Lines between laid-out objects get right-angled
+   * routes; lines touching a moved object lose their old bend points (colours and line shapes are kept).
+   */
+  const runAutoLayout = useCallback(async (mode: { direction?: LayoutDirection; selection?: boolean } = {}) => {
+    const only = mode.selection
+      ? new Set(nodesRef.current.filter((n) => n.selected && !isNoteNode(n)).map((n) => n.id))
+      : undefined;
+    if (only && !only.size) {
+      notify(t('Select the objects to arrange first.'), 'info');
+      return;
+    }
     setBusy(true);
     try {
-      const laidOut = await autoLayout(nodesRef.current, edges, grid);
-      setNodes(laidOut);
-      // Hand-drawn bends no longer fit the new positions; colors and line shapes are kept
-      setEdgeStyles((styles) => Object.fromEntries(Object.entries(styles)
-        .filter(([, s]) => s.color || s.line)
-        .map(([k, s]) => [k, { points: [], ...(s.color ? { color: s.color } : {}), ...(s.line ? { line: s.line } : {}) }])));
-      window.setTimeout(() => fitView({ duration: 400, maxZoom: 1.2 }), 50);
+      const result = await autoLayout(nodesRef.current, edges, grid, { direction: mode.direction, only });
+      setNodes(result.nodes);
+      setEdgeStyles((styles) => applyRoutes(styles, edges, result, !only));
+      if (!only) window.setTimeout(() => fitView({ duration: 400, maxZoom: 1.2 }), 50);
     } catch (e) {
       notify(t('Auto layout failed: {error}', { error: (e as Error).message }), 'danger');
     } finally {
       setBusy(false);
     }
   }, [edges, fitView, grid, notify, setNodes]);
+
+  /**
+   * Moves one end of a connection to the object under `at` (canvas coordinates): checked first, then written to
+   * NetBox. Bend points and fixed sides of the line no longer fit and are dropped; hops, colour and shape stay.
+   */
+  const reconnectFlow = useCallback(async (flowId: number, end: ConnectionEnd, at: { x: number; y: number }) => {
+    const flow = graphEdges.flows.find((f) => f.id === flowId);
+    if (!flow || !perms.change_connection) return;
+    const hit = getIntersectingNodes({ x: at.x - 1, y: at.y - 1, width: 2, height: 2 }, true)
+      .filter((n) => isObjectNode(n as CanvasNode))
+      .pop() as ObjectNodeType | undefined;
+    const check = reconnectPatch(flow, end, hit?.data.desc ?? null);
+    if ('error' in check) {
+      // Dropped back on its own object: nothing to do, no message
+      if (hit?.data.desc?.key !== (end === 'source' ? flow.source : flow.target)) notify(t(check.error), 'info');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.updateConnection(flowId, check.data);
+      setEdgeStyle(flowId, { points: [], from: undefined, to: undefined });
+      const name = hit!.data.desc!.name;
+      notify(end === 'source'
+        ? t('The connection now starts at {name}.', { name })
+        : t('The connection now ends at {name}.', { name }), 'success');
+      await refreshGraph();
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : String(e), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }, [api, getIntersectingNodes, graphEdges.flows, notify, perms.change_connection, refreshGraph, setEdgeStyle]);
 
   const addMissing = useCallback(async () => {
     setBusy(true);
@@ -1066,6 +1165,28 @@ function Editor({ config }: { config: EditorConfig }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [layoutEditable, history]);
 
+  // Escape closes the topmost side panel: the selection (connection, cable, object), then the connection list. Not
+  // while typing or while a dialog is open (dialogs close themselves on Escape).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.querySelector('.nsc-modal-backdrop')) return;
+      if (selectedFlowId !== null || selectedCableId !== null || selectedLinkId !== null || selectedNodeKey !== null) {
+        setSelectedFlowId(null);
+        setSelectedCableId(null);
+        setSelectedLinkId(null);
+        setSelectedNodeKey(null);
+      } else if (connectionsOpen) {
+        setConnectionsOpen(false);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedFlowId, selectedCableId, selectedLinkId, selectedNodeKey, connectionsOpen]);
+
   const removeFromCanvas = useCallback((key: string) => {
     setNodes((ns) => ns.filter((n) => n.id !== key));
     setSelectedNodeKey(null);
@@ -1107,7 +1228,10 @@ function Editor({ config }: { config: EditorConfig }) {
     api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeNode: removeFromCanvas,
     resetNodeSize, notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine, protocols,
     stepCount, playing,
-  }), [stepCount, playing, api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
+    reconnect: !readOnly && perms.change_connection
+      ? (flowId: number, end: ConnectionEnd, at: { x: number; y: number }) => void reconnectFlow(flowId, end, at)
+      : undefined,
+  }), [reconnectFlow, stepCount, playing, api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
     layoutEditable, canSaveLayout, setEdgeStyle, defaultLine, protocols]);
 
   if (loadError) {
@@ -1153,7 +1277,9 @@ function Editor({ config }: { config: EditorConfig }) {
           sidebar={sidebar}
           onToggleSidebar={toggleSidebar}
           onAddGroup={addGroup}
-          onAutoLayout={() => void runAutoLayout()}
+          onAutoLayout={(mode) => void runAutoLayout(mode)}
+          connectionsOpen={connectionsOpen}
+          onToggleConnections={() => setConnectionsOpen((o) => !o)}
           onAddMissing={() => void addMissing()}
           onCanvasWizard={() => setCanvasWizard(true)}
           onFitView={() => fitView({ duration: 300, maxZoom: 1.2 })}
@@ -1218,7 +1344,10 @@ function Editor({ config }: { config: EditorConfig }) {
             )}
             <ReactFlow<CanvasNode, CanvasEdge>
               nodes={displayNodes}
-              edges={edges}
+              edges={shownEdges}
+              onNodeMouseEnter={hoverEnter}
+              onNodeMouseLeave={hoverLeave}
+              onNodeDragStart={hoverLeave}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               onNodesChange={handleNodesChange}
@@ -1231,6 +1360,18 @@ function Editor({ config }: { config: EditorConfig }) {
                 if (edge.data?.kind === 'flow' || edge.data?.kind === 'portal') {
                   setSelectedFlowId(edge.data.flow.id);
                   setSelectedNodeKey(null);
+                  setSelectedCableId(null);
+                  setSelectedLinkId(null);
+                } else if (edge.data?.kind === 'cable') {
+                  setSelectedCableId(edge.id);
+                  setSelectedFlowId(null);
+                  setSelectedNodeKey(null);
+                  setSelectedLinkId(null);
+                } else if (edge.data) {
+                  setSelectedLinkId(edge.id);
+                  setSelectedCableId(null);
+                  setSelectedFlowId(null);
+                  setSelectedNodeKey(null);
                 }
               }}
               onNodeDoubleClick={(_, node) => {
@@ -1242,11 +1383,15 @@ function Editor({ config }: { config: EditorConfig }) {
                 if (isObjectNode(node)) {
                   setSelectedNodeKey(node.id);
                   setSelectedFlowId(null);
+                  setSelectedCableId(null);
+                  setSelectedLinkId(null);
                 }
               }}
               onPaneClick={() => {
                 setSelectedFlowId(null);
                 setSelectedNodeKey(null);
+                setSelectedCableId(null);
+                setSelectedLinkId(null);
               }}
               nodesDraggable={layoutEditable || notesEditable}
               nodesConnectable={!readOnly && (perms.add_connection || perms.change_service)}
@@ -1292,6 +1437,30 @@ function Editor({ config }: { config: EditorConfig }) {
               {minimap && !preview && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
             </ReactFlow>
           </div>
+          {!preview && connectionsOpen && (
+            <ConnectionList
+              flows={canvasFlows}
+              describe={descriptorFor}
+              selectedFlowId={selectedFlowId}
+              onSelect={(f) => {
+                setSelectedNodeKey(null);
+                setSelectedFlowId(f.id);
+                void fitView({ nodes: [{ id: f.source }, { id: f.target }], maxZoom: 1.2, duration: 400 });
+              }}
+              onClose={() => setConnectionsOpen(false)}
+              onChanged={() => void refreshGraph()}
+              hidden={!!(selectedFlow || selectedCable || selectedNodeDesc)}
+            />
+          )}
+          {!preview && selectedCable && !selectedFlow && (
+            <CablePanel
+              key={selectedCable.id + selectedCable.cable_ids.join(',')}
+              cable={selectedCable}
+              describe={descriptorFor}
+              onClose={() => setSelectedCableId(null)}
+              onChanged={() => void refreshGraph()}
+            />
+          )}
           {!preview && selectedFlow && (
             <EdgePanel
               key={selectedFlow.id}
@@ -1394,6 +1563,9 @@ function Editor({ config }: { config: EditorConfig }) {
           <span><span className="nsc-legend-line disabled" /> {t('disabled')}</span>
           <span><span className="nsc-legend-line runs-on" /> {t('runs on')}</span>
           <span><span className="nsc-legend-line part-of" /> {t('belongs to')}</span>
+          {!!graphEdges.in_cluster?.length && (
+            <span><span className="nsc-legend-line in-cluster" /> {t('in cluster')}</span>
+          )}
           {showCables && !!graphEdges.cables?.length && (
             <span><span className="nsc-legend-line cable" /> {t('cable')}</span>
           )}
@@ -1402,6 +1574,9 @@ function Editor({ config }: { config: EditorConfig }) {
               <span><span className="nsc-legend-dot" style={{ background: '#d63939' }} /> {t('fails with it')}</span>
               <span><span className="nsc-legend-dot" style={{ background: '#f76707' }} /> {t('affected (depends on it)')}</span>
               <span><span className="nsc-legend-dot" style={{ background: '#f59f00' }} /> {t('unreachable (behind a failed proxy or switch)')}</span>
+              {impact.degraded.size > 0 && (
+                <span><span className="nsc-legend-dot" style={{ background: '#fab005' }} /> {t('degraded (cluster lost some hosts)')}</span>
+              )}
             </>
           )}
           {preview ? (

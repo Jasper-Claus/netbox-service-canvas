@@ -264,6 +264,29 @@
   font-size: 0.85rem;
   color: var(--nsc-group-color);
 }
+.nsc-root .nsc-group-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.nsc-root .nsc-group-toggle {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  line-height: 1;
+  cursor: pointer;
+}
+.nsc-root .nsc-group-count {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+.nsc-root .nsc-group-collapsed {
+  border-style: solid;
+  background: color-mix(in srgb, var(--nsc-group-color) 14%, var(--nsc-card));
+}
 .nsc-root .nsc-group-label input {
   max-width: 220px;
 }
@@ -290,6 +313,9 @@
 }
 
 /* Edge panel */
+.nsc-root .nsc-panel[hidden] {
+  display: none;
+}
 .nsc-root .nsc-panel {
   display: flex;
   flex-direction: column;
@@ -875,6 +901,17 @@
 .nsc-root .nsc-node-circuit {
   border-radius: 14px;
 }
+.nsc-root .nsc-edge-in-cluster .react-flow__edge-path {
+  stroke: #4263eb;
+  opacity: 0.7;
+}
+.nsc-root .nsc-legend-line.in-cluster {
+  border-top: 2px dashed #4263eb;
+}
+.nsc-root .nsc-node-cluster {
+  border-top: 3px solid #4263eb;
+  background: color-mix(in srgb, #4263eb 6%, var(--nsc-card));
+}
 .nsc-root .nsc-edge-member-of .react-flow__edge-path {
   stroke: #0d9488;
   opacity: 0.75;
@@ -955,6 +992,10 @@
   box-shadow: 0 0 0 3px rgba(245, 159, 0, 0.5);
   border-style: dashed;
 }
+.nsc-root .nsc-impact-degraded {
+  background: color-mix(in srgb, #fab005 10%, var(--nsc-card));
+  box-shadow: 0 0 0 3px rgba(250, 176, 5, 0.45);
+}
 .nsc-root .nsc-impact-none {
   opacity: 0.35;
 }
@@ -973,8 +1014,21 @@
   stroke: #d63939 !important;
   stroke-width: 3 !important;
 }
+/* Hover highlight: the lines of the object under the mouse, the rest faded */
+.nsc-root .react-flow__edge {
+  transition: opacity 0.15s ease;
+}
+.nsc-root .nsc-edge-faded {
+  opacity: 0.15;
+}
+.nsc-root .nsc-edge-focus .react-flow__edge-path {
+  stroke-width: 2.5;
+}
 .nsc-root .nsc-edge-dim {
   opacity: 0.2;
+}
+.nsc-root .nsc-label-faded {
+  opacity: 0.15;
 }
 .nsc-root .nsc-impact-chip {
   display: inline-flex;
@@ -1173,6 +1227,110 @@
 .nsc-root .nsc-edge-handle-add:hover {
   background: var(--tblr-primary, #00857d);
   color: #fff;
+}
+/* Grips at both ends of a selected connection: drag onto another object to move that end */
+.nsc-root .nsc-edge-grip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--tblr-warning, #f59f00);
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 4px rgba(0, 0, 0, 0.4);
+  cursor: grab;
+  pointer-events: all;
+  z-index: 2000;
+}
+.nsc-root .nsc-rewire-preview {
+  fill: none;
+  stroke: var(--tblr-warning, #f59f00);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+/* Port names at the ends of a cable */
+.nsc-root .nsc-port-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--nsc-card, #fff);
+  color: var(--nsc-muted, #555);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: all;
+  z-index: 1001;
+}
+/* Cable panel */
+.nsc-root .nsc-cable-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.35rem;
+}
+.nsc-root .nsc-cable-fields {
+  border-top: 1px solid var(--nsc-border, rgba(0, 0, 0, 0.12));
+  padding-top: 0.5rem;
+}
+.nsc-root .nsc-color-input {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--nsc-border, rgba(0, 0, 0, 0.2));
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+/* Connection list */
+.nsc-root .nsc-conn-filters {
+  display: grid;
+  /* two per row in the narrow panel, so "All protocols" is not cut off */
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.25rem;
+}
+.nsc-root .nsc-conn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nsc-root .nsc-conn-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.3rem 0.25rem;
+  border-bottom: 1px solid var(--nsc-border, rgba(0, 0, 0, 0.08));
+  cursor: pointer;
+}
+.nsc-root .nsc-conn-row:hover {
+  background: var(--nsc-hover, rgba(0, 0, 0, 0.04));
+}
+.nsc-root .nsc-conn-row.active {
+  background: rgba(0, 133, 125, 0.12);
+}
+.nsc-root .nsc-conn-row .nsc-conn-ends {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.nsc-root .nsc-conn-row .nsc-conn-meta {
+  font-size: 0.75rem;
+}
+.nsc-root .nsc-conn-bulk {
+  position: sticky;
+  bottom: 0;
+  background: var(--nsc-card, #fff);
+  border-top: 1px solid var(--nsc-border, rgba(0, 0, 0, 0.12));
+  padding-top: 0.5rem;
 }
 /* Proxy connections: slightly wider line so they stand out */
 .nsc-root .nsc-edge-proxy .react-flow__edge-path {
@@ -1418,4 +1576,25 @@
 .nsc-root .nsc-menu .dropdown-item .mdi {
   display: inline-block;
   width: 1.2em;
+}
+
+/* Segment handles of right-angled lines: a small bar across the segment, the cursor shows the direction it moves */
+.nsc-root .nsc-edge-segment {
+  position: absolute;
+  pointer-events: all;
+  width: 18px;
+  height: 8px;
+  border-radius: 4px;
+  background: #fff;
+  border: 2px solid var(--nsc-accent, #0d6efd);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  cursor: ns-resize;
+}
+.nsc-root .nsc-edge-segment.vertical {
+  width: 8px;
+  height: 18px;
+  cursor: ew-resize;
+}
+.nsc-root .nsc-edge-segment:hover {
+  background: var(--nsc-accent, #0d6efd);
 }

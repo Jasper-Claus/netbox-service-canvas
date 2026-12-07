@@ -31,6 +31,7 @@ const ROLE_COLORS: Record<ReportRole, string> = {
   direct: '#d63939',
   indirect: '#f76707',
   unreachable: '#f59f00',
+  degraded: '#fab005',
 };
 
 export function roleLabel(role: ReportRole): string {
@@ -39,6 +40,7 @@ export function roleLabel(role: ReportRole): string {
     direct: t('Fails with it'),
     indirect: t('Affected (depends on it)'),
     unreachable: t('Unreachable'),
+    degraded: t('Degraded (less redundancy)'),
   }[role];
 }
 
@@ -147,7 +149,7 @@ export function AnalysisPanel(p: Props) {
                   </ul>
                 </>
               )}
-              {(['direct', 'indirect', 'unreachable'] as ReportRole[]).map((role) => {
+              {(['direct', 'indirect', 'unreachable', 'degraded'] as ReportRole[]).map((role) => {
                 const group = rows.filter((r) => r.role === role);
                 if (!group.length) return null;
                 return (
@@ -169,7 +171,7 @@ export function AnalysisPanel(p: Props) {
                   </div>
                 );
               })}
-              {!rows.some((r) => r.role !== 'failed') && (
+              {!rows.some((r) => r.role !== 'failed' && r.role !== 'degraded') && (
                 <p className="small text-muted">{t('Nothing else on this canvas is affected.')}</p>
               )}
             </>

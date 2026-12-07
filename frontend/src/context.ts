@@ -7,6 +7,7 @@ export interface GroupUpdate {
   color?: string;
   width?: number;
   height?: number;
+  collapsed?: boolean;
 }
 
 export interface NoteUpdate {
@@ -34,7 +35,7 @@ export interface EditorContextValue {
   /** Connection protocols offered in the editor ([value, label]). */
   protocols: Array<[string, string]>;
   /** Change the look of a connection line on this canvas (saved with the layout). */
-  setEdgeStyle: (flowId: number, update: Partial<EdgeStyle>) => void;
+  setEdgeStyle: (key: number | string, update: Partial<EdgeStyle>) => void;
   /** Remove an object node from the canvas (the NetBox object stays). */
   removeNode: (key: string) => void;
   /** Give a resized object node its default size again. */
@@ -44,6 +45,8 @@ export interface EditorContextValue {
   stepCount: number;
   /** The message path is playing (a dot travels the lines in step order). */
   playing: boolean;
+  /** Move one end of a connection to the object at a canvas point; absent = not allowed. */
+  reconnect?: (flowId: number, end: 'source' | 'target', at: { x: number; y: number }) => void;
 }
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

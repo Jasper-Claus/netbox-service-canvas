@@ -227,6 +227,7 @@ export const TYPE_FILLS: Record<string, string> = {
   vlan: '#c3fae8',
   ipaddress: '#ffe8cc',
   circuit: '#ffe8cc',
+  cluster: '#dbe4ff',
   dnsrecord: '#ffe8cc',
   endpoint: '#e7f5ff',
 };
@@ -234,6 +235,7 @@ export const TYPE_FILLS: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
   device: 'Device', virtualmachine: 'VM', service: 'Service', application: 'App',
   prefix: 'Prefix', vlan: 'VLAN', ipaddress: 'IP', circuit: 'Circuit', canvas: 'Canvas', dnsrecord: 'DNS', endpoint: 'Endpoint',
+  cluster: 'Cluster',
 };
 
 /** Colours of the derived lines (the canvas draws them with CSS classes). */
@@ -286,8 +288,10 @@ export function sceneFromCanvas(nodes: CanvasNode[], edges: CanvasEdge[], origin
       };
     }
     const kind = data?.kind ?? '';
+    // Derived lines and portal lines follow the route the auto layout stored for them, if any
+    const route = data && 'points' in data ? { points: data.points ?? [], from: data.from, to: data.to } : {};
     return {
-      id: e.id, source: e.source, target: e.target, label, color: KIND_COLORS[kind] ?? '#868e96',
+      id: e.id, source: e.source, target: e.target, label, ...route, color: KIND_COLORS[kind] ?? '#868e96',
       dashed: kind !== 'cable', arrows: kind === 'cable' ? 'none' : 'end',
     };
   });

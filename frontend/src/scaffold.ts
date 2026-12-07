@@ -41,6 +41,7 @@ export function scaffoldLayout(
   const vms = all.filter((o) => o.type === 'virtualmachine').sort(byName);
   const services = all.filter((o) => o.type === 'service').sort(byName);
   const apps = all.filter((o) => o.type === 'application').sort(byName);
+  const clusters = all.filter((o) => o.type === 'cluster').sort(byName);
 
   const servicesOf = new Map<string, ObjectDescriptor[]>();
   for (const s of services) {
@@ -75,6 +76,13 @@ export function scaffoldLayout(
   const bands: ScaffoldBand[] = [];
   const placedApps = new Set<string>();
   let y = origin.y;
+  // Clusters in a row above the bands (their hosts and VMs are linked by "in cluster" lines)
+  if (clusters.length) {
+    clusters.forEach((c, i) => {
+      positions[c.key] = { x: snap(origin.x + colX(i), grid), y: snap(y, grid) };
+    });
+    y += NODE_HEIGHT + BAND_GAP;
+  }
 
   const layoutBand = (name: string, hosts: ObjectDescriptor[], looseVms: ObjectDescriptor[], looseServices: ObjectDescriptor[]) => {
     const local: Record<string, { col: number; row: number }> = {};

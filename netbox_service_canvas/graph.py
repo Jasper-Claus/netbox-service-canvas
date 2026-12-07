@@ -1,8 +1,8 @@
 """
 Read-side helpers for the canvas editor: turn NetBox objects into compact node descriptors and derive the edges
 between them. Edges are never stored per canvas. They come from Service.parent ("runs on"), Application.services
-("part of"), ServiceConnection, the cables documented in NetBox (physical layer) and, for Prefix and VLAN nodes, the
-IP addresses and interface VLANs of the devices/VMs ("member of").
+("part of"), ServiceConnection, the cables documented in NetBox (physical layer), the cluster of VMs and hosts ("in
+cluster") and, for Prefix and VLAN nodes, the IP addresses and interface VLANs of the devices/VMs ("member of").
 
 Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 """
@@ -10,14 +10,14 @@ Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 from collections import defaultdict
 
 from circuits.models import Circuit
-from dcim.models import Device, Interface
+from dcim.models import Cable, Device, Interface
 from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Q
 from django.urls import reverse
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, IPAddress, Prefix, Service
-from virtualization.models import VirtualMachine, VMInterface
+from virtualization.models import Cluster, VirtualMachine, VMInterface
 
 from .compat import service_ports
 from .icons import device_icon, vm_icon
@@ -32,6 +32,7 @@ MODELS = {
     "ipam.vlan": VLAN,
     "ipam.ipaddress": IPAddress,
     "circuits.circuit": Circuit,
+    "virtualization.cluster": Cluster,
     "netbox_service_canvas.canvas": Canvas,
 }
 NODE_TYPE = {
@@ -43,6 +44,7 @@ NODE_TYPE = {
     "ipam.vlan": "vlan",
     "ipam.ipaddress": "ipaddress",
     "circuits.circuit": "circuit",
+    "virtualization.cluster": "cluster",
     "netbox_service_canvas.canvas": "canvas",
 }
 APPLICATION = "netbox_service_canvas.application"
@@ -53,6 +55,7 @@ DEVICE = "dcim.device"
 VM = "virtualization.virtualmachine"
 IP_LABEL = "ipam.ipaddress"
 CIRCUIT = "circuits.circuit"
+CLUSTER = "virtualization.cluster"
 CANVAS_LABEL = "netbox_service_canvas.canvas"
 DNS_RECORD = "netbox_vitalqip.dnsrecord"
 ENDPOINT = "netbox_endpoints.endpoint"
@@ -150,6 +153,8 @@ def describe(obj, label=None):
         data["subtitle"] = " · ".join(x for x in (manufacturer, role) if x)
         data["icon"] = device_icon(obj)
         data["manufacturer"] = manufacturer
+        # The cluster the device is a host of (hypervisor), used for "in cluster" and impact analysis
+        data["cluster_key"] = make_key(CLUSTER, obj.cluster_id) if obj.cluster_id else None
     elif label == "virtualization.virtualmachine":
         data["status"] = _status(obj)
         data["primary_ip"] = _primary_ip(obj)
@@ -159,6 +164,7 @@ def describe(obj, label=None):
         data["host_key"] = (
             make_key("dcim.device", obj.device_id) if obj.device_id else None
         )
+        data["cluster_key"] = make_key(CLUSTER, obj.cluster_id) if obj.cluster_id else None
     elif label == "ipam.service":
         parent = obj.parent
         parent_label = (
@@ -234,6 +240,15 @@ def describe(obj, label=None):
             "vrf": str(obj.vrf) if obj.vrf_id else None,
             "vrf_id": obj.vrf_id,
             "interface": str(iface) if iface is not None else "",
+        }
+    elif label == CLUSTER:
+        data["status"] = _status(obj)
+        scope = getattr(obj, "scope", None) or getattr(obj, "site", None)
+        data["subtitle"] = " · ".join(str(x) for x in (obj.type, obj.group, scope) if x)
+        data["cluster"] = {
+            "type": str(obj.type) if obj.type_id else "",
+            "host_count": getattr(obj, "host_count", None),
+            "vm_count": getattr(obj, "vm_count", None),
         }
     elif label == CIRCUIT:
         data["status"] = _status(obj)
@@ -314,6 +329,14 @@ def fetch_objects(user, keys_by_label):
             )
         elif label == CIRCUIT:
             qs = qs.select_related("provider", "type")
+        elif label == CLUSTER:
+            qs = qs.select_related("type", "group")
+            if hasattr(Cluster, "scope_type"):  # NetBox 4.2+: generic scope (site, location, region, …)
+                qs = qs.prefetch_related("scope")
+            qs = qs.annotate(
+                host_count=Count("devices", distinct=True),
+                vm_count=Count("virtual_machines", distinct=True),
+            )
         elif label == CANVAS_LABEL:
             qs = qs.select_related("site").annotate(node_count=Count("nodes"))
         elif label == DNS_RECORD:
@@ -376,37 +399,30 @@ def connection_data(conn):
     }
 
 
-def _far_interfaces(path):
-    """Interface pks at the far end of a cable path (path nodes have the form "<content type id>:<object id>")."""
-    iface_ct = ContentType.objects.get_for_model(Interface).pk
+PORT_MODELS = (("dcim", "interface"), ("dcim", "frontport"), ("dcim", "rearport"))
+
+
+def _path_nodes(step):
+    """(content type id, object id) of every node of one cable path step ("<content type id>:<object id>")."""
     result = []
-    for node in (path or [[]])[-1]:
+    for node in step or []:
         ct_id, _, obj_id = str(node).partition(":")
-        if ct_id.isdigit() and obj_id.isdigit() and int(ct_id) == iface_ct:
-            result.append(int(obj_id))
-    return result
-
-
-def _cable_ids(path):
-    """Cable pks along a cable path (every second step of the path holds the cables)."""
-    cable_ct = ContentType.objects.get_by_natural_key("dcim", "cable").pk
-    result = []
-    for step in (path or [])[1::2]:
-        for node in step:
-            ct_id, _, obj_id = str(node).partition(":")
-            if ct_id.isdigit() and obj_id.isdigit() and int(ct_id) == cable_ct:
-                result.append(int(obj_id))
+        if ct_id.isdigit() and obj_id.isdigit():
+            result.append((int(ct_id), int(obj_id)))
     return result
 
 
 def cable_links(user, device_pks):
     """
-    Physical links of the given devices, taken from NetBox's cable paths (so a link through patch panels counts as one
-    link between the two devices at its ends). Links between the same two devices are merged into one entry.
-    Only complete paths from interface to interface are considered.
+    Physical links of the given devices, taken from NetBox's cable paths. A link through patch panels counts as one
+    link between the two devices at its ends, unless a patch panel is on the canvas itself: then the path is split
+    there (switch - patch panel - server). Links between the same two devices are merged into one entry; `ports` holds
+    every pair of ports with their ids and the cable at each end (for editing), `color` the common cable colour.
+    Only complete paths starting at an interface are considered.
     """
     if not device_pks:
         return []
+    device_pks = set(device_pks)
     rows = list(
         _visible(Interface.objects.all(), user)
         .filter(
@@ -414,50 +430,114 @@ def cable_links(user, device_pks):
             _path__isnull=False,
             _path__is_complete=True,
         )
-        .values_list("pk", "name", "device_id", "_path__path", "_path__is_active")
+        .values_list("pk", "_path__path", "_path__is_active")
     )
-    far_pks = {pk for row in rows for pk in _far_interfaces(row[3])}
-    far = {
-        pk: (name, device_id)
-        for pk, name, device_id in _visible(Interface.objects.all(), user)
-        .filter(pk__in=far_pks)
-        .values_list("pk", "name", "device_id")
+    if not rows:
+        return []
+    cts = {
+        ContentType.objects.get_by_natural_key(app, model).pk: f"{app}.{model}"
+        for app, model in PORT_MODELS
     }
+    cable_ct = ContentType.objects.get_by_natural_key("dcim", "cable").pk
+
+    # Names, devices and cables of every port on the paths (only ports the user may see)
+    wanted = defaultdict(set)
+    for _pk, path, _active in rows:
+        for step in path or []:
+            for ct_id, obj_id in _path_nodes(step):
+                if ct_id in cts:
+                    wanted[cts[ct_id]].add(obj_id)
+    ports = {}
+    for label, pks in wanted.items():
+        model = apps.get_model(label)
+        for pk, name, device_id, cable_id in (
+            _visible(model.objects.all(), user)
+            .filter(pk__in=pks)
+            .values_list("pk", "name", "device_id", "cable_id")
+        ):
+            ports[(label, pk)] = {
+                "type": label,
+                "id": pk,
+                "name": name,
+                "device": make_key("dcim.device", device_id),
+                "cable": cable_id,
+                "_device_pk": device_id,
+            }
 
     links = {}
     seen = set()
-    for pk, name, device_id, path, active in rows:
-        for far_pk in _far_interfaces(path):
-            if far_pk not in far or frozenset((pk, far_pk)) in seen:
+
+    def close(start, end, cables, active):
+        if start["_device_pk"] == end["_device_pk"]:
+            return
+        pair = frozenset(((start["type"], start["id"]), (end["type"], end["id"])))
+        if pair in seen:
+            return
+        seen.add(pair)
+        a, b = (start, end) if start["_device_pk"] < end["_device_pk"] else (end, start)
+        link = links.setdefault(
+            (a["_device_pk"], b["_device_pk"]),
+            {
+                "id": f"cable:{a['_device_pk']}-{b['_device_pk']}",
+                "source": a["device"],
+                "target": b["device"],
+                "interfaces": [],
+                "ports": [],
+                "cable_ids": [],
+                "active": True,
+            },
+        )
+        link["interfaces"].append([a["name"], b["name"]])
+        link["ports"].append(
+            {
+                "a": {k: v for k, v in a.items() if not k.startswith("_")},
+                "b": {k: v for k, v in b.items() if not k.startswith("_")},
+            }
+        )
+        link["cable_ids"].extend(c for c in cables if c not in link["cable_ids"])
+        link["active"] = link["active"] and bool(active)
+
+    for pk, path, active in rows:
+        steps = path or []
+        if not steps:
+            continue
+        origin = ports.get(("dcim.interface", pk))
+        if origin is None:
+            continue
+        start, cables = origin, []
+        for step in steps[1:]:
+            nodes = _path_nodes(step)
+            if nodes and nodes[0][0] == cable_ct:
+                cables.extend(obj_id for _ct, obj_id in nodes)
                 continue
-            seen.add(frozenset((pk, far_pk)))
-            far_name, far_device = far[far_pk]
-            if far_device == device_id:
+            port = next((ports.get((cts.get(ct_id), obj_id)) for ct_id, obj_id in nodes if ct_id in cts), None)
+            if port is None:
+                # A port the user may not see: the far end of this path stays unknown
+                start = None
+                break
+            if port["_device_pk"] == start["_device_pk"]:
+                # Through a patch panel on the canvas: front port in, rear port out (or back); continue from here
+                start = port
                 continue
-            # Same orientation for both directions: lower device pk is the source
-            if device_id < far_device:
-                a, b = (device_id, name), (far_device, far_name)
-            else:
-                a, b = (far_device, far_name), (device_id, name)
-            link = links.setdefault(
-                (a[0], b[0]),
-                {
-                    "id": f"cable:{a[0]}-{b[0]}",
-                    "source": make_key("dcim.device", a[0]),
-                    "target": make_key("dcim.device", b[0]),
-                    "interfaces": [],
-                    "cable_ids": [],
-                    "active": True,
-                },
-            )
-            link["interfaces"].append([a[1], b[1]])
-            link["cable_ids"].extend(
-                c for c in _cable_ids(path) if c not in link["cable_ids"]
-            )
-            link["active"] = link["active"] and bool(active)
+            if port["type"] == "dcim.interface" or port["_device_pk"] in device_pks:
+                close(start, port, cables, active)
+                start, cables = port, []
+        # Paths ending elsewhere (an unseen port, a circuit) give no link
+
     for link in links.values():
-        link["interfaces"].sort()
+        order = sorted(range(len(link["interfaces"])), key=lambda i: link["interfaces"][i])
+        link["interfaces"] = [link["interfaces"][i] for i in order]
+        link["ports"] = [link["ports"][i] for i in order]
         link["patched"] = len(link["cable_ids"]) > len(link["interfaces"])
+    if links:
+        colors = dict(
+            Cable.objects.filter(
+                pk__in={c for link in links.values() for c in link["cable_ids"]}
+            ).values_list("pk", "color")
+        )
+        for link in links.values():
+            found = {colors.get(c) or "" for c in link["cable_ids"]}
+            link["color"] = found.pop() if len(found) == 1 else ""
     return sorted(links.values(), key=lambda link: link["id"])
 
 
@@ -655,6 +735,10 @@ def build_edges(user, node_keys, descriptors):
       * cables:  physical links between devices (NetBox cables, also through patch panels)
       * member_of: device/VM -> prefix/VLAN it is in, prefix -> its VLAN (only if networks are on the canvas), and
         DNS record -> the IP addresses it resolves to ("resolves_to:" ids)
+      * in_cluster: host device -> its cluster, VM -> its cluster (drawn only for VMs not pinned to a host on the
+        canvas: those are linked to the host, which is in the cluster)
+      * clusters: per cluster of a VM on the canvas (the cluster itself need not be), its hosts and VMs on the canvas;
+        not drawn, used by the impact analysis (hosts as a redundancy group for VMs not pinned to a host)
     """
     present = set(node_keys)
     runs_on = []
@@ -730,6 +814,7 @@ def build_edges(user, node_keys, descriptors):
             if edge["source"] in present and edge["target"] in present
         ]
     member_of += resolves_to
+    in_cluster, clusters = cluster_edges(descriptors, present)
     portals = portal_edges(user, keys_by_label, present)
     return {
         "runs_on": runs_on,
@@ -737,8 +822,51 @@ def build_edges(user, node_keys, descriptors):
         "flows": flows,
         "cables": cables,
         "member_of": member_of,
+        "in_cluster": in_cluster,
+        "clusters": clusters,
         "portals": portals,
     }
+
+
+def cluster_edges(descriptors, present):
+    """
+    ("in_cluster" edges, cluster memberships) of the hosts and VMs on a canvas, from Device.cluster and
+    VirtualMachine.cluster (see build_edges).
+    """
+    edges = []
+    members = defaultdict(lambda: {"hosts": [], "vms": [], "floating": []})
+    for key in sorted(present):
+        desc = descriptors.get(key) or {}
+        cluster_key = desc.get("cluster_key")
+        if not cluster_key or desc.get("type") not in ("device", "virtualmachine"):
+            continue
+        is_vm = desc["type"] == "virtualmachine"
+        host_key = desc.get("host_key") if is_vm else None
+        if is_vm:
+            members[cluster_key]["vms"].append(key)
+            if not host_key:
+                members[cluster_key]["floating"].append(key)
+        else:
+            members[cluster_key]["hosts"].append(key)
+        # A VM pinned to a host on the canvas is drawn on that host only
+        if cluster_key in present and not (host_key and host_key in present):
+            edges.append({"id": f"in_cluster:{key}", "source": key, "target": cluster_key})
+    # Many inventories (VMware/Proxmox syncs) pin VMs to hosts but leave Device.cluster empty: a host on the canvas that
+    # a VM of the cluster is pinned to counts as a host of that cluster too
+    for key in sorted(present):
+        desc = descriptors.get(key) or {}
+        host_key = desc.get("host_key")
+        cluster_key = desc.get("cluster_key")
+        if desc.get("type") == "virtualmachine" and cluster_key and host_key in present:
+            hosts = members[cluster_key]["hosts"]
+            if host_key not in hosts:
+                hosts.append(host_key)
+    clusters = [
+        {"key": cluster_key, "present": cluster_key in present, **m, "hosts": sorted(m["hosts"])}
+        for cluster_key, m in sorted(members.items())
+        if m["vms"]
+    ]
+    return edges, clusters
 
 
 def _network_neighbours(user, keys_by_label):
@@ -940,7 +1068,7 @@ def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, ap
     """
     Objects for a new canvas, chosen by site, cluster and/or tag (all given filters must match):
       * devices and VMs of the scope (VMs of a site also via the device they are pinned to)
-      * the devices the VMs are pinned to
+      * the devices the VMs are pinned to, and the clusters of the VMs
       * services running on these hosts (optional), applications those services belong to (optional)
       * with a tag: also tagged services and applications, with their hosts
     Returns {"objects": {key: descriptor}, "bands": {host_key: band name}, "truncated": bool}.
@@ -1005,8 +1133,18 @@ def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, ap
             .distinct()[:SCAFFOLD_LIMIT]
         )
 
+    # Clusters of the VMs (and the chosen cluster): drawn with "in cluster" lines, the impact analysis uses their hosts
+    cluster_pks = set()
+    if cluster_id:
+        cluster_pks.add(int(cluster_id))
+    if vm_pks:
+        cluster_pks.update(
+            VirtualMachine.objects.filter(pk__in=vm_pks, cluster__isnull=False).values_list("cluster_id", flat=True)
+        )
+    cluster_pks = set(_visible(Cluster.objects.all(), user).filter(pk__in=cluster_pks).values_list("pk", flat=True))
     keys = (
-        [make_key(DEVICE, pk) for pk in sorted(device_pks)]
+        [make_key(CLUSTER, pk) for pk in sorted(cluster_pks)]
+        + [make_key(DEVICE, pk) for pk in sorted(device_pks)]
         + [make_key(VM, pk) for pk in sorted(vm_pks)]
         + [make_key(SERVICE, pk) for pk in sorted(service_pks)]
         + [make_key(APPLICATION, pk) for pk in sorted(app_pks)]

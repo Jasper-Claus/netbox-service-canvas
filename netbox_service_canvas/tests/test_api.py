@@ -7,12 +7,12 @@ from rest_framework import status
 from circuits.models import Circuit, CircuitType, Provider
 from core.models import ObjectChange
 from extras.models import Tag
-from dcim.models import Cable, Interface, Site
+from dcim.models import Cable, FrontPort, Interface, PortMapping, RearPort, Site
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, VRF, IPAddress, Prefix
 from users.models import ObjectPermission
 from utilities.testing import APITestCase, APIViewTestCases
-from virtualization.models import VirtualMachine, VMInterface
+from virtualization.models import Cluster, ClusterType, VirtualMachine, VMInterface
 
 from ..models import (
     Application,
@@ -357,9 +357,27 @@ class CanvasEdgeStylesAPITest(APITestCase):
 
     def test_edge_styles_reject_invalid_keys(self):
         self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
-        payload = {'edge_styles': {'abc': {'points': []}}}
+        for key in ('abc', 'flow:5', 'cable:', 'runs_on:a b', 'runs_on:' + 'x' * 201):
+            payload = {'edge_styles': {key: {'points': []}}}
+            response = self.client.put(self.url(), payload, format='json', **self.header)
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
+    def test_edge_styles_routes_of_derived_edges(self):
+        # The auto layout stores the routes of cables and "runs on"/"part of"/"member of" lines under their edge ids
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        route = {'points': [{'x': 100, 'y': 10}, {'x': 100, 'y': 50}], 'from': 'right', 'to': 'left'}
+        payload = {'edge_styles': {
+            'cable:1-2': route,
+            'runs_on:ipam.service:3': route,
+            'part_of:ipam.service:3:netbox_service_canvas.application:4': route,
+            'member_of:dcim.device:1:ipam.prefix:2': route,
+            '5': {**route, 'line': 'step'},
+        }}
         response = self.client.put(self.url(), payload, format='json', **self.header)
-        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.canvas.refresh_from_db()
+        self.assertEqual(set(self.canvas.edge_styles), set(payload['edge_styles']))
+        self.assertEqual(self.canvas.edge_styles['runs_on:ipam.service:3'], route)
 
     def test_edge_styles_line_shape(self):
         self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
@@ -603,6 +621,60 @@ class CanvasCablesAPITest(APITestCase):
         self.assertEqual(len(cables[0]['cable_ids']), 2)
         self.assertFalse(cables[0]['patched'])
 
+    def test_graph_cable_ports_and_colour(self):
+        # Every port pair carries the port ids and the cable at each end (for editing in the editor), plus the colour
+        Cable.objects.filter(pk__in=Cable.objects.values('pk')).update(color='ff0000')
+        self.grant_view()
+        response = self.client.get(self.url(), **self.header)
+        link = response.data['edges']['cables'][0]
+        self.assertEqual(link['color'], 'ff0000')
+        self.assertEqual(len(link['ports']), 2)
+        for pair, names in zip(link['ports'], link['interfaces']):
+            self.assertEqual([pair['a']['name'], pair['b']['name']], names)
+            for end in ('a', 'b'):
+                iface = Interface.objects.get(pk=pair[end]['id'])
+                self.assertEqual(pair[end]['type'], 'dcim.interface')
+                self.assertEqual(pair[end]['cable'], iface.cable_id)
+                self.assertEqual(pair[end]['device'], f'dcim.device:{iface.device_id}')
+            self.assertEqual(pair['a']['device'], link['source'])
+
+    def test_editor_payloads_swap_port_and_create_cable(self):
+        # The editor changes cables through the NetBox API with exactly these payloads (frontend/src/cables.ts)
+        self.grant_view()
+        self.add_permissions('dcim.view_cable', 'dcim.change_cable', 'dcim.add_cable')
+        spare = Interface.objects.create(device=self.switch, name='port9', type='1000base-t')
+        old = Interface.objects.get(device=self.switch, name='port1')
+        cable = old.cable
+        side = 'a_terminations' if cable.a_terminations[0] == old else 'b_terminations'
+        url = reverse('dcim-api:cable-detail', kwargs={'pk': cable.pk})
+        payload = {side: [{'object_type': 'dcim.interface', 'object_id': spare.pk}]}
+        response = self.client.patch(url, payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        link = self.client.get(self.url(), **self.header).data['edges']['cables'][0]
+        names = {tuple(sorted(pair)) for pair in link['interfaces']}
+        self.assertIn(('eth0', 'port9'), names)
+
+        eth2 = Interface.objects.create(device=self.o['device1'], name='eth2', type='1000base-t')
+        port10 = Interface.objects.create(device=self.switch, name='port10', type='1000base-t')
+        response = self.client.post(reverse('dcim-api:cable-list'), {
+            'a_terminations': [{'object_type': 'dcim.interface', 'object_id': eth2.pk}],
+            'b_terminations': [{'object_type': 'dcim.interface', 'object_id': port10.pk}],
+            'status': 'connected', 'type': 'cat6', 'color': 'ff0000', 'length': 2.5, 'length_unit': 'm',
+        }, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        response = self.client.patch(reverse('dcim-api:cable-detail', kwargs={'pk': response.data['id']}), {
+            'label': 'K1', 'type': '', 'status': 'planned', 'color': '', 'length': None, 'length_unit': '',
+        }, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+
+    def test_graph_cable_colour_empty_when_mixed(self):
+        cable = Cable.objects.first()
+        cable.color = '00ff00'
+        cable.save()
+        self.grant_view()
+        response = self.client.get(self.url(), **self.header)
+        self.assertEqual(response.data['edges']['cables'][0]['color'], '')
+
     def test_cables_hidden_without_interface_permission(self):
         self.add_permissions(
             'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection', 'dcim.view_device',
@@ -616,6 +688,78 @@ class CanvasCablesAPITest(APITestCase):
         response = self.client.get(self.url('missing'), **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
         self.assertIn(f"dcim.device:{self.o['device2'].pk}", response.data['objects'])
+
+
+class CanvasPatchPanelAPITest(APITestCase):
+    """
+    A link through a patch panel: one link between the end devices, or two links when the patch panel is on the canvas.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.server = create_test_device('Server')
+        cls.switch = create_test_device('Switch')
+        cls.panel = create_test_device('Patch panel')
+        eth0 = Interface.objects.create(device=cls.server, name='eth0', type='1000base-t')
+        port5 = Interface.objects.create(device=cls.switch, name='port5', type='1000base-t')
+        rear = RearPort.objects.create(device=cls.panel, name='rear1', type='8p8c')
+        front = FrontPort.objects.create(device=cls.panel, name='front1', type='8p8c')
+        PortMapping.objects.create(
+            device=cls.panel, front_port=front, front_port_position=1, rear_port=rear, rear_port_position=1,
+        )
+        cls.cable_server = Cable(a_terminations=[eth0], b_terminations=[front], color='0000ff')
+        cls.cable_server.save()
+        cls.cable_switch = Cable(a_terminations=[rear], b_terminations=[port5], color='0000ff')
+        cls.cable_switch.save()
+        cls.canvas = Canvas.objects.create(name='Patch')
+        for obj in (cls.server, cls.switch):
+            CanvasNode.objects.create(canvas=cls.canvas, object=obj, x=0, y=0)
+
+    def url(self):
+        return reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': self.canvas.pk})
+
+    def cables(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'dcim.view_interface', 'dcim.view_frontport', 'dcim.view_rearport',
+        )
+        response = self.client.get(self.url(), **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data['edges']['cables']
+
+    def key(self, device):
+        return f'dcim.device:{device.pk}'
+
+    def test_patch_panel_not_on_canvas_gives_one_patched_link(self):
+        cables = self.cables()
+        self.assertEqual(len(cables), 1)
+        self.assertEqual({cables[0]['source'], cables[0]['target']}, {self.key(self.server), self.key(self.switch)})
+        self.assertEqual(sorted(cables[0]['interfaces'][0]), ['eth0', 'port5'])
+        self.assertTrue(cables[0]['patched'])
+        self.assertEqual(sorted(cables[0]['cable_ids']), sorted([self.cable_server.pk, self.cable_switch.pk]))
+        self.assertEqual(cables[0]['color'], '0000ff')
+        # each end names the cable plugged into that port
+        ends = {p['name']: p['cable'] for pair in cables[0]['ports'] for p in (pair['a'], pair['b'])}
+        self.assertEqual(ends, {'eth0': self.cable_server.pk, 'port5': self.cable_switch.pk})
+
+    def test_patch_panel_on_canvas_splits_the_link(self):
+        CanvasNode.objects.create(canvas=self.canvas, object=self.panel, x=0, y=0)
+        cables = self.cables()
+        pairs = {frozenset((c['source'], c['target'])): c for c in cables}
+        self.assertEqual(set(pairs), {
+            frozenset((self.key(self.server), self.key(self.panel))),
+            frozenset((self.key(self.panel), self.key(self.switch))),
+        })
+        to_server = pairs[frozenset((self.key(self.server), self.key(self.panel)))]
+        self.assertEqual(sorted(to_server['interfaces'][0]), ['eth0', 'front1'])
+        self.assertEqual(to_server['cable_ids'], [self.cable_server.pk])
+        self.assertFalse(to_server['patched'])
+        to_switch = pairs[frozenset((self.key(self.panel), self.key(self.switch)))]
+        self.assertEqual(sorted(to_switch['interfaces'][0]), ['port5', 'rear1'])
+        self.assertEqual(to_switch['cable_ids'], [self.cable_switch.pk])
+        types = {p['name']: p['type'] for c in cables for pair in c['ports'] for p in (pair['a'], pair['b'])}
+        self.assertEqual(types['front1'], 'dcim.frontport')
+        self.assertEqual(types['rear1'], 'dcim.rearport')
 
 
 class ReorderHopsAPITest(APITestCase):
@@ -761,6 +905,111 @@ class VirtualMachineHostGraphAPITest(APITestCase):
         self.grant_view()
         data = self.get(self.canvas_with(self.o['vm1']), 'missing')
         self.assertEqual(set(data['objects']), {self.device, f"ipam.service:{self.o['prometheus'].pk}"})
+
+
+class ClusterGraphAPITest(APITestCase):
+    """
+    Clusters on a canvas (#20): "in cluster" lines from Device.cluster and VirtualMachine.cluster, and the cluster
+    memberships the impact analysis uses (hosts as a redundancy group for VMs not pinned to a host).
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.o = create_base_objects()
+        cluster_type = ClusterType.objects.create(name='vSphere', slug='vsphere')
+        cls.cluster = Cluster.objects.create(name='VMware A', type=cluster_type)
+        # Bypasses the clean() checks (site of the cluster), irrelevant here
+        Device = type(cls.o['device1'])
+        Device.objects.filter(pk__in=[cls.o['device1'].pk, cls.o['device2'].pk]).update(cluster=cls.cluster)
+        VirtualMachine.objects.filter(pk=cls.o['vm1'].pk).update(cluster=cls.cluster, device=None)
+        cls.vm = f"virtualization.virtualmachine:{cls.o['vm1'].pk}"
+        cls.h1 = f"dcim.device:{cls.o['device1'].pk}"
+        cls.h2 = f"dcim.device:{cls.o['device2'].pk}"
+        cls.cl = f"virtualization.cluster:{cls.cluster.pk}"
+
+    def grant_view(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'ipam.view_service', 'virtualization.view_virtualmachine',
+            'virtualization.view_cluster',
+        )
+
+    def graph(self, *objects):
+        canvas = Canvas.objects.create(name=f'Canvas {Canvas.objects.count() + 1}')
+        for obj in objects:
+            CanvasNode.objects.create(canvas=canvas, object=obj, x=0, y=0)
+        url = reverse(f'{NAMESPACE}-api:canvas-graph', kwargs={'pk': canvas.pk})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data
+
+    def test_cluster_node_and_lines(self):
+        self.grant_view()
+        data = self.graph(self.cluster, self.o['device1'], self.o['device2'], self.o['vm1'])
+        desc = data['objects'][self.cl]
+        self.assertEqual(desc['type'], 'cluster')
+        self.assertEqual(desc['cluster']['host_count'], 2)
+        self.assertEqual(data['objects'][self.vm]['cluster_key'], self.cl)
+        self.assertEqual(data['objects'][self.h1]['cluster_key'], self.cl)
+        self.assertEqual(
+            sorted(e['id'] for e in data['edges']['in_cluster']),
+            sorted(f'in_cluster:{k}' for k in (self.h1, self.h2, self.vm)),
+        )
+        self.assertEqual(data['edges']['clusters'], [{
+            'key': self.cl, 'present': True, 'hosts': sorted([self.h1, self.h2]), 'vms': [self.vm],
+            'floating': [self.vm],
+        }])
+
+    def test_memberships_without_cluster_node(self):
+        """The impact analysis needs the hosts of a VM's cluster even when the cluster itself is not drawn."""
+        self.grant_view()
+        data = self.graph(self.o['device1'], self.o['device2'], self.o['vm1'])
+        self.assertEqual(data['edges']['in_cluster'], [])
+        self.assertEqual(data['edges']['clusters'][0]['present'], False)
+        self.assertEqual(data['edges']['clusters'][0]['floating'], [self.vm])
+
+    def test_pinned_vm_is_drawn_on_its_host(self):
+        self.grant_view()
+        VirtualMachine.objects.filter(pk=self.o['vm1'].pk).update(device=self.o['device1'])
+        data = self.graph(self.cluster, self.o['device1'], self.o['vm1'])
+        ids = {e['id'] for e in data['edges']['in_cluster']}
+        self.assertNotIn(f'in_cluster:{self.vm}', ids)
+        self.assertEqual(data['edges']['clusters'][0]['floating'], [])
+        self.assertEqual(data['edges']['clusters'][0]['vms'], [self.vm])
+
+    def test_hosts_from_pinned_vms(self):
+        """Without Device.cluster, a host that a VM of the cluster is pinned to counts as a host of the cluster."""
+        self.grant_view()
+        type(self.o['device1']).objects.update(cluster=None)
+        vm2 = VirtualMachine.objects.create(name='VM pinned', cluster=self.cluster, device=self.o['device2'])
+        data = self.graph(self.o['device2'], self.o['vm1'], vm2)
+        cluster = data['edges']['clusters'][0]
+        self.assertEqual(cluster['hosts'], [self.h2])
+        self.assertEqual(cluster['floating'], [self.vm])
+
+    def test_collapsed_group_in_layout(self):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas',
+            'netbox_service_canvas.view_canvasgroup', 'netbox_service_canvas.change_canvasgroup',
+            'netbox_service_canvas.add_canvasgroup',
+        )
+        canvas = Canvas.objects.create(name='Collapse')
+        group = CanvasGroup.objects.create(canvas=canvas, name='VMware A', x=0, y=0, width=400, height=300)
+        url = reverse(f'{NAMESPACE}-api:canvas-layout', kwargs={'pk': canvas.pk})
+        payload = {'groups': [{'id': group.pk, 'name': 'VMware A', 'x': 0, 'y': 0, 'width': 400, 'height': 300,
+                               'collapsed': True}]}
+        response = self.client.put(url, payload, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        group.refresh_from_db()
+        self.assertTrue(group.collapsed)
+        response = self.client.get(url, **self.header)
+        self.assertTrue(response.data['groups'][0]['collapsed'])
+        # Not sending the flag leaves it unchanged
+        payload['groups'][0].pop('collapsed')
+        payload['groups'][0]['x'] = 100
+        self.client.put(url, payload, format='json', **self.header)
+        group.refresh_from_db()
+        self.assertTrue(group.collapsed)
 
 
 class NetworkGraphAPITest(APITestCase):
@@ -1139,6 +1388,51 @@ class CanvasYamlAPITest(APITestCase):
         self.assertEqual((conn['source'], conn['target'], conn['port']), ({'device': 'Device 1'},
                                                                           {'service': 'grafana@Device 2'}, 3000))
         self.assertEqual(conn['line'], {'points': [[500, 70]], 'color': 'd63939'})
+
+    def test_routes_of_derived_lines_round_trip(self):
+        # Routes of cables and "runs on" lines are exported with object names and keyed by the new ids on import
+        d1, d2 = self.o['device1'], self.o['device2']
+        grafana = self.o['grafana']
+        route = {'points': [{'x': 300, 'y': 40}, {'x': 300, 'y': 90}], 'from': 'right', 'to': 'left'}
+        self.canvas.edge_styles = {
+            **self.canvas.edge_styles,
+            f'cable:{d1.pk}-{d2.pk}': route,
+            f'runs_on:ipam.service:{grafana.pk}': route,
+            'cable:999998-999999': route,  # devices that no longer exist: not exported
+        }
+        self.canvas.save()
+        self.grant()
+        data = yaml.safe_load(self.export())
+        kinds = {(r['kind'], tuple(tuple(o.items())[0] for o in r['objects'])) for r in data['routes']}
+        self.assertEqual(kinds, {
+            ('cable', (('device', 'Device 1'), ('device', 'Device 2'))),
+            ('runs_on', (('service', 'grafana@Device 2'),)),
+        })
+        self.assertEqual(data['routes'][0]['points'], [[300, 40], [300, 90]])
+
+        copy = Canvas.objects.create(name='Copy')
+        response = self.do_import(copy, yaml.safe_dump(data))
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        copy.refresh_from_db()
+        self.assertEqual(copy.edge_styles[f'cable:{d1.pk}-{d2.pk}'], route)
+        self.assertEqual(copy.edge_styles[f'runs_on:ipam.service:{grafana.pk}'], route)
+
+    def test_cable_route_turns_round_when_the_device_order_differs(self):
+        d1, d2 = self.o['device1'], self.o['device2']
+        self.grant()
+        data = yaml.safe_load(self.export())
+        data['routes'] = [{
+            'kind': 'cable', 'objects': [{'device': 'Device 2'}, {'device': 'Device 1'}],
+            'points': [[1, 2], [3, 4]], 'from': 'top', 'to': 'left',
+        }]
+        copy = Canvas.objects.create(name='Copy')
+        self.assertHttpStatus(self.do_import(copy, yaml.safe_dump(data)), status.HTTP_200_OK)
+        copy.refresh_from_db()
+        low, high = sorted((d1.pk, d2.pk))
+        expected = {'points': [{'x': 3.0, 'y': 4.0}, {'x': 1.0, 'y': 2.0}], 'from': 'left', 'to': 'top'}
+        if d2.pk < d1.pk:
+            expected = {'points': [{'x': 1.0, 'y': 2.0}, {'x': 3.0, 'y': 4.0}], 'from': 'top', 'to': 'left'}
+        self.assertEqual(copy.edge_styles[f'cable:{low}-{high}'], expected)
 
     def test_round_trip_into_a_new_canvas(self):
         self.grant()

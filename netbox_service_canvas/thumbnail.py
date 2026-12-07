@@ -48,6 +48,7 @@ DERIVED = {
     "runs_on": {"color": "#9aa0ac", "width": 1.5, "dash": "4 4"},
     "part_of": {"color": "#9c27b0", "width": 2.5, "dash": "1 5"},
     "member_of": {"color": "#0d9488", "width": 1.5, "dash": None},
+    "in_cluster": {"color": "#4263eb", "width": 1.5, "dash": "6 3"},
     "cables": {"color": "#7c8aa0", "width": 3, "dash": None},
 }
 TYPE_LABELS = {
@@ -59,6 +60,7 @@ TYPE_LABELS = {
     "vlan": "VLAN",
     "ipaddress": "IP",
     "circuit": "Circuit",
+    "cluster": "Cluster",
     "canvas": "Canvas",
     "dnsrecord": "DNS",
     "endpoint": "Endpoint",
@@ -72,6 +74,7 @@ TYPE_ICONS = {
     "vlan": "mdi-lan",
     "ipaddress": "mdi-ip-outline",
     "circuit": "mdi-transit-connection-variant",
+    "cluster": "mdi-server-network",
     "canvas": "mdi-open-in-app",
     "dnsrecord": "mdi-dns",
     "endpoint": "mdi-cellphone-link",

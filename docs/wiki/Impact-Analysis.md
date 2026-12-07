@@ -45,6 +45,7 @@ The toolbar button **Analysis** (or a click on the names in the impact chip) ope
 | Red | **Fails with it.** The object itself and everything that cannot run without it. |
 | Orange | **Affected.** Objects that still run, but depend on something that failed. |
 | Yellow, dashed | **Unreachable.** Objects that still run, but sit behind a failed proxy (see below). |
+| Light yellow | **Degraded.** Still running with less redundancy: a cluster that lost some of its hosts, its VMs without a fixed host, and what runs on them. Not counted as affected. |
 | Grey | Not affected. |
 
 ## How it is computed
@@ -90,6 +91,14 @@ example a voice gateway's lines to its primary and backup call agents. The sourc
 connection of the group is broken; a disabled connection counts as broken. For *Proxy* connections the group works
 per target: a server behind two VIPs of one group stays reachable while one VIP works.
 
+**Clusters (VM → host → cluster).** A VM whose **Device** field points to a host fails with that host. A VM that only
+has a **Cluster** runs on whichever host of the cluster is left: the hosts of its cluster on the canvas are its
+redundancy group. While some of them are left, the VM (and the cluster, if it is on the canvas) is *degraded*, together
+with the services and applications on it; once all of them have failed, it fails too (unreachable when the remaining
+hosts are only unreachable). Hosts count as cluster hosts through their own **Cluster** field, or because a VM of the
+cluster is pinned to them. Analysing the cluster itself takes all its VMs down, but not its hosts. The cluster does not
+have to be on the canvas for this.
+
 **Linked canvases.** Connections drawn to a link node (a connection whose far end is only on the linked canvas) take
 part too. Run the analysis on a link node to see what breaks here if everything on that canvas that connects here
 fails; a link node turns orange when something on the far side is affected by a failure here.
@@ -97,8 +106,8 @@ fails; a link node turns orange when something on the far side is affected by a 
 ## Limits
 
 - Only objects and lines on the **current canvas** are analysed. Click **Add missing** first for a complete picture.
-- A VM fails with a device only if the VM's **Device** field in NetBox points to that device. A VM that only belongs to
-  a cluster is not marked, because NetBox does not know which cluster member it runs on.
+- A VM that only belongs to a cluster is never shown as failed while one host of its cluster on the canvas is left;
+  NetBox does not know which host it runs on right now, nor whether the remaining hosts have enough capacity.
 - Redundancy is only modelled where you set a redundancy group; without one, every connection counts on its own.
 - Cables count only between devices on the canvas, and only complete paths from interface to interface. Power is
   not considered.

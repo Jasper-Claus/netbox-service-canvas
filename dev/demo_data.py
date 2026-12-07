@@ -25,7 +25,11 @@ monitoring, _ = VirtualMachine.objects.get_or_create(name='monitoring', defaults
 def service(parent, name, port, protocol='tcp'):
     obj = Service.objects.filter(name=name).first()
     if obj is None:
-        obj = Service(parent=parent, name=name, protocol=protocol, ports=[port])
+        # NetBox 4.7 stores "protocol/port" strings in port_mappings; older versions protocol and ports
+        if any(f.name == 'port_mappings' for f in Service._meta.get_fields()):
+            obj = Service(parent=parent, name=name, port_mappings=[f'{protocol}/{port}'])
+        else:
+            obj = Service(parent=parent, name=name, protocol=protocol, ports=[port])
         obj.save()
     return obj
 

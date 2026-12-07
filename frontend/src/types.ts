@@ -2,13 +2,13 @@ import type { Side } from './ends';
 
 export type ObjType =
   | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit' | 'canvas'
-  | 'dnsrecord' | 'endpoint';
+  | 'dnsrecord' | 'endpoint' | 'cluster';
 
 /** Object types that are networks: placed like other objects, linked by derived "member of" edges only. */
 export const NETWORK_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan']);
 
-/** Node types that cannot be connection endpoints: networks, links to other canvases and DNS records. */
-export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan', 'canvas', 'dnsrecord']);
+/** Node types that cannot be connection endpoints: networks, links to other canvases, DNS records and clusters. */
+export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan', 'canvas', 'dnsrecord', 'cluster']);
 
 export interface Status {
   value: string;
@@ -84,6 +84,10 @@ export interface ObjectDescriptor {
   endpoint?: { mac_address: string; connection_type: string; interface: string };
   /** VMs and IP addresses: key of the device/VM they run on (VM pinned to a device, IP on an interface), if any. */
   host_key?: string | null;
+  /** Device or VM: the virtualization cluster it belongs to (older backends do not send it). */
+  cluster_key?: string | null;
+  /** Cluster: its type and how many hosts and VMs it has in NetBox. */
+  cluster?: { type: string; host_count: number | null; vm_count: number | null };
 }
 
 export interface LayoutNode {
@@ -105,6 +109,8 @@ export interface LayoutGroup {
   y: number;
   width: number;
   height: number;
+  /** Drawn as a compact box with its objects hidden (older backends do not send it). */
+  collapsed?: boolean;
 }
 
 export interface LayoutNote {
@@ -195,6 +201,25 @@ export interface MemberOf {
   target: string; // prefix or VLAN key
 }
 
+/** A host device or VM and its virtualization cluster (VMs pinned to a host on the canvas are linked to the host). */
+export interface InCluster {
+  id: string;
+  source: string; // device or VM key
+  target: string; // cluster key
+}
+
+/**
+ * A cluster of a VM on the canvas, for the impact analysis: its hosts and VMs on the canvas. The cluster itself need not
+ * be on the canvas (`present`). `floating` VMs are not pinned to a host: the cluster's hosts are their redundancy group.
+ */
+export interface ClusterMembers {
+  key: string;
+  present: boolean;
+  hosts: string[];
+  vms: string[];
+  floating: string[];
+}
+
 /**
  * A connection whose far end is only on a linked canvas: drawn between the near object and the canvas node ("portal").
  */
@@ -219,6 +244,25 @@ export interface Cable {
   active: boolean;
   /** The link runs through patch panels or other pass-through ports. */
   patched: boolean;
+  /** Every pair of ports of the link (same order as `interfaces`); older backends do not send it. */
+  ports?: CablePortPair[];
+  /** Colour of all cables of the link ("rrggbb"), empty when none or mixed. */
+  color?: string;
+}
+
+/** One end of a link: the port and the cable plugged into it. */
+export interface CablePortEnd {
+  type: 'dcim.interface' | 'dcim.frontport' | 'dcim.rearport';
+  id: number;
+  name: string;
+  /** Key of the device the port belongs to. */
+  device: string;
+  cable: number | null;
+}
+
+export interface CablePortPair {
+  a: CablePortEnd;
+  b: CablePortEnd;
 }
 
 export interface GraphEdges {
@@ -230,6 +274,9 @@ export interface GraphEdges {
   member_of?: MemberOf[];
   /** Older backends do not send it. */
   portals?: Portal[];
+  /** Older backends do not send them. */
+  in_cluster?: InCluster[];
+  clusters?: ClusterMembers[];
 }
 
 export interface GraphResponse {
@@ -256,6 +303,9 @@ export interface Perms {
   add_service: boolean;
   change_service: boolean;
   add_device: boolean;
+  /** NetBox cables (dcim); older backends do not send them. */
+  add_cable?: boolean;
+  change_cable?: boolean;
   add_virtualmachine: boolean;
   add_application: boolean;
   change_application: boolean;
@@ -326,6 +376,7 @@ export interface SnapGroup {
   y: number;
   width: number;
   height: number;
+  collapsed?: boolean;
 }
 
 export interface SnapNote {

@@ -5,6 +5,98 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] – 2026-12-07
+
+A tidier auto layout, connections and cables edited right on the canvas, and virtualization clusters (VM → host →
+cluster, [#20](https://github.com/Jasper-Claus/netbox-service-canvas/issues/20)). NetBox 4.5 to 4.7 stay supported.
+
+**Upgrade:** one new migration (`0013`: clusters as canvas nodes, `CanvasGroup.collapsed`); `manage.py migrate` runs
+it, no data is changed. Existing canvases keep their layout until you run *Auto layout* again.
+
+### Added
+- **Clusters (VMware, Proxmox, …) on the canvas** ([#20](https://github.com/Jasper-Claus/netbox-service-canvas/issues/20)):
+  a virtualization cluster is a node type of its own (sidebar *Clusters*). Its hosts (`Device.cluster`) and VMs
+  (`VirtualMachine.cluster`) are linked by derived "in cluster" lines; a VM pinned to a host on the canvas is linked to
+  that host only. The canvas assistant adds the clusters of the VMs it places.
+- **Impact analysis follows VM → host → cluster** without drawing anything by hand:
+  a VM pinned to a host fails with that host (as before); a VM that only has a cluster keeps running while one host of
+  its cluster on the canvas is left and is shown as **degraded** (new colour, with the services and applications on
+  it), and fails once all hosts are down (unreachable when the rest is only unreachable). A failed cluster takes all
+  its VMs down, not its hosts. Works also when the cluster itself is not on the canvas.
+- **Collapsible groups**: the arrow in a group's title collapses it into a compact box showing how many objects it
+  hides and – during an impact analysis – the worst impact among them, so a cluster with hundreds of VMs stays
+  readable. Stored per group (`collapsed`, layout API, REST API and YAML); size, positions and members are kept, so
+  expanding restores the drawing. Viewers can collapse and expand too (not saved for them).
+- **Auto layout like a flowchart**: one column per object type – network devices (router/switch icon or cabled to
+  two or more devices; the switch next to the hosts, the router further out), prefixes and VLANs, hosts, VMs,
+  services, applications – and one band of rows per host: its VMs right of it, the services of each VM right of that
+  VM, the application right of its first service. Networks and network devices sit at the height of what they
+  connect. Groups stay boxes around their members. Toolbar *Auto layout* is now a menu: *Columns*, *Rows*, *Only the
+  selection*. Replaces the ELK layout (elkjs is no longer bundled: about 1.4 MB less to load).
+- **Right-angled routing**: every line (connections, cables, "runs on", "part of", "member of") is routed through
+  the gaps between the columns; lines out of one box share a lane, lines between objects of the same column loop
+  beside it. The routes are kept: connections become step lines with those bend points, derived lines follow their
+  stored route (without one they are drawn from the sides facing each other, cables as step lines).
+- **Rows layout stays narrow**: laid out downwards, the services of one VM (or host) are stacked under it instead of
+  side by side – the "leaves stacked" policy of tree layouts in yEd and draw.io – and hang on a bus line. More than
+  six wrap into further stacks side by side (8 services: 2 × 4, 20 services: 4 × 5), so long lists do not stretch the
+  drawing.
+- **Groups never overlap** after an auto layout, neither each other nor objects that are not members: groups are
+  laid out as blocks (like clusters in ELK or dagre). A group that fits the host → VM → service bands (a rack of
+  hosts, a host with its VMs, the services of one VM) stays inside its band; a group that does not (services of
+  different hosts) becomes a block of its own. Decided before anything is placed, so nothing is pushed around
+  afterwards.
+- **Fewer crossings**: several orderings are tried (barycentre sweeps, then swapping neighbours as in Graphviz
+  `dot`) and the one with the fewest crossing lines wins – deterministic, the same result on every run.
+- **Hover highlight**: rest the mouse on an object and its lines are drawn stronger, all others fade (not during the
+  impact view, which has its own highlight).
+- **Groups drawn around objects keep them**: a group without members that lies around objects (drawn over them, but
+  they were never moved into it) takes them in on a full auto layout, instead of ending up as an empty box below the
+  drawing.
+- **Edit every line like in draw.io**: right-angled lines (step connections, cables, "runs on", "part of", "member
+  of") show a handle on each segment when selected. A horizontal segment moves only up or down, a vertical one only
+  left or right; the neighbouring segments grow or shrink, nothing else changes, so dragging never adds stairs.
+  Segments at a box keep a short stub, corners that are no longer corners disappear, and pieces closer than 10 px snap
+  onto one level (an end slides along the side of its box if needed), so no tiny jogs remain – also not after an auto
+  layout. Double-click a handle to let the line route itself again. "Runs on", "part of" and "member of" lines can now
+  be selected and are drawn with right angles like all other lines.
+- **Escape** closes the open side panel (selection first, then the connection list).
+- **Edit cables on the canvas**: click a cable for the cable panel – every port pair with a select to plug the cable
+  into another port of the same device (ports with another cable are disabled), and label, type, status, colour and
+  length of each cable, saved to NetBox. Bend points and sides are dragged like on a connection line. The cable colour
+  from NetBox colours the line.
+- **Port names at the cable ends** (`ge-0/0/5` at the switch, `eno1` at the server) instead of one label in the middle.
+- **Draw a cable**: connecting two devices offers *Cable*: choose an interface at each end (free ones only), type,
+  status, colour, label and length; the cable is created in NetBox.
+- **Patch panels**: a link through a patch panel is one line between the end devices; put the patch panel on the
+  canvas and the path is split there (server – patch panel – switch), each cable editable on its own.
+- **YAML export/import** keeps the routes of cables and the other derived lines (`routes`, objects by name).
+- **Lay out only the selection**: the selected objects (a selected group stands for its members) are arranged where
+  they were, or at the nearest free spot; everything else keeps its place.
+- **Reconnect**: drag the grip at either end of a selected connection onto another object to move that end. The
+  change is checked first (no networks, no loop, no "same object") and written to NetBox; hops, colour and line shape
+  stay, bend points are reset.
+- **Connection list** (toolbar *Connections*): every connection of the canvas with search and filters for protocol,
+  status and kind; click to show one on the canvas. Tick several to change status, protocol, kind or redundancy group
+  at once (one request per connection, failures are listed), to set the line colour or to delete them.
+
+### Fixed
+- Auto layout: groups could overlap each other or objects that are not their members, and notes could end up under
+  boxes (0.8.0, ELK layout). Both no longer happen with the new layout (covered by property tests on 60 random
+  canvases).
+- Auto layout dropped all hand-drawn bends; bends of lines whose ends did not move are now kept.
+
+### Changed
+- One side panel at a time: selecting a connection, cable or object while the connection list is open covers the
+  list (filters and ticks are kept); closing the panel shows the list again, so the canvas keeps its room.
+- Connection list: the filters wrap to two per row instead of being cut off ("All prot…").
+- Cable panel and *Draw a cable*: an empty cable type reads "Type: not set" instead of "—".
+- Dev scripts (`dev/demo_data.py`, `dev/test_scenario.py`) also run on NetBox 4.7 (services use `port_mappings`).
+- `Canvas.edge_styles` also accepts the ids of derived edges (`cable:…`, `runs_on:…`, `part_of:…`, `member_of:…`,
+  `resolves_to:…`) to store their routes.
+- Graph API: cables carry `ports` (port ids, port type and the cable at each end) and `color`; the editor config
+  carries the permissions `add_cable` and `change_cable`.
+
 ## [0.8.0] – 2026-12-04
 
 Brings in [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) 0.12.0 by
@@ -220,7 +312,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.5.1...v0.6.0
