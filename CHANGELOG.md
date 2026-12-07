@@ -5,6 +5,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Planned as 0.9.0: a tidier auto layout and better connection management. NetBox 4.5 to 4.7 stay supported. No new
+migrations.
+
+### Added
+- **Auto layout by network layer**: columns (or rows) from the network to the applications – circuits, network devices
+  (router/switch icon or cabled to two or more devices), prefixes and VLANs, other devices, VMs, services,
+  applications. Groups stay compound boxes. Toolbar *Auto layout* is now a menu: *Columns*, *Rows*, *Only the
+  selection*.
+- **Right-angled routing**: the auto layout routes every line (connections, cables, "runs on", "part of",
+  "member of") with ELK's orthogonal router and keeps the routes. Connections become step lines with those bend
+  points; derived lines without a route are drawn from the sides facing each other (cables as step lines).
+- **Lay out only the selection**: the selected objects (a selected group stands for its members) are arranged where
+  they were, or at the nearest free spot; everything else keeps its place.
+- **Reconnect**: drag the grip at either end of a selected connection onto another object to move that end. The
+  change is checked first (no networks, no loop, no "same object") and written to NetBox; hops, colour and line shape
+  stay, bend points are reset.
+- **Connection list** (toolbar *Connections*): every connection of the canvas with search and filters for protocol,
+  status and kind; click to show one on the canvas. Tick several to change status, protocol, kind or redundancy group
+  at once (one request per connection, failures are listed), to set the line colour or to delete them.
+
+### Changed
+- Auto layout keeps hand-drawn bends of lines whose ends did not move (before, all bends were dropped).
+- Notes are no longer covered by boxes after an auto layout: a covered note moves below the drawing.
+- `Canvas.edge_styles` also accepts the ids of derived edges (`cable:…`, `runs_on:…`, `part_of:…`, `member_of:…`,
+  `resolves_to:…`) to store their routes. YAML export/import still carries connection styles only.
+
 ## [0.8.0] – 2026-12-04
 
 Brings in [NetBox Canvas](https://github.com/sieteunoseis/netbox-canvas) 0.12.0 by

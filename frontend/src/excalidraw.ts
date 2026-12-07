@@ -286,8 +286,10 @@ export function sceneFromCanvas(nodes: CanvasNode[], edges: CanvasEdge[], origin
       };
     }
     const kind = data?.kind ?? '';
+    // Derived lines and portal lines follow the route the auto layout stored for them, if any
+    const route = data && 'points' in data ? { points: data.points ?? [], from: data.from, to: data.to } : {};
     return {
-      id: e.id, source: e.source, target: e.target, label, color: KIND_COLORS[kind] ?? '#868e96',
+      id: e.id, source: e.source, target: e.target, label, ...route, color: KIND_COLORS[kind] ?? '#868e96',
       dashed: kind !== 'cable', arrows: kind === 'cable' ? 'none' : 'end',
     };
   });

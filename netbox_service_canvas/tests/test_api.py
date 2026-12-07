@@ -357,9 +357,27 @@ class CanvasEdgeStylesAPITest(APITestCase):
 
     def test_edge_styles_reject_invalid_keys(self):
         self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
-        payload = {'edge_styles': {'abc': {'points': []}}}
+        for key in ('abc', 'flow:5', 'cable:', 'runs_on:a b', 'runs_on:' + 'x' * 201):
+            payload = {'edge_styles': {key: {'points': []}}}
+            response = self.client.put(self.url(), payload, format='json', **self.header)
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
+    def test_edge_styles_routes_of_derived_edges(self):
+        # The auto layout stores the routes of cables and "runs on"/"part of"/"member of" lines under their edge ids
+        self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')
+        route = {'points': [{'x': 100, 'y': 10}, {'x': 100, 'y': 50}], 'from': 'right', 'to': 'left'}
+        payload = {'edge_styles': {
+            'cable:1-2': route,
+            'runs_on:ipam.service:3': route,
+            'part_of:ipam.service:3:netbox_service_canvas.application:4': route,
+            'member_of:dcim.device:1:ipam.prefix:2': route,
+            '5': {**route, 'line': 'step'},
+        }}
         response = self.client.put(self.url(), payload, format='json', **self.header)
-        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.canvas.refresh_from_db()
+        self.assertEqual(set(self.canvas.edge_styles), set(payload['edge_styles']))
+        self.assertEqual(self.canvas.edge_styles['runs_on:ipam.service:3'], route)
 
     def test_edge_styles_line_shape(self):
         self.add_permissions('netbox_service_canvas.view_canvas', 'netbox_service_canvas.change_canvas')

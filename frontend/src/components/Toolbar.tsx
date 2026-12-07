@@ -35,7 +35,11 @@ interface Props {
   sidebar: boolean;
   onToggleSidebar: () => void;
   onAddGroup: () => void;
-  onAutoLayout: () => void;
+  /** Arrange automatically: whole canvas (columns or rows) or only the selected objects. */
+  onAutoLayout: (mode: { direction?: 'RIGHT' | 'DOWN'; selection?: boolean }) => void;
+  /** Connection list panel (filter, select, change several at once). */
+  connectionsOpen: boolean;
+  onToggleConnections: () => void;
   onAddMissing: () => void;
   /** Canvas assistant: place the objects of a site, cluster or tag. */
   onCanvasWizard: () => void;
@@ -160,9 +164,18 @@ export function Toolbar(p: Props) {
           </button>
         )}
         {layoutEditable && (
-          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onAutoLayout} disabled={p.busy} title={t('Arrange automatically')}>
-            <i className="mdi mdi-auto-fix" /> {t('Auto layout')}
-          </button>
+          <Menu icon="mdi-auto-fix" label={t('Auto layout')} disabled={p.busy}>
+            <MenuItem icon="mdi-arrow-right-bold-outline" text={t('Columns: network → hosts → services')}
+              onClick={() => p.onAutoLayout({ direction: 'RIGHT' })} />
+            <MenuItem icon="mdi-arrow-down-bold-outline" text={t('Rows: network at the top, services below')}
+              onClick={() => p.onAutoLayout({ direction: 'DOWN' })} />
+            <div className="dropdown-divider" />
+            <button type="button" className="dropdown-item" disabled={p.selectionCount < 2}
+              onClick={() => p.onAutoLayout({ selection: true })}
+              title={t('Arrange only the selected objects; everything else stays where it is')}>
+              <i className="mdi mdi-selection-ellipse-arrow-inside me-1" /> {t('Only the selection')}
+            </button>
+          </Menu>
         )}
         {layoutEditable && (
           <button type="button" className="btn btn-sm btn-outline-secondary" onClick={p.onAddMissing} disabled={p.busy} title={t('Add related services, hosts and connection peers')}>
@@ -245,6 +258,12 @@ export function Toolbar(p: Props) {
       </div>
 
       <CanvasSearch objects={p.searchObjects} onPick={p.onSearchPick} />
+
+      <button type="button" className={`btn btn-sm ${p.connectionsOpen ? 'btn-secondary' : 'btn-outline-secondary'}`}
+        onClick={p.onToggleConnections} aria-pressed={p.connectionsOpen}
+        title={t('List of all connections: filter, select, change several at once')}>
+        <i className="mdi mdi-transit-connection-variant" /> {t('Connections')}
+      </button>
 
       <button type="button" className={`btn btn-sm ${p.analysisOpen ? 'btn-secondary' : 'btn-outline-secondary'}`}
         onClick={p.onToggleAnalysis} aria-pressed={p.analysisOpen}

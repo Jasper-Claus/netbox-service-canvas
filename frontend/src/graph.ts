@@ -21,6 +21,7 @@ import type {
   SnapNode,
   SnapNote,
   Snapshot,
+  Point,
 } from './types';
 
 export const NODE_WIDTH = 220;
@@ -64,12 +65,32 @@ export type CanvasNode = ObjectNode | GroupNode | NoteNode;
 
 export type FlowEdgeData =
   | { kind: 'flow'; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
-  | { kind: 'runs_on'; runsOn: RunsOn }
-  | { kind: 'part_of'; partOf: PartOf }
-  | { kind: 'member_of'; memberOf: MemberOf }
+  | ({ kind: 'runs_on'; runsOn: RunsOn } & DerivedRoute)
+  | ({ kind: 'part_of'; partOf: PartOf } & DerivedRoute)
+  | ({ kind: 'member_of'; memberOf: MemberOf } & DerivedRoute)
   | { kind: 'portal'; portal: Portal; flow: Flow; points: EdgeStyle['points']; color?: string; line?: EdgeStyle['line']; animate?: boolean; from?: Side; to?: Side; lane?: number; step?: number }
-  | { kind: 'cable'; cable: Cable };
+  | ({ kind: 'cable'; cable: Cable } & DerivedRoute);
 export type CanvasEdge = Edge<FlowEdgeData>;
+
+/** Route of a derived line (cable, "runs on", "part of", "member of") stored by the auto layout; none = facing sides. */
+export type DerivedRoute = { points?: Point[]; from?: Side; to?: Side };
+
+/** Style keys of derived lines in Canvas.edge_styles are their edge ids ("cable:1-2", "runs_on:ipam.service:3", …). */
+export const DERIVED_STYLE_KEY = /^(cable|runs_on|part_of|member_of|resolves_to):[\w.:-]{1,200}$/;
+
+/** Key of an edge in Canvas.edge_styles: the connection id for connection and portal lines, else the edge id. */
+export function styleKeyOf(edge: CanvasEdge): string | null {
+  const data = edge.data;
+  if (!data) return null;
+  if (data.kind === 'flow' || data.kind === 'portal') return String(data.flow.id);
+  return DERIVED_STYLE_KEY.test(edge.id) ? edge.id : null;
+}
+
+/** A derived line, drawn by the link edge along its stored route (if any). */
+function withRoute(edge: CanvasEdge, style?: EdgeStyle): CanvasEdge {
+  const route = style?.points?.length ? { points: style.points, from: style.from, to: style.to } : {};
+  return { ...edge, type: 'link', data: { ...edge.data, ...route } as FlowEdgeData };
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Keys
@@ -432,18 +453,18 @@ export function buildEdges(
   const result: CanvasEdge[] = [];
   if (options.showCables ?? true) {
     for (const c of edges.cables ?? []) {
-      if (present.has(c.source) && present.has(c.target)) result.push(cableEdge(c));
+      if (present.has(c.source) && present.has(c.target)) result.push(withRoute(cableEdge(c), styles[c.id]));
     }
   }
   if (options.showRunsOn) {
     for (const r of edges.runs_on) {
-      if (present.has(r.source) && present.has(r.target)) result.push(runsOnEdge(r));
+      if (present.has(r.source) && present.has(r.target)) result.push(withRoute(runsOnEdge(r), styles[r.id]));
     }
     for (const p of edges.part_of ?? []) {
-      if (present.has(p.source) && present.has(p.target)) result.push(partOfEdge(p));
+      if (present.has(p.source) && present.has(p.target)) result.push(withRoute(partOfEdge(p), styles[p.id]));
     }
     for (const m of edges.member_of ?? []) {
-      if (present.has(m.source) && present.has(m.target)) result.push(memberOfEdge(m));
+      if (present.has(m.source) && present.has(m.target)) result.push(withRoute(memberOfEdge(m), styles[m.id]));
     }
   }
   // Several connections between the same two boxes are drawn side by side

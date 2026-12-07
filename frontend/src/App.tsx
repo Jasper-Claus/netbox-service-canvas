@@ -79,7 +79,10 @@ import {
   type NoteNode as NoteNodeType,
   type ObjectNode as ObjectNodeType,
 } from './graph';
-import { autoLayout } from './layout';
+import { applyRoutes, autoLayout, type LayoutDirection } from './layout';
+import { reconnectPatch, type ConnectionEnd } from './connections';
+import { ConnectionList } from './components/ConnectionList';
+import { LinkEdge } from './components/LinkEdge';
 import { undoKey, useUndoHistory } from './history';
 import { LINE_SHAPES, PROTOCOLS } from './choices';
 import type {
@@ -92,7 +95,7 @@ import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
 
 const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
-const edgeTypes = { flow: FlowEdge, portal: FlowEdge };
+const edgeTypes = { flow: FlowEdge, portal: FlowEdge, link: LinkEdge };
 const EMPTY_PAYLOAD: LayoutPayload = {
   groups: [], nodes: [], notes: [], deleted_nodes: [], deleted_groups: [], deleted_notes: [],
 };
@@ -160,7 +163,7 @@ function Editor({ config }: { config: EditorConfig }) {
   const storagePrefix = `nsc:${config.canvas.id}:`;
   const netboxBase = config.urls.api.replace(/api\/?$/, '') || '/';
 
-  const { screenToFlowPosition, fitView, getNodesBounds } = useReactFlow<CanvasNode, CanvasEdge>();
+  const { screenToFlowPosition, fitView, getNodesBounds, getIntersectingNodes } = useReactFlow<CanvasNode, CanvasEdge>();
   const colorMode = useColorMode();
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -216,6 +219,7 @@ function Editor({ config }: { config: EditorConfig }) {
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
   const [impactRoots, setImpactRoots] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisTab | null>(null);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [proxyWizard, setProxyWizard] = useState<ObjectDescriptor | null>(null);
   const [canvasWizard, setCanvasWizard] = useState(false);
   const [newApplication, setNewApplication] = useState<{ services: Array<{ id: number; display: string }> } | null>(null);
@@ -652,6 +656,12 @@ function Editor({ config }: { config: EditorConfig }) {
     if (source && target && source.key !== target.key) setPendingConnect({ source, target });
   }, [descriptorFor]);
 
+  /** Connections with both ends on the canvas (what the connection list shows). */
+  const canvasFlows = useMemo(
+    () => graphEdges.flows.filter((f) => placedKeys.has(f.source) && placedKeys.has(f.target)),
+    [graphEdges.flows, placedKeys],
+  );
+
   const selectedFlow = useMemo(
     () => graphEdges.flows.find((f) => f.id === selectedFlowId)
       ?? (graphEdges.portals ?? []).find((p) => p.flow.id === selectedFlowId)?.flow
@@ -663,22 +673,62 @@ function Editor({ config }: { config: EditorConfig }) {
   // Toolbar actions
   // -------------------------------------------------------------------------------------------------------------------
 
-  const runAutoLayout = useCallback(async () => {
+  /**
+   * Auto layout of the whole canvas or of the selected objects only. Lines between laid-out objects get right-angled
+   * routes; lines touching a moved object lose their old bend points (colours and line shapes are kept).
+   */
+  const runAutoLayout = useCallback(async (mode: { direction?: LayoutDirection; selection?: boolean } = {}) => {
+    const only = mode.selection
+      ? new Set(nodesRef.current.filter((n) => n.selected && !isNoteNode(n)).map((n) => n.id))
+      : undefined;
+    if (only && !only.size) {
+      notify(t('Select the objects to arrange first.'), 'info');
+      return;
+    }
     setBusy(true);
     try {
-      const laidOut = await autoLayout(nodesRef.current, edges, grid);
-      setNodes(laidOut);
-      // Hand-drawn bends no longer fit the new positions; colors and line shapes are kept
-      setEdgeStyles((styles) => Object.fromEntries(Object.entries(styles)
-        .filter(([, s]) => s.color || s.line)
-        .map(([k, s]) => [k, { points: [], ...(s.color ? { color: s.color } : {}), ...(s.line ? { line: s.line } : {}) }])));
-      window.setTimeout(() => fitView({ duration: 400, maxZoom: 1.2 }), 50);
+      const result = await autoLayout(nodesRef.current, edges, grid, { direction: mode.direction, only });
+      setNodes(result.nodes);
+      setEdgeStyles((styles) => applyRoutes(styles, edges, result, !only));
+      if (!only) window.setTimeout(() => fitView({ duration: 400, maxZoom: 1.2 }), 50);
     } catch (e) {
       notify(t('Auto layout failed: {error}', { error: (e as Error).message }), 'danger');
     } finally {
       setBusy(false);
     }
   }, [edges, fitView, grid, notify, setNodes]);
+
+  /**
+   * Moves one end of a connection to the object under `at` (canvas coordinates): checked first, then written to
+   * NetBox. Bend points and fixed sides of the line no longer fit and are dropped; hops, colour and shape stay.
+   */
+  const reconnectFlow = useCallback(async (flowId: number, end: ConnectionEnd, at: { x: number; y: number }) => {
+    const flow = graphEdges.flows.find((f) => f.id === flowId);
+    if (!flow || !perms.change_connection) return;
+    const hit = getIntersectingNodes({ x: at.x - 1, y: at.y - 1, width: 2, height: 2 }, true)
+      .filter((n) => isObjectNode(n as CanvasNode))
+      .pop() as ObjectNodeType | undefined;
+    const check = reconnectPatch(flow, end, hit?.data.desc ?? null);
+    if ('error' in check) {
+      // Dropped back on its own object: nothing to do, no message
+      if (hit?.data.desc?.key !== (end === 'source' ? flow.source : flow.target)) notify(t(check.error), 'info');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.updateConnection(flowId, check.data);
+      setEdgeStyle(flowId, { points: [], from: undefined, to: undefined });
+      const name = hit!.data.desc!.name;
+      notify(end === 'source'
+        ? t('The connection now starts at {name}.', { name })
+        : t('The connection now ends at {name}.', { name }), 'success');
+      await refreshGraph();
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : String(e), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }, [api, getIntersectingNodes, graphEdges.flows, notify, perms.change_connection, refreshGraph, setEdgeStyle]);
 
   const addMissing = useCallback(async () => {
     setBusy(true);
@@ -1107,7 +1157,10 @@ function Editor({ config }: { config: EditorConfig }) {
     api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeNode: removeFromCanvas,
     resetNodeSize, notify, edgesEditable: layoutEditable && canSaveLayout, setEdgeStyle, defaultLine, protocols,
     stepCount, playing,
-  }), [stepCount, playing, api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
+    reconnect: !readOnly && perms.change_connection
+      ? (flowId: number, end: ConnectionEnd, at: { x: number; y: number }) => void reconnectFlow(flowId, end, at)
+      : undefined,
+  }), [reconnectFlow, stepCount, playing, api, perms, readOnly, grid, netboxBase, updateGroup, deleteGroup, updateNote, deleteNote, removeFromCanvas, resetNodeSize, notify,
     layoutEditable, canSaveLayout, setEdgeStyle, defaultLine, protocols]);
 
   if (loadError) {
@@ -1153,7 +1206,9 @@ function Editor({ config }: { config: EditorConfig }) {
           sidebar={sidebar}
           onToggleSidebar={toggleSidebar}
           onAddGroup={addGroup}
-          onAutoLayout={() => void runAutoLayout()}
+          onAutoLayout={(mode) => void runAutoLayout(mode)}
+          connectionsOpen={connectionsOpen}
+          onToggleConnections={() => setConnectionsOpen((o) => !o)}
           onAddMissing={() => void addMissing()}
           onCanvasWizard={() => setCanvasWizard(true)}
           onFitView={() => fitView({ duration: 300, maxZoom: 1.2 })}
@@ -1292,6 +1347,20 @@ function Editor({ config }: { config: EditorConfig }) {
               {minimap && !preview && <MiniMap pannable zoomable nodeStrokeWidth={2} />}
             </ReactFlow>
           </div>
+          {!preview && connectionsOpen && (
+            <ConnectionList
+              flows={canvasFlows}
+              describe={descriptorFor}
+              selectedFlowId={selectedFlowId}
+              onSelect={(f) => {
+                setSelectedNodeKey(null);
+                setSelectedFlowId(f.id);
+                void fitView({ nodes: [{ id: f.source }, { id: f.target }], maxZoom: 1.2, duration: 400 });
+              }}
+              onClose={() => setConnectionsOpen(false)}
+              onChanged={() => void refreshGraph()}
+            />
+          )}
           {!preview && selectedFlow && (
             <EdgePanel
               key={selectedFlow.id}

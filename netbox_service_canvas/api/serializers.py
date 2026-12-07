@@ -1,3 +1,5 @@
+import re
+
 from django.contrib.contenttypes.models import ContentType
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
@@ -256,6 +258,15 @@ class LayoutPointSerializer(serializers.Serializer):
     y = serializers.FloatField()
 
 
+# Ids of derived edges as built by graph.build_edges(): "cable:1-2", "runs_on:ipam.service:3", "part_of:…", …
+DERIVED_EDGE_KEY = re.compile(r'^(cable|runs_on|part_of|member_of|resolves_to):[\w.:-]{1,200}$')
+
+
+def _edge_style_key(key):
+    key = str(key)
+    return key.isdigit() or bool(DERIVED_EDGE_KEY.fullmatch(key))
+
+
 class LayoutEdgeStyleSerializer(serializers.Serializer):
     # Bend points of the line in canvas coordinates; empty = automatic curve
     points = LayoutPointSerializer(many=True, required=False, default=list, max_length=50)
@@ -287,12 +298,13 @@ class CanvasLayoutSerializer(serializers.Serializer):
     deleted_groups = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
     notes = LayoutNoteSerializer(many=True, required=False, default=list)
     deleted_notes = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
-    # Complete map {"<connection id>": style}; omitted = leave the stored styles untouched
+    # Complete map {"<connection id>" or "<derived edge id>": style}; omitted = leave the stored styles untouched.
+    # Derived edges (cables, "runs on", "part of", "member of") only store the route the auto layout gave them.
     edge_styles = serializers.DictField(child=LayoutEdgeStyleSerializer(), required=False)
 
     def validate_edge_styles(self, value):
-        if len(value) > 5000 or any(not str(key).isdigit() for key in value):
-            raise serializers.ValidationError(_('Keys must be connection IDs.'))
+        if len(value) > 5000 or any(not _edge_style_key(key) for key in value):
+            raise serializers.ValidationError(_('Keys must be connection IDs or IDs of derived edges.'))
         return value
 
 

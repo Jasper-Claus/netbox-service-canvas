@@ -1174,6 +1174,75 @@
   background: var(--tblr-primary, #00857d);
   color: #fff;
 }
+/* Grips at both ends of a selected connection: drag onto another object to move that end */
+.nsc-root .nsc-edge-grip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--tblr-warning, #f59f00);
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 4px rgba(0, 0, 0, 0.4);
+  cursor: grab;
+  pointer-events: all;
+  z-index: 2000;
+}
+.nsc-root .nsc-rewire-preview {
+  fill: none;
+  stroke: var(--tblr-warning, #f59f00);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+/* Connection list */
+.nsc-root .nsc-conn-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.25rem;
+}
+.nsc-root .nsc-conn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nsc-root .nsc-conn-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.3rem 0.25rem;
+  border-bottom: 1px solid var(--nsc-border, rgba(0, 0, 0, 0.08));
+  cursor: pointer;
+}
+.nsc-root .nsc-conn-row:hover {
+  background: var(--nsc-hover, rgba(0, 0, 0, 0.04));
+}
+.nsc-root .nsc-conn-row.active {
+  background: rgba(0, 133, 125, 0.12);
+}
+.nsc-root .nsc-conn-row .nsc-conn-ends {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.nsc-root .nsc-conn-row .nsc-conn-meta {
+  font-size: 0.75rem;
+}
+.nsc-root .nsc-conn-bulk {
+  position: sticky;
+  bottom: 0;
+  background: var(--nsc-card, #fff);
+  border-top: 1px solid var(--nsc-border, rgba(0, 0, 0, 0.12));
+  padding-top: 0.5rem;
+}
 /* Proxy connections: slightly wider line so they stand out */
 .nsc-root .nsc-edge-proxy .react-flow__edge-path {
   stroke-width: 3 !important;

@@ -2,7 +2,7 @@ import {
   BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, Position, useInternalNode, useReactFlow, useStore,
   type Edge, type EdgeProps, type InternalNode,
 } from '@xyflow/react';
-import { memo, useCallback, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useEditor } from '../context';
 import { anchorPoint, baseSide, labelFraction, lineEnds, SIDES, type Rect, type Side } from '../ends';
 import type { FlowEdgeData } from '../graph';
@@ -199,7 +199,8 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     id, source, target, data, selected, style, markerEnd,
     markerStart, label, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, interactionWidth,
   } = props;
-  const { edgesEditable, setEdgeStyle, defaultLine, stepCount, playing } = useEditor();
+  const { edgesEditable, setEdgeStyle, defaultLine, stepCount, playing, reconnect } = useEditor();
+  const [rewire, setRewire] = useState<{ end: 'source' | 'target'; at: Point } | null>(null);
   const { screenToFlowPosition } = useReactFlow();
   // Handles keep the same size on screen at every zoom level
   const zoom = useStore((s) => s.transform[2]);
@@ -260,6 +261,24 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
     setEdgeStyle(flowId, { [end]: data?.[end] === side ? undefined : side });
   }, [flowId, data, setEdgeStyle]);
 
+  /** Drag a line end onto another object: the connection then starts or ends there (written to NetBox on release). */
+  const startRewire = useCallback((event: ReactPointerEvent, end: 'source' | 'target') => {
+    if (flowId === undefined || !reconnect) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const at = (e: { clientX: number; clientY: number }) => screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    setRewire({ end, at: at(event) });
+    const move = (e: PointerEvent) => setRewire({ end, at: at(e) });
+    const up = (e: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setRewire(null);
+      reconnect(flowId, end, at(e));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }, [flowId, reconnect, screenToFlowPosition]);
+
   const removePoint = useCallback((index: number) => {
     if (flowId === undefined) return;
     setEdgeStyle(flowId, { points: points.filter((_, i) => i !== index) });
@@ -276,6 +295,17 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
       ([end, rect, current]) => SIDES.map((side) => ({
         end, side, at: anchorPoint(rect, side), fixed: data?.[end] === side, current: current === side,
       })))
+    : [];
+  // Reconnect grips sit just outside the two drawn ends of a connection line
+  const grips = showHandles && reconnect && data?.kind === 'flow' && resolved
+    ? ([['source', resolved.sourceSide, { x: sourceX, y: sourceY }], ['target', resolved.targetSide, { x: targetX, y: targetY }]] as const)
+      .map(([end, side, at]) => {
+        const out = 16 * scale;
+        const edge = baseSide(side);
+        const dx = edge === 'left' ? -out : edge === 'right' ? out : 0;
+        const dy = edge === 'top' ? -out : edge === 'bottom' ? out : 0;
+        return { end, at: { x: at.x + dx, y: at.y + dy } };
+      })
     : [];
   const adds = showHandles
     ? addHandles(all, points, bezier, { x: labelX, y: labelY }, 40 * scale, geometry.guide)
@@ -299,6 +329,12 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
         labelBgBorderRadius={labelBgBorderRadius}
         interactionWidth={interactionWidth ?? 20}
       />
+      {rewire && (
+        <path
+          className="nsc-rewire-preview"
+          d={polylinePath([rewire.end === 'source' ? { x: targetX, y: targetY } : { x: sourceX, y: sourceY }, rewire.at])}
+        />
+      )}
       {playing && data?.step && data.flow.status !== 'disabled' ? (
         <MessageDot path={path} step={data.step} steps={stepCount} color={(style?.stroke as string) ?? 'currentColor'} />
       ) : null}
@@ -329,6 +365,17 @@ function FlowEdgeComponent(props: EdgeProps<FlowEdgeType>) {
                 pickEnd(a.end, a.side);
               }}
             />
+          ))}
+          {grips.map((g) => (
+            <div
+              key={`grip-${g.end}`}
+              className="nsc-edge-grip nodrag nopan"
+              style={place(g.at)}
+              title={t(g.end === 'source' ? 'Drag onto another object to move the start of the connection' : 'Drag onto another object to move the end of the connection')}
+              onPointerDown={(e) => startRewire(e, g.end)}
+            >
+              <i className="mdi mdi-cursor-move" />
+            </div>
           ))}
           {points.map((p, i) => (
             <div

@@ -44,6 +44,8 @@ export interface EditorContextValue {
   stepCount: number;
   /** The message path is playing (a dot travels the lines in step order). */
   playing: boolean;
+  /** Move one end of a connection to the object at a canvas point; absent = not allowed. */
+  reconnect?: (flowId: number, end: 'source' | 'target', at: { x: number; y: number }) => void;
 }
 
 export const EditorContext = createContext<EditorContextValue | null>(null);
