@@ -164,6 +164,9 @@ class ApplicationTable(PrimaryModelTable):
     status = columns.ChoiceFieldColumn(
         verbose_name=_('Status'),
     )
+    criticality = columns.ChoiceFieldColumn(
+        verbose_name=_('Criticality'),
+    )
     web_url = tables.TemplateColumn(
         template_code='{% if value %}<a href="{{ value }}" target="_blank" rel="noopener">{{ value }}</a>{% endif %}',
         verbose_name=_('URL'),
@@ -182,7 +185,7 @@ class ApplicationTable(PrimaryModelTable):
     class Meta(PrimaryModelTable.Meta):
         model = Application
         fields = (
-            'pk', 'id', 'name', 'status', 'version', 'icon', 'web_url', 'services', 'service_count', 'description',
-            'comments', 'tags', 'created', 'last_updated',
+            'pk', 'id', 'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'service_count',
+            'description', 'comments', 'tags', 'created', 'last_updated',
         )
-        default_columns = ('pk', 'name', 'status', 'version', 'web_url', 'services', 'description')
+        default_columns = ('pk', 'name', 'status', 'criticality', 'version', 'web_url', 'services', 'description')

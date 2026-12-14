@@ -110,11 +110,15 @@ function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) 
     ? desc.service.ports_label || `${desc.service.protocol_label} ${desc.service.ports.join(', ')}`
     : null;
   const app = desc.application;
+  const overlay = !!desc.network?.overlay;
+  const style: Record<string, string> = { '--nsc-status': statusColorVar(desc.status?.color) };
+  // Networks: their colour on this canvas, shared with their "member of" lines
+  if (data.color && desc.network) style['--nsc-net'] = `#${data.color}`;
 
   return (
     <div
-      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}${sized ? ' nsc-node-sized' : ''}`}
-      style={{ ['--nsc-status' as string]: statusColorVar(desc.status?.color) }}
+      className={`nsc-node nsc-node-${desc.type}${selected ? ' selected' : ''}${data.focused ? ' focused' : ''}${impactClass}${sized ? ' nsc-node-sized' : ''}${overlay ? ' nsc-node-overlay' : ''}${data.diff ? ` nsc-diff-node-${data.diff}` : ''}`}
+      style={style}
       title={desc.status ? t('Status: {status}. Click for details', { status: desc.status.label }) : t('Click for details')}
     >
       {toolbar}
@@ -124,6 +128,7 @@ function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) 
         <i className={`mdi ${nodeIcon(desc)}`} />
         <span className="nsc-node-name" title={desc.name}>{desc.name}</span>
         <span className="nsc-node-type">{nodeTypeLabel(desc)}</span>
+        {overlay && <span className="nsc-node-badge" title={t('Overlay network: runs over the other networks of its members')}>VPN</span>}
       </div>
       <div className="nsc-node-sub">
         {ports && <span className="nsc-node-ports">{ports}</span>}
@@ -136,6 +141,11 @@ function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) 
         {desc.primary_ip && <span className="font-monospace">{desc.primary_ip}</span>}
         {desc.subtitle && !app && <span className="text-truncate">{desc.subtitle}</span>}
       </div>
+      {data.diff && (
+        <span className={`nsc-diff-badge nsc-diff-${data.diff}`}>
+          <i className={`mdi ${data.diff === 'added' ? 'mdi-plus-circle' : 'mdi-circle-edit-outline'}`} /> {data.diff === 'added' ? t('new') : t('changed')}
+        </span>
+      )}
       {data.impact === 'root' && <span className="nsc-impact-badge"><i className="mdi mdi-lightning-bolt" /> {t('Failure')}</span>}
       <Handle type="source" position={Position.Right} isConnectable={connectable} />
     </div>

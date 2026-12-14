@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../api';
-import { APPLICATION_STATUSES, SERVICE_TRANSPORTS } from '../choices';
+import { APPLICATION_CRITICALITIES, APPLICATION_STATUSES, LINE_COLORS, SERVICE_TRANSPORTS } from '../choices';
 import { useEditor } from '../context';
 import { flowLabel } from '../graph';
 import type { Cable, Flow, ObjectDescriptor, Portal } from '../types';
@@ -19,6 +19,9 @@ interface Props {
   cables: Cable[];
   describe: (key: string) => ObjectDescriptor | null;
   layoutEditable: boolean;
+  /** Networks: colour (rrggbb) of the node and its "member of" lines on this canvas; empty = default. */
+  networkColor?: string;
+  onNetworkColor?: (color: string) => void;
   impactActive: boolean;
   /** Number of objects in the current failure scenario. */
   scenarioSize?: number;
@@ -130,7 +133,8 @@ function ServiceEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChanged:
 function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChanged: () => void }) {
   const { api, notify } = useEditor();
   const [form, setForm] = useState<{
-    name: string; status: string; version: string; icon: string; web_url: string; description: string;
+    name: string; status: string; criticality: string; version: string; icon: string; web_url: string;
+    description: string;
     services: Array<{ id: number; display: string }>;
   } | null>(null);
   const [initial, setInitial] = useState<string>('');
@@ -146,6 +150,8 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
           name: app.name ?? '',
           status: typeof app.status === 'object' && app.status !== null
             ? (app.status as { value: string }).value : String(app.status ?? 'active'),
+          criticality: typeof app.criticality === 'object' && app.criticality !== null
+            ? (app.criticality as { value: string }).value : String(app.criticality ?? ''),
           version: app.version ?? '',
           icon: app.icon ?? '',
           web_url: app.web_url ?? '',
@@ -173,6 +179,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
       await api.updateApplication(desc.id, {
         name: form.name.trim(),
         status: form.status,
+        criticality: form.criticality,
         version: form.version.trim(),
         icon: form.icon,
         web_url: form.web_url.trim(),
@@ -211,6 +218,15 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
         </div>
       </div>
       <div className="mb-2">
+        <label className="form-label small" htmlFor="nsc-node-app-criticality">{t('Criticality')}</label>
+        <select id="nsc-node-app-criticality" className="form-select form-select-sm" value={form.criticality}
+          title={t('How much an outage hurts; weights the SPOF ranking')}
+          onChange={(e) => setForm({ ...form, criticality: e.target.value })}>
+          <option value="">{t('Not set')}</option>
+          {APPLICATION_CRITICALITIES.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
+        </select>
+      </div>
+      <div className="mb-2">
         <span className="form-label small d-block">{t('Icon')}</span>
         <IconPicker value={form.icon} idPrefix="nsc-node-app-icon" onChange={(icon) => setForm({ ...form, icon })} />
       </div>
@@ -239,7 +255,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
 }
 
 export function NodePanel({
-  desc, flows, portals = [], cables, describe, layoutEditable, impactActive, scenarioSize = 0, onAddToImpact, onProxyWizard, onClose, onChanged, onRemove, onSelectFlow,
+  desc, flows, portals = [], cables, describe, layoutEditable, networkColor = '', onNetworkColor, impactActive, scenarioSize = 0, onAddToImpact, onProxyWizard, onClose, onChanged, onRemove, onSelectFlow,
   onSelectObject, onToggleImpact, onNewService, onReplace,
 }: Props) {
   const { perms, readOnly, netboxBase } = useEditor();
@@ -330,6 +346,9 @@ export function NodePanel({
               {desc.application && (
                 <>
                   {desc.application.version && (<><dt>Version</dt><dd>{desc.application.version}</dd></>)}
+                  {desc.application.criticality && (
+                    <><dt>{t('Criticality')}</dt><dd><span className={`nsc-crit nsc-crit-${desc.application.criticality}`}>{t(APPLICATION_CRITICALITIES.find(([v]) => v === desc.application?.criticality)?.[1] ?? desc.application.criticality)}</span></dd></>
+                  )}
                   {desc.application.web_url && (
                     <>
                       <dt>URL</dt>
@@ -354,6 +373,32 @@ export function NodePanel({
               {desc.primary_ip && (<><dt>IP</dt><dd className="font-monospace">{desc.primary_ip}</dd></>)}
               {desc.subtitle && !desc.service && !desc.application && (<><dt>Info</dt><dd>{desc.subtitle}</dd></>)}
             </dl>
+
+            {desc.network && onNetworkColor && (
+              <>
+                <h6 className="small text-uppercase text-muted">{t('Network colour on this canvas')}</h6>
+                <div className="nsc-color-row mb-2" role="group" aria-label={t('Network colour on this canvas')}>
+                  <button
+                    type="button"
+                    className={`nsc-color-swatch nsc-color-auto${networkColor ? '' : ' active'}`}
+                    title={t('Default colour')}
+                    disabled={!layoutEditable}
+                    onClick={() => onNetworkColor('')}
+                  />
+                  {LINE_COLORS.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`nsc-color-swatch${networkColor === value ? ' active' : ''}`}
+                      style={{ background: `#${value}` }}
+                      title={t(label)}
+                      disabled={!layoutEditable}
+                      onClick={() => onNetworkColor(value)}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
 
             <div className="nsc-panel-actions">
               <a className="btn btn-sm btn-outline-primary" href={desc.url} target="_blank" rel="noreferrer">

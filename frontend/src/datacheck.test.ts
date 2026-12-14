@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkData } from './datacheck';
+import { checkData, inCgnat } from './datacheck';
 import { DE } from './i18n.de';
 import type { Flow, ObjectDescriptor } from './types';
 
@@ -62,6 +62,68 @@ describe('data check', () => {
 
   it('has German texts for all hints and fixes', () => {
     const texts = issues.flatMap((i) => [i.text, ...(i.fix ? [i.fix.label] : [])]);
+    expect(texts.filter((text) => !(text in DE))).toEqual([]);
+  });
+});
+
+describe('data check: overlay networks and backups', () => {
+  const net = (key: string, name: string, overlay: boolean, subtitle = '') => ({
+    ...base, key, name, subtitle, type: key.startsWith('ipam.vlan') ? 'vlan' : 'prefix',
+    network: { vrf: null, vlan_key: null, vid: null, overlay },
+  } as ObjectDescriptor);
+  const empty = { runs_on: [], part_of: [], flows: [] };
+
+  it('finds VPN networks without the overlay tag', () => {
+    expect(inCgnat('100.64.0.0/10')).toBe(true);
+    expect(inCgnat('100.127.1.0/24')).toBe(true);
+    expect(inCgnat('100.128.0.0/16')).toBe(false);
+    expect(inCgnat('10.100.0.0/16')).toBe(false);
+    const found = checkData([
+      net('ipam.prefix:1', '100.64.0.0/10', false),
+      net('ipam.prefix:2', '100.64.0.0/10', true),
+      net('ipam.prefix:3', '10.8.0.0/24', false, 'WireGuard'),
+      net('ipam.prefix:4', '192.168.2.0/24', false, 'Home'),
+    ], empty).filter((i) => i.rule === 'overlay-tag');
+    expect(found.map((i) => i.keys[0])).toEqual(['ipam.prefix:1', 'ipam.prefix:3']);
+    expect(found[0].fix?.action).toEqual({ type: 'mark', key: 'ipam.prefix:1', mark: 'overlay' });
+  });
+
+  it('asks for a backup of databases unless one is connected or none is needed', () => {
+    const NAS = 'virtualization.virtualmachine:5';
+    const objs = [
+      host('virtualization.virtualmachine:2', 'morty'),
+      svc('ipam.service:3', 'postgres', 'virtualization.virtualmachine:2', [5432]),
+      svc('ipam.service:5', 'mariadb', 'virtualization.virtualmachine:2', [3306]),
+      { ...svc('ipam.service:6', 'redis', 'virtualization.virtualmachine:2', [6379]) },
+      { ...svc('ipam.service:7', 'mysql', NAS, [3306]), no_backup: true } as ObjectDescriptor,
+      svc('ipam.service:8', 'restic', 'virtualization.virtualmachine:9', [8000]),
+      host('virtualization.virtualmachine:9', 'backup01'),
+    ];
+    const backups = checkData(objs, {
+      runs_on: [], part_of: [],
+      // restic reads postgres; mariadb on the same host has no backup connection of its own
+      flows: [flow(1, 'ipam.service:8', 'ipam.service:3')],
+    }).filter((i) => i.rule === 'backup');
+    expect(backups.map((i) => i.keys[0])).toEqual(['ipam.service:5']);
+    expect(backups[0].fix?.action).toEqual({ type: 'mark', key: 'ipam.service:5', mark: 'no-backup' });
+    // Without any backup connection both databases are reported; redis is no database by name
+    const none = checkData(objs, empty).filter((i) => i.rule === 'backup').map((i) => i.keys[0]);
+    expect(none).toEqual(['ipam.service:3', 'ipam.service:5']);
+  });
+
+  it('skips a database whose host or application needs no backup', () => {
+    const objs = [
+      { ...host('virtualization.virtualmachine:2', 'morty'), no_backup: true } as ObjectDescriptor,
+      svc('ipam.service:3', 'postgres', 'virtualization.virtualmachine:2', [5432]),
+    ];
+    expect(checkData(objs, empty).some((i) => i.rule === 'backup')).toBe(false);
+  });
+
+  it('has German texts for the new hints', () => {
+    const texts = checkData([
+      net('ipam.prefix:1', '100.64.0.0/10', false),
+      svc('ipam.service:3', 'postgres', 'virtualization.virtualmachine:2', [5432]),
+    ], empty).flatMap((i) => [i.text, ...(i.fix ? [i.fix.label] : [])]);
     expect(texts.filter((text) => !(text in DE))).toEqual([]);
   });
 });

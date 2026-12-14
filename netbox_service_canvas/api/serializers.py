@@ -19,6 +19,7 @@ from netbox.api.serializers import (
 from virtualization.api.serializers import ClusterSerializer
 
 from ..choices import (
+    ApplicationCriticalityChoices,
     ApplicationStatusChoices,
     ConnectionDirectionChoices,
     ConnectionKindChoices,
@@ -55,6 +56,7 @@ __all__ = (
 
 class ApplicationSerializer(PrimaryModelSerializer):
     status = ChoiceField(choices=ApplicationStatusChoices, required=False)
+    criticality = ChoiceField(choices=ApplicationCriticalityChoices, required=False, allow_blank=True)
     services = SerializedPKRelatedField(
         queryset=Service.objects.all(),
         serializer=ServiceSerializer,
@@ -66,8 +68,8 @@ class ApplicationSerializer(PrimaryModelSerializer):
     class Meta:
         model = Application
         fields = (
-            'id', 'url', 'display_url', 'display', 'name', 'status', 'version', 'icon', 'web_url', 'services',
-            'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+            'id', 'url', 'display_url', 'display', 'name', 'status', 'criticality', 'version', 'icon', 'web_url',
+            'services', 'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'status', 'version', 'icon', 'description')
 
@@ -174,7 +176,7 @@ class CanvasNodeSerializer(ChangeLogMessageSerializer, ValidatedModelSerializer)
         model = CanvasNode
         fields = (
             'id', 'url', 'display', 'canvas', 'object_type', 'object_id', 'object', 'x', 'y', 'width', 'height',
-            'group', 'created', 'last_updated',
+            'color', 'group', 'created', 'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'object_type', 'object_id')
 
@@ -233,6 +235,8 @@ class LayoutNodeSerializer(serializers.Serializer):
     y = serializers.FloatField()
     width = serializers.FloatField(required=False, allow_null=True, min_value=0)
     height = serializers.FloatField(required=False, allow_null=True, min_value=0)
+    # Networks: colour of the node and its "member of" lines; empty = default
+    color = serializers.RegexField(r'^([0-9a-f]{6})?$', required=False, allow_blank=True)
     # Either an existing group ID, or the `key` of a group created in the same request
     group = serializers.IntegerField(required=False, allow_null=True)
     group_key = serializers.CharField(required=False, allow_blank=True, max_length=64)
@@ -322,6 +326,14 @@ class ReplaceObjectSerializer(serializers.Serializer):
     new = serializers.CharField(help_text='Key of the replacement, e.g. "virtualization.virtualmachine:5"')
     everywhere = serializers.BooleanField(
         default=True, help_text='Replace on all canvases and move connections and hops to the new object',
+    )
+
+
+class MarkObjectSerializer(serializers.Serializer):
+    object = serializers.CharField(help_text='Key of the object on the canvas, e.g. "ipam.prefix:4"')
+    mark = serializers.ChoiceField(
+        choices=('overlay', 'no-backup'),
+        help_text='overlay: VPN network (tag from `overlay_tags`); no-backup: no backup needed (`no_backup_tags`)',
     )
 
 

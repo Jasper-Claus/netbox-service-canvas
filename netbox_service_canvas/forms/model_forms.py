@@ -197,12 +197,16 @@ class ApplicationForm(PrimaryModelForm):
     )
 
     fieldsets = (
-        FieldSet('name', 'status', 'version', 'icon', 'web_url', 'description', 'tags', name=_('Application')),
+        FieldSet(
+            'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'description', 'tags',
+            name=_('Application'),
+        ),
         FieldSet('services', name=_('Services')),
     )
 
     class Meta:
         model = Application
         fields = (
-            'name', 'status', 'version', 'icon', 'web_url', 'services', 'description', 'owner', 'comments', 'tags',
+            'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'description', 'owner',
+            'comments', 'tags',
         )

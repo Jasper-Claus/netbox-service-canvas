@@ -224,6 +224,11 @@ class CanvasNode(ChangeLoggedModel):
     y = models.FloatField(default=0)
     width = models.FloatField(blank=True, null=True)
     height = models.FloatField(blank=True, null=True)
+    # Networks (prefixes, VLANs): colour of the node and its "member of" lines on this canvas; empty = default
+    color = ColorField(
+        verbose_name=_("color"),
+        blank=True,
+    )
     group = models.ForeignKey(
         to="netbox_service_canvas.CanvasGroup",
         on_delete=models.SET_NULL,

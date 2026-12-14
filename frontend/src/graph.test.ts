@@ -479,6 +479,20 @@ describe('impact analysis', () => {
     expect(rankSpof(['dcim.device:1', 'dcim.device:2'], edges, 1)).toHaveLength(1);
   });
 
+  it('weights the SPOF ranking by criticality', () => {
+    // Without criticality the score is the number of affected objects
+    expect(rankSpof(['dcim.device:1'], edges)[0].score).toBe(4);
+    // A critical application counts 5 for every failure that takes it down
+    const crit = (k: string) => (k === APP ? 'high' : undefined);
+    const ranking = rankSpof(['dcim.device:1', 'dcim.device:2'], edges, 10, crit);
+    expect(ranking[0]).toMatchObject({ key: 'dcim.device:1', total: 4, score: 8, critical: 1 });
+    expect(ranking[1]).toMatchObject({ key: 'dcim.device:2', score: 1, critical: 0 });
+    // Sorted by score, not by count
+    const weighted = rankSpof(['dcim.device:2', 'ipam.service:2'], { ...edges, flows: edges.flows.slice(1) }, 10,
+      (k) => (k === 'ipam.service:3' ? 'medium' : undefined));
+    expect(weighted.every((r) => r.score === 2)).toBe(true);
+  });
+
   it('treats bidirectional flows as dependencies both ways', () => {
     const bi = { ...edges, flows: [{ ...flow, id: 5, source: 'ipam.service:1', target: 'ipam.service:2', direction: 'bi' as const }] };
     const impact = computeImpact('ipam.service:2', bi);

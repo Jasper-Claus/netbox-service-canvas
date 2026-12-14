@@ -42,6 +42,8 @@ import { ReplaceModal } from './components/ReplaceModal';
 import { PreviewCard } from './components/PreviewCard';
 import { ImportModal } from './components/ImportModal';
 import { NoteNode } from './components/NoteNode';
+import { GhostNode } from './components/GhostNode';
+import { RevisionCompare } from './components/RevisionCompare';
 import { ObjectNode } from './components/ObjectNode';
 import { DRAG_MIME, Sidebar } from './components/Sidebar';
 import { Toolbar, type SaveState } from './components/Toolbar';
@@ -88,7 +90,8 @@ import { LinkEdge } from './components/LinkEdge';
 import { undoKey, useUndoHistory } from './history';
 import { LINE_SHAPES, PROTOCOLS } from './choices';
 import type {
-  CanvasFooter, EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, Snapshot,
+  CanvasFooter, EdgeStyle, EdgeStyles, EditorConfig, GraphResponse, LayoutPayload, LineShape, ObjectDescriptor, RevisionDiff,
+  Snapshot,
 } from './types';
 import { NO_CONNECTION_TYPES } from './types';
 import { downloadDataUrl, inlineSvgPaint, safeHref, slugify } from './util';
@@ -96,7 +99,7 @@ import { toDrawio } from './drawio';
 import { sceneFromCanvas, toExcalidraw } from './excalidraw';
 import { locale, t } from './i18n';
 
-const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode };
+const nodeTypes = { object: ObjectNode, group: GroupNode, note: NoteNode, ghost: GhostNode };
 const edgeTypes = { flow: FlowEdge, portal: FlowEdge, cable: FlowEdge, link: LinkEdge };
 const EMPTY_PAYLOAD: LayoutPayload = {
   groups: [], nodes: [], notes: [], deleted_nodes: [], deleted_groups: [], deleted_notes: [],
@@ -221,6 +224,8 @@ function Editor({ config }: { config: EditorConfig }) {
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
   const [impactRoots, setImpactRoots] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisTab | null>(null);
+  /** Revision comparison shown on the canvas (Analysis → Compare). */
+  const [revisionDiff, setRevisionDiff] = useState<RevisionDiff | null>(null);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [selectedCableId, setSelectedCableId] = useState<string | null>(null);
   /** Selected "runs on", "part of" or "member of" line: shows its segment handles. */
@@ -413,8 +418,14 @@ function Editor({ config }: { config: EditorConfig }) {
     [impactRoots, graphEdges],
   );
 
+  const networkColors = useMemo(() => {
+    const colors = new Map<string, string>();
+    for (const n of nodes) if (isObjectNode(n) && n.data.color) colors.set(n.data.key, n.data.color);
+    return colors;
+  }, [nodes]);
+
   const edges = useMemo(() => {
-    const list = buildEdges(graphEdges, placedKeys, { showRunsOn, showCables }, edgeStyles);
+    const list = buildEdges(graphEdges, placedKeys, { showRunsOn, showCables }, edgeStyles, networkColors);
     const failed = impact ? new Set([...impact.roots, ...impact.direct]) : null;
     return list.map((e) => {
       let edge = e;
@@ -440,7 +451,7 @@ function Editor({ config }: { config: EditorConfig }) {
       }
       return edge;
     });
-  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, selectedCableId, selectedLinkId, impact, edgeStyles]);
+  }, [graphEdges, placedKeys, showRunsOn, showCables, selectedFlowId, selectedCableId, selectedLinkId, impact, edgeStyles, networkColors]);
 
   /**
    * Hover highlight: resting the mouse on an object shows its lines strongly and fades the others, so it is clear what
@@ -459,7 +470,31 @@ function Editor({ config }: { config: EditorConfig }) {
     setHoverNode(null);
   }, []);
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+  /** Comparison with the canvas as it is now: what to highlight (keys and connections). */
+  const liveDiff = useMemo(() => {
+    if (!revisionDiff || revisionDiff.to !== null) return null;
+    const nodes = new Map<string, 'added' | 'changed'>();
+    for (const n of revisionDiff.nodes) if (n.key && n.status !== 'removed') nodes.set(n.key, n.status as 'added' | 'changed');
+    const flows = new Map<string, 'added' | 'changed'>();
+    for (const c of revisionDiff.connections) {
+      if (c.status === 'removed' || !c.source.key || !c.target.key) continue;
+      flows.set(`${c.source.key}|${c.target.key}|${c.protocol}|${c.port ?? ''}`, c.status as 'added' | 'changed');
+    }
+    return { nodes, flows };
+  }, [revisionDiff]);
+
+  const diffEdges = useMemo(() => {
+    if (!liveDiff) return edges;
+    return edges.map((e) => {
+      if (e.data?.kind !== 'flow') return e;
+      const f = e.data.flow;
+      const status = liveDiff.flows.get(`${f.source}|${f.target}|${f.protocol}|${f.port ?? ''}`);
+      return status ? { ...e, className: `${e.className ?? ''} nsc-edge-diff-${status}` } : e;
+    });
+  }, [edges, liveDiff]);
+
   const shownEdges = useMemo(() => {
+    const edges = diffEdges;
     if (!hoverNode || impact) return edges;
     if (!edges.some((e) => e.source === hoverNode || e.target === hoverNode)) return edges;
     return edges.map((e) => {
@@ -471,13 +506,13 @@ function Editor({ config }: { config: EditorConfig }) {
         data: focus || !e.data ? e.data : { ...e.data, faded: true },
       };
     });
-  }, [edges, hoverNode, impact]);
+  }, [diffEdges, hoverNode, impact]);
 
   /** Nodes as rendered: impact highlight and per-type draggability are derived, not stored. */
   const displayNodes = useMemo(() => {
     const roleOf = impact ? (key: string) => impactRole(impact, key) : undefined;
-    if (!impact && layoutEditable === notesEditable) return collapseGroups(nodes);
-    return collapseGroups(nodes, roleOf).map((n) => {
+    if (!impact && !liveDiff && layoutEditable === notesEditable) return collapseGroups(nodes);
+    const shown = collapseGroups(nodes, roleOf).map((n) => {
       let next = n;
       if (isNoteNode(n)) {
         if (!notesEditable) next = { ...n, draggable: false };
@@ -487,9 +522,28 @@ function Editor({ config }: { config: EditorConfig }) {
       if (impact && isObjectNode(next)) {
         next = { ...next, data: { ...next.data, impact: impactRole(impact, next.data.key) } };
       }
+      if (liveDiff && isObjectNode(next)) {
+        const diff = liveDiff.nodes.get(next.data.key);
+        if (diff) next = { ...next, data: { ...next.data, diff } };
+      }
       return next;
     });
-  }, [nodes, impact, layoutEditable, notesEditable]);
+    if (!revisionDiff || revisionDiff.to !== null) return shown;
+    // Objects removed since the revision: grey boxes at their old place (display only, never saved)
+    const placed = new Set(shown.filter(isObjectNode).map((n) => n.data.key));
+    const ghosts = revisionDiff.nodes
+      .filter((n) => n.status === 'removed' && !(n.key && placed.has(n.key)) && n.x != null && n.y != null)
+      .map((n) => ({
+        id: `ghost:${n.kind}:${n.name}`,
+        type: 'ghost',
+        position: { x: n.x!, y: n.y! },
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        data: { kind: 'ghost', name: n.name, type: n.kind },
+      }) as unknown as CanvasNode);
+    return [...shown, ...ghosts];
+  }, [nodes, impact, liveDiff, revisionDiff, layoutEditable, notesEditable]);
 
   const viewportCenter = useCallback(() => {
     const rect = wrapperRef.current?.getBoundingClientRect();
@@ -1143,6 +1197,10 @@ function Editor({ config }: { config: EditorConfig }) {
     }));
   }, [setNodes]);
 
+  const setNodeColor = useCallback((key: string, color: string) => {
+    setNodes((ns) => ns.map((n) => (n.id === key && isObjectNode(n) ? { ...n, data: { ...n.data, color } } : n)));
+  }, [setNodes]);
+
   const applyHistory = useCallback((ns: CanvasNode[], styles: EdgeStyles) => {
     setNodes(ns);
     setEdgeStyles(styles);
@@ -1493,6 +1551,8 @@ function Editor({ config }: { config: EditorConfig }) {
               cables={graphEdges.cables ?? []}
               describe={descriptorFor}
               layoutEditable={layoutEditable}
+              networkColor={networkColors.get(selectedNodeDesc.key) ?? ''}
+              onNetworkColor={(color) => setNodeColor(selectedNodeDesc.key, color)}
               impactActive={impactRoots.includes(selectedNodeDesc.key)}
               scenarioSize={impactRoots.length}
               onProxyWizard={!readOnly && perms.add_connection
@@ -1543,6 +1603,9 @@ function Editor({ config }: { config: EditorConfig }) {
               onSelectObject={focusObject}
               onClose={() => setAnalysis(null)}
               checkCount={openIssueCount(issues)}
+              compareContent={(
+                <RevisionCompare diff={revisionDiff} onDiff={setRevisionDiff} onSelectObject={focusObject} />
+              )}
               checkContent={(
                 <DataCheck
                   issues={issues}

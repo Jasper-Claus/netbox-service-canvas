@@ -16,7 +16,7 @@ from rest_framework.routers import APIRootView
 from netbox.api.viewsets import NetBoxModelViewSet
 from netbox.plugins import get_plugin_config
 
-from .. import canvas_yaml, filtersets, graph, replace, revisions
+from .. import canvas_yaml, filtersets, graph, marks, replace, revisions
 from ..models import (
     Application,
     Canvas,
@@ -159,6 +159,25 @@ class CanvasRevisionViewSet(NetBoxModelViewSet):
         response['Content-Disposition'] = f'attachment; filename="{name}-rev{revision.number}.yaml"'
         return response
 
+    @extend_schema(responses={200: dict})
+    @action(detail=True, methods=['get'], url_path='compare')
+    def compare(self, request, pk=None):
+        """
+        Differences between this revision and the canvas as it is now, or another revision (`?to=<revision id>`):
+        boxes, connections, groups and notes that were added, removed or changed.
+        """
+        revision = self.get_object()
+        other = None
+        to = request.query_params.get('to')
+        if to:
+            if not str(to).isdigit():
+                raise ValidationError({'to': _('Expected a revision ID.')})
+            other = get_object_or_404(CanvasRevision.objects.restrict(request.user, 'view'), pk=int(to))
+        try:
+            return Response(revisions.compare_revision(revision, request.user, other))
+        except DjangoPermissionDenied:
+            raise PermissionDenied()
+
     @extend_schema(request=None, responses={200: dict})
     @action(detail=True, methods=['post'], url_path='restore', permission_classes=[ActionPermission])
     def restore(self, request, pk=None):
@@ -189,7 +208,7 @@ def _layout_data(canvas):
             {
                 'id': n.pk, 'object_type': f'{n.object_type.app_label}.{n.object_type.model}',
                 'object_id': n.object_id, 'x': n.x, 'y': n.y, 'width': n.width, 'height': n.height,
-                'group': n.group_id,
+                'group': n.group_id, 'color': n.color,
             }
             for n in canvas.nodes.select_related('object_type')
         ],
@@ -332,6 +351,8 @@ class LayoutWriter:
                 values['width'] = _snap(data['width'], self.grid)
             if 'height' in data:
                 values['height'] = _snap(data['height'], self.grid)
+            if 'color' in data:
+                values['color'] = data['color'] or ''
             if data.get('id'):
                 node = self.nodes.get(data['id'])
                 if node is None:
@@ -421,6 +442,33 @@ class CanvasViewSet(NetBoxModelViewSet):
 
         canvas.refresh_from_db()
         return Response({**_layout_data(canvas), **writer.result})
+
+    @extend_schema(request=serializers.MarkObjectSerializer, responses={200: dict})
+    @action(detail=True, methods=['post'], url_path='mark-object', permission_classes=[ActionPermission])
+    def mark_object(self, request, pk=None):
+        """
+        Fix from the data check: put a NetBox tag on an object of this canvas, {"object": "ipam.prefix:4", "mark":
+        "overlay"} or {"object": "ipam.service:7", "mark": "no-backup"}. The tag is the first slug of the plugin
+        setting `overlay_tags` / `no_backup_tags`; it is created if it does not exist (needs `extras.add_tag`).
+        Requires `view` on the canvas and `change` on the object. Returns the object's new descriptor.
+        """
+        canvas = get_object_or_404(Canvas.objects.restrict(request.user, 'view'), pk=pk)
+        serializer = serializers.MarkObjectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        label, _sep, object_id = data['object'].partition(':')
+        if not object_id.isdigit() or not canvas.nodes.filter(
+            object_type__app_label=label.partition('.')[0], object_type__model=label.partition('.')[2],
+            object_id=int(object_id),
+        ).exists():
+            raise ValidationError({'object': _('The object is not on this canvas.')})
+        try:
+            descriptor = marks.mark_object(request.user, data['object'], data['mark'])
+        except marks.MarkError as e:
+            raise ValidationError({'object': str(e)})
+        except DjangoPermissionDenied:
+            raise PermissionDenied()
+        return Response({'object': descriptor})
 
     @extend_schema(request=serializers.ReplaceObjectSerializer, responses={200: dict})
     @action(detail=True, methods=['post'], url_path='replace-object', permission_classes=[ActionPermission])

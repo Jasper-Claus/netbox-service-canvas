@@ -57,6 +57,8 @@ VM = "virtualization.virtualmachine"
 IP_LABEL = "ipam.ipaddress"
 CIRCUIT = "circuits.circuit"
 CLUSTER = "virtualization.cluster"
+# Objects the backup data check looks at (and that can be tagged "no backup needed")
+BACKUP_LABELS = ("dcim.device", "virtualization.virtualmachine", "ipam.service", "netbox_service_canvas.application")
 CANVAS_LABEL = "netbox_service_canvas.canvas"
 DNS_RECORD = "netbox_vitalqip.dnsrecord"
 ENDPOINT = "netbox_endpoints.endpoint"
@@ -195,6 +197,8 @@ def describe(obj, label=None):
         data["application"] = {
             "version": obj.version,
             "icon": obj.icon,
+            "criticality": obj.criticality,
+            "criticality_label": str(obj.get_criticality_display()) if obj.criticality else "",
             "web_url": obj.web_url,
             "description": obj.description,
             "service_keys": [make_key(SERVICE, pk) for pk in sorted(service_ids)],
@@ -300,6 +304,9 @@ def describe(obj, label=None):
             "detail_url": obj.get_absolute_url(),
             "node_count": getattr(obj, "node_count", None),
         }
+    if label in BACKUP_LABELS:
+        # Tagged "no backup needed": the data check does not ask for a backup connection
+        data["no_backup"] = has_tag(obj, no_backup_tags())
     return data
 
 
@@ -356,6 +363,8 @@ def fetch_objects(user, keys_by_label):
                 "primary_ip6",
                 "connected_interface__device",
             )
+        if label in BACKUP_LABELS:
+            qs = qs.prefetch_related("tags")
         for obj in qs:
             objects[make_key(label, obj.pk)] = obj
     return objects
@@ -609,18 +618,31 @@ def _host_vlans(keys_by_label, vlan_pks):
     return result
 
 
-def overlay_tags():
-    """Tag slugs that mark a prefix or VLAN as an overlay network (plugin setting `overlay_tags`)."""
-    value = get_plugin_config("netbox_service_canvas", "overlay_tags")
+def setting_tags(name):
+    """Tag slugs of a plugin setting (a list, or one slug as a string), lower case, in their order."""
+    value = get_plugin_config("netbox_service_canvas", name)
     if isinstance(value, str):
         value = [value]
-    return {str(slug).lower() for slug in (value or ())}
+    return [str(slug).lower() for slug in (value or ()) if str(slug).strip()]
+
+
+def overlay_tags():
+    """Tag slugs that mark a prefix or VLAN as an overlay network (plugin setting `overlay_tags`)."""
+    return set(setting_tags("overlay_tags"))
+
+
+def no_backup_tags():
+    """Tag slugs that exempt an object from the backup data check (plugin setting `no_backup_tags`)."""
+    return set(setting_tags("no_backup_tags"))
+
+
+def has_tag(obj, slugs):
+    return bool(slugs) and any(tag.slug.lower() in slugs for tag in obj.tags.all())
 
 
 def is_overlay(network):
     """The prefix/VLAN carries an overlay tag: a VPN (Tailscale, WireGuard, …) that runs over the other networks."""
-    slugs = overlay_tags()
-    return bool(slugs) and any(tag.slug.lower() in slugs for tag in network.tags.all())
+    return has_tag(network, overlay_tags())
 
 
 def member_of_edges(user, keys_by_label, objects):

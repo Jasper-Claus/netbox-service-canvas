@@ -104,6 +104,13 @@ export const APPLICATION_STATUSES: Array<[string, string]> = [
   ['offline', 'Offline'],
 ];
 
+/** How much an outage of an application hurts. Mirrors ApplicationCriticalityChoices. */
+export const APPLICATION_CRITICALITIES: Array<[string, string]> = [
+  ['high', 'High'],
+  ['medium', 'Medium'],
+  ['low', 'Low'],
+];
+
 export const SERVICE_TRANSPORTS: Array<[string, string]> = [
   ['tcp', 'TCP'],
   ['udp', 'UDP'],

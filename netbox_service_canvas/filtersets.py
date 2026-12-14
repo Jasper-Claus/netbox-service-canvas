@@ -11,6 +11,7 @@ from utilities.filtersets import register_filterset
 from virtualization.models import Cluster, VirtualMachine
 
 from .choices import (
+    ApplicationCriticalityChoices,
     ApplicationIconChoices,
     ApplicationStatusChoices,
     ConnectionDirectionChoices,
@@ -219,6 +220,7 @@ class CanvasNodeFilterSet(ChangeLoggedModelFilterSet):
 @register_filterset
 class ApplicationFilterSet(PrimaryModelFilterSet):
     status = django_filters.MultipleChoiceFilter(choices=ApplicationStatusChoices)
+    criticality = django_filters.MultipleChoiceFilter(choices=ApplicationCriticalityChoices)
     icon = django_filters.MultipleChoiceFilter(choices=ApplicationIconChoices)
     service_id = django_filters.ModelMultipleChoiceFilter(
         field_name='services',

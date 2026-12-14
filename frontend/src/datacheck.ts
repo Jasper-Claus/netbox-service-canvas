@@ -6,7 +6,9 @@ import type { Flow, GraphEdges, ObjectDescriptor } from './types';
 export type FixAction =
   | { type: 'delete'; flowId: number }
   | { type: 'update'; flowId: number; data: Record<string, unknown> }
-  | { type: 'merge-bi'; keepId: number; deleteId: number };
+  | { type: 'merge-bi'; keepId: number; deleteId: number }
+  /** Put a NetBox tag on the object (overlay network, no backup needed). */
+  | { type: 'mark'; key: string; mark: 'overlay' | 'no-backup' };
 
 export interface Issue {
   /** Stable id (rule + objects), used as React key and to dismiss. */
@@ -36,6 +38,8 @@ function flowName(f: Flow, name: (k: string) => string): string {
  *   - a connection to a host although one of its services listens on that port (should end at the service)
  *   - a connection without port although the target service has exactly one
  *   - a proxy connection to a device/VM, an application without services, a service nobody uses
+ *   - a VPN network (Tailscale range 100.64.0.0/10, or named like a VPN) without the overlay tag
+ *   - a database or storage without a connection to a backup (unless tagged "no backup needed")
  */
 export function checkData(objects: ObjectDescriptor[], edges: GraphEdges): Issue[] {
   const byKey = new Map(objects.map((o) => [o.key, o]));
@@ -163,6 +167,88 @@ export function checkData(objects: ObjectDescriptor[], edges: GraphEdges): Issue
         params: { name: o.name },
       });
     }
+  }
+  issues.push(...checkOverlays(objects), ...checkBackups(objects, edges));
+  return issues;
+}
+
+const VPN_NAME = /tailscale|tailnet|headscale|zerotier|wireguard|netbird|nebula|\bvpn\b/i;
+
+/** The address lies in 100.64.0.0/10 (carrier-grade NAT, used by Tailscale). */
+export function inCgnat(prefix: string): boolean {
+  const m = /^100\.(\d{1,3})\./.exec(prefix.trim());
+  return !!m && Number(m[1]) >= 64 && Number(m[1]) <= 127;
+}
+
+function checkOverlays(objects: ObjectDescriptor[]): Issue[] {
+  const issues: Issue[] = [];
+  for (const o of objects) {
+    if (!o.network || o.network.overlay !== false) continue; // older backends send no flag
+    const named = VPN_NAME.test(`${o.name} ${o.subtitle}`);
+    if (!(o.type === 'prefix' && inCgnat(o.name)) && !named) continue;
+    issues.push({
+      id: `overlay-tag:${o.key}`, rule: 'overlay-tag', severity: 'warning', keys: [o.key],
+      text: '{name} looks like a VPN network (Tailscale, WireGuard, …) but is not tagged as overlay. The impact analysis counts it as a second path, so servers stay reachable when the network below fails.',
+      params: { name: o.name },
+      fix: { label: 'Mark as VPN (overlay)', action: { type: 'mark', key: o.key, mark: 'overlay' } },
+    });
+  }
+  return issues;
+}
+
+/** Services that hold data worth a backup (by name). */
+const DATA_NAME = /\b(postgres(ql)?|pgsql|mysql|mariadb|mongo(db)?|influx(db)?|clickhouse|elasticsearch|opensearch|couchdb|cassandra|timescaledb|minio|nfs|smb|samba|cifs|iscsi|database|db)\b/i;
+/** Backup software, services and hosts (by name). */
+const BACKUP_NAME = /backup|restic|borg|kopia|duplicati|duplicacy|veeam|urbackup|bacula|bareos|\bpbs\b|rclone|rsnapshot|velero/i;
+const DATA_ICONS = new Set(['mdi-database', 'mdi-harddisk']);
+
+/**
+ * Databases and storage (by service name, or applications with the database/storage icon) need a connection to a
+ * backup (a service, application or host named like backup software) from themselves, their host or their
+ * application. Objects tagged "no backup needed" (on the service, its host or its application) are skipped.
+ */
+function checkBackups(objects: ObjectDescriptor[], edges: GraphEdges): Issue[] {
+  const byKey = new Map(objects.map((o) => [o.key, o]));
+  const appsOf = new Map<string, string[]>();
+  for (const p of edges.part_of ?? []) {
+    if (!appsOf.has(p.source)) appsOf.set(p.source, []);
+    appsOf.get(p.source)!.push(p.target);
+  }
+  const isData = (o: ObjectDescriptor) => (o.type === 'service' && DATA_NAME.test(o.name))
+    || (o.type === 'application' && DATA_ICONS.has(o.application?.icon ?? ''));
+  const isBackup = (o: ObjectDescriptor | undefined) => !!o && (BACKUP_NAME.test(o.name)
+    || (o.type === 'application' && o.application?.icon === 'mdi-backup-restore'));
+
+  // Backup side: backup objects plus the hosts and applications of backup services
+  const backup = new Set<string>();
+  for (const o of objects) {
+    if (!isBackup(o)) continue;
+    backup.add(o.key);
+    if (o.service?.parent_key) backup.add(o.service.parent_key);
+    for (const a of appsOf.get(o.key) ?? []) backup.add(a);
+  }
+  const links = edges.flows.filter((f) => f.status !== 'disabled');
+
+  const issues: Issue[] = [];
+  for (const o of objects) {
+    if (!isData(o) || isBackup(o)) continue;
+    // Applications: only when none of their services is checked on its own
+    const services = o.type === 'application' ? o.application?.service_keys ?? [] : [];
+    if (services.some((k) => { const s = byKey.get(k); return s && isData(s); })) continue;
+    const side = new Set<string>([o.key, ...(appsOf.get(o.key) ?? []), ...services]);
+    for (const k of [...side]) {
+      const host = byKey.get(k)?.service?.parent_key;
+      if (host) side.add(host);
+    }
+    if ([...side].some((k) => byKey.get(k)?.no_backup)) continue;
+    const covered = links.some((f) => (side.has(f.source) && backup.has(f.target)) || (side.has(f.target) && backup.has(f.source)));
+    if (covered) continue;
+    issues.push({
+      id: `backup:${o.key}`, rule: 'backup', severity: 'info', keys: [o.key],
+      text: '{name} holds data but has no connection to a backup on this canvas. Draw one (e.g. from the backup service), or mark it if it needs no backup.',
+      params: { name: o.name },
+      fix: { label: 'No backup needed', action: { type: 'mark', key: o.key, mark: 'no-backup' } },
+    });
   }
   return issues;
 }

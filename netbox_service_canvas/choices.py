@@ -93,6 +93,21 @@ class ConnectionKindChoices(ChoiceSet):
     )
 
 
+class ApplicationCriticalityChoices(ChoiceSet):
+    """
+    How much an outage of the application hurts. Weights the SPOF ranking and sorts the failure report.
+    """
+    CRITICALITY_HIGH = 'high'
+    CRITICALITY_MEDIUM = 'medium'
+    CRITICALITY_LOW = 'low'
+
+    CHOICES = [
+        (CRITICALITY_HIGH, _('High'), 'red'),
+        (CRITICALITY_MEDIUM, _('Medium'), 'orange'),
+        (CRITICALITY_LOW, _('Low'), 'gray'),
+    ]
+
+
 class ApplicationIconChoices(ChoiceSet):
     """
     Icons for applications on the canvas (Material Design Icons, bundled with NetBox).

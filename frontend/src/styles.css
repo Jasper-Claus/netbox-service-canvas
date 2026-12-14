@@ -918,12 +918,28 @@
 }
 .nsc-root .nsc-node-prefix,
 .nsc-root .nsc-node-vlan {
-  border-top: 3px solid #0d9488;
-  background: color-mix(in srgb, #0d9488 6%, var(--nsc-card));
+  --nsc-net: #0d9488;
+  border-top: 3px solid var(--nsc-net);
+  background: color-mix(in srgb, var(--nsc-net) 6%, var(--nsc-card));
 }
 .nsc-root .nsc-node-prefix .nsc-node-head .mdi,
 .nsc-root .nsc-node-vlan .nsc-node-head .mdi {
-  color: #0d9488;
+  color: var(--nsc-net);
+}
+/* Overlay network (VPN): dashed frame and a badge */
+.nsc-root .nsc-node-overlay {
+  border-style: dashed;
+  border-top-style: dashed;
+}
+.nsc-root .nsc-node-badge {
+  font-size: 0.6rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0.15rem 0.3rem;
+  border-radius: 4px;
+  color: #fff;
+  background: var(--nsc-net, #0d9488);
+  margin-left: 0.25rem;
 }
 .nsc-root .nsc-edge-part-of .react-flow__edge-path {
   stroke: #9c27b0;
@@ -1598,3 +1614,59 @@
 .nsc-root .nsc-edge-segment:hover {
   background: var(--nsc-accent, #0d6efd);
 }
+
+/* Criticality of applications (node panel, SPOF ranking) */
+.nsc-root .nsc-crit {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  color: #fff;
+  background: var(--tblr-secondary, #9aa0ac);
+}
+.nsc-root .nsc-crit-high {
+  background: var(--tblr-red, #d63939);
+}
+.nsc-root .nsc-crit-medium {
+  background: var(--tblr-orange, #f76707);
+}
+
+/* Revision comparison (Analysis → Compare) */
+.nsc-root .nsc-diff-added { color: #2fb344; }
+.nsc-root .nsc-diff-removed { color: #d63939; }
+.nsc-root .nsc-diff-changed { color: #f59f00; }
+.nsc-root .nsc-compare-list li { margin-bottom: 0.2rem; }
+.nsc-root .nsc-compare-list li .btn-link,
+.nsc-root .nsc-compare-list li span:not(.text-muted) { color: var(--tblr-body-color, inherit); }
+.nsc-root .nsc-compare-legend { display: flex; gap: 0.75rem; }
+.nsc-root .nsc-diff-node-added { box-shadow: 0 0 0 3px #2fb344; }
+.nsc-root .nsc-diff-node-changed { box-shadow: 0 0 0 3px #f59f00; }
+.nsc-root .nsc-diff-badge {
+  position: absolute;
+  top: -0.7rem;
+  right: 0.4rem;
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  background: var(--nsc-card);
+  border: 1px solid currentColor;
+}
+.nsc-root .nsc-ghost {
+  width: 220px;
+  min-height: 56px;
+  padding: 0.4rem 0.6rem;
+  border: 2px dashed #d63939;
+  border-radius: 6px;
+  color: #d63939;
+  background: color-mix(in srgb, #d63939 6%, transparent);
+  opacity: 0.8;
+  pointer-events: none;
+  display: flex;
+  gap: 0.35rem;
+  align-items: flex-start;
+}
+.nsc-root .nsc-ghost .nsc-node-type { margin-left: auto; }
+.nsc-root .nsc-edge-diff-added .react-flow__edge-path { filter: drop-shadow(0 0 3px #2fb344); stroke-width: 3 !important; }
+.nsc-root .nsc-edge-diff-changed .react-flow__edge-path { filter: drop-shadow(0 0 3px #f59f00); stroke-width: 3 !important; }

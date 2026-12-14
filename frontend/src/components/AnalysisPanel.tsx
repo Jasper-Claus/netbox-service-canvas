@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { rankSpof, type Impact } from '../graph';
 import { t } from '../i18n';
+import { APPLICATION_CRITICALITIES } from '../choices';
 import { affectedUrls, impactCsv, impactMarkdown, impactRows, type ReportRole } from '../report';
 import type { GraphEdges, ObjectDescriptor } from '../types';
 import { downloadDataUrl, safeHref, slugify } from '../util';
 import { nodeIcon } from './ObjectNode';
 
-export type AnalysisTab = 'impact' | 'spof' | 'check';
+export type AnalysisTab = 'impact' | 'spof' | 'check' | 'compare';
 
 interface Props {
   tab: AnalysisTab;
@@ -23,6 +24,8 @@ interface Props {
   onClose: () => void;
   /** Content of the data check tab (rendered by the caller). */
   checkContent?: ReactNode;
+  /** Revision comparison (tab "Compare"). */
+  compareContent?: ReactNode;
   checkCount?: number;
 }
 
@@ -53,8 +56,10 @@ export function AnalysisPanel(p: Props) {
   const rows = useMemo(() => (p.impact ? impactRows(p.impact, p.describe) : []), [p.impact, p.describe]);
   const urls = useMemo(() => affectedUrls(rows), [rows]);
   const spof = useMemo(
-    () => (p.tab === 'spof' ? rankSpof(p.objectKeys, p.edges, 15) : []),
-    [p.tab, p.objectKeys, p.edges],
+    () => (p.tab === 'spof'
+      ? rankSpof(p.objectKeys, p.edges, 15, (key) => p.describe(key)?.application?.criticality)
+      : []),
+    [p.tab, p.objectKeys, p.edges, p.describe],
   );
   const name = (key: string) => p.describe(key)?.name ?? key;
 
@@ -63,6 +68,7 @@ export function AnalysisPanel(p: Props) {
     canvas: t('Canvas: {name}', { name: p.canvasName }),
     roleLabel,
     urlsHeading: t('Affected web addresses'),
+    criticalityLabel: (v) => t(APPLICATION_CRITICALITIES.find(([value]) => value === v)?.[1] ?? v),
   });
   const fileBase = `${slugify(p.canvasName)}-impact`;
 
@@ -93,6 +99,12 @@ export function AnalysisPanel(p: Props) {
           <i className="mdi mdi-clipboard-check-outline" /> {t('Data check')}
           {!!p.checkCount && <span className="badge text-bg-warning ms-1">{p.checkCount}</span>}
         </button>
+        {p.compareContent && (
+          <button type="button" className={p.tab === 'compare' ? 'active' : ''} onClick={() => p.onTab('compare')}
+            title={t('Compare revisions')}>
+            <i className="mdi mdi-compare-horizontal" /> {t('Compare')}
+          </button>
+        )}
       </div>
       <div className="nsc-panel-body">
         {p.tab === 'impact' && (
@@ -181,7 +193,8 @@ export function AnalysisPanel(p: Props) {
         {p.tab === 'spof' && (
           <>
             <p className="small text-muted">
-              {t('Single points of failure: each object on the canvas fails on its own; the list shows which failure affects the most other objects.')}
+              {t('Single points of failure: each object on the canvas fails on its own; the list shows which failure affects the most other objects.')}{' '}
+              {t('Applications count by their criticality (high 5, medium 2).')}
             </p>
             {!spof.length && <p className="small text-muted">{t('No object affects any other object.')}</p>}
             <ol className="nsc-spof-list small ps-3">
@@ -205,6 +218,11 @@ export function AnalysisPanel(p: Props) {
                       <span style={{ width: `${(100 * s.unreachable) / max}%`, background: ROLE_COLORS.unreachable }} />
                       <em>{s.total}</em>
                     </div>
+                    {s.critical > 0 && (
+                      <span className="nsc-crit nsc-crit-high" title={t('Affected applications of high criticality')}>
+                        {t('{count} critical', { count: s.critical })}
+                      </span>
+                    )}
                   </li>
                 );
               })}
@@ -213,6 +231,7 @@ export function AnalysisPanel(p: Props) {
         )}
 
         {p.tab === 'check' && p.checkContent}
+        {p.tab === 'compare' && p.compareContent}
       </div>
     </aside>
   );

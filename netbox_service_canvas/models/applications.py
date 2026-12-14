@@ -4,7 +4,7 @@ from django.utils.translation import gettext_lazy as _
 
 from netbox.models import PrimaryModel
 
-from ..choices import ApplicationIconChoices, ApplicationStatusChoices
+from ..choices import ApplicationCriticalityChoices, ApplicationIconChoices, ApplicationStatusChoices
 
 __all__ = (
     'Application',
@@ -27,6 +27,13 @@ class Application(PrimaryModel):
         max_length=50,
         choices=ApplicationStatusChoices,
         default=ApplicationStatusChoices.STATUS_ACTIVE,
+    )
+    criticality = models.CharField(
+        verbose_name=_('criticality'),
+        max_length=20,
+        choices=ApplicationCriticalityChoices,
+        blank=True,
+        help_text=_('How much an outage hurts; weights the SPOF ranking of the impact analysis'),
     )
     version = models.CharField(
         verbose_name=_('version'),
@@ -53,7 +60,7 @@ class Application(PrimaryModel):
         verbose_name=_('services'),
     )
 
-    clone_fields = ('status', 'version', 'icon')
+    clone_fields = ('status', 'criticality', 'version', 'icon')
 
     class Meta:
         ordering = ('name',)
@@ -68,3 +75,6 @@ class Application(PrimaryModel):
 
     def get_status_color(self):
         return ApplicationStatusChoices.colors.get(self.status)
+
+    def get_criticality_color(self):
+        return ApplicationCriticalityChoices.colors.get(self.criticality)
