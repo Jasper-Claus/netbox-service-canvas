@@ -590,4 +590,8 @@ export const DE: Record<string, string> = {
   "hops": "Hops",
   "line": "Linie",
   "collapsed": "eingeklappt",
+  "Show or recolour these lines": "Diese Linien anzeigen oder umfärben",
+  "Show on the canvas": "Auf der Canvas zeigen",
+  "Line colours": "Linienfarben",
+  "{count} lines": "{count} Linien",
 };

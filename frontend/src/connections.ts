@@ -11,6 +11,8 @@ export interface FlowFilter {
   protocol?: string;
   status?: string;
   kind?: string;
+  /** Line colour on this canvas (rrggbb, '' = status colour); unset = any. Needs colorOf. */
+  color?: string;
 }
 
 const norm = (s: string | null | undefined) => (s ?? '').toLocaleLowerCase().trim();
@@ -18,10 +20,12 @@ const norm = (s: string | null | undefined) => (s ?? '').toLocaleLowerCase().tri
 /** Connections matching every set field of the filter (empty fields match everything). */
 export function filterFlows(
   flows: Flow[], filter: FlowFilter, describe: (key: string) => ObjectDescriptor | null,
+  colorOf?: (flowId: number) => string,
 ): Flow[] {
   const words = norm(filter.text).split(/\s+/).filter(Boolean);
   return flows.filter((f) => {
     if (filter.protocol && f.protocol !== filter.protocol) return false;
+    if (filter.color !== undefined && colorOf && colorOf(f.id) !== filter.color) return false;
     if (filter.status && f.status !== filter.status) return false;
     if (filter.kind && (f.kind ?? 'uses') !== filter.kind) return false;
     if (!words.length) return true;

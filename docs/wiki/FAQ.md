@@ -60,6 +60,12 @@ Tailscale, WireGuard and ZeroTier run over the home network, so they are no seco
 Tailscale usually `100.64.0.0/10`) the NetBox tag with the slug `overlay` (*Customization → Tags*, then edit the
 prefix) and reload the canvas. See [[Impact Analysis]], *Overlay networks (VPN)*.
 
+### How do I make all HTTP lines blue?
+
+Click *HTTP* in the colour legend below the canvas (or *Line colours* if HTTP has no colour yet) and pick blue: every
+HTTP line of the canvas changes. *Show* lists those lines in the connection list. See
+[Editor guide](Editor-Guide), *Colour legend*.
+
 ### Can I undo a change?
 Yes: **Undo** / **Redo** in the toolbar (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) step back through layout changes in the
 editor. For an older state, save **revisions** (toolbar or the Revisions panel on the canvas page) and restore one.
