@@ -464,8 +464,12 @@ class CanvasViewSet(NetBoxModelViewSet):
             raise ValidationError({'object': _('The object is not on this canvas.')})
         try:
             descriptor = marks.mark_object(request.user, data['object'], data['mark'])
-        except marks.MarkError as e:
-            raise ValidationError({'object': str(e)})
+        except marks.MarkError:
+            # Fixed text: the exception message is not passed on (no internal details in API errors)
+            raise ValidationError({'object': _(
+                'This object cannot get this mark, or the plugin setting with its tag (overlay_tags / no_backup_tags) '
+                'is empty.'
+            )})
         except DjangoPermissionDenied:
             raise PermissionDenied()
         return Response({'object': descriptor})
