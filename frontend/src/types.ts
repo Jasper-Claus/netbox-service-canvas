@@ -56,6 +56,8 @@ export interface NetworkInfo {
   vlan_key: string | null;
   /** VLANs only: the VLAN ID. */
   vid: number | null;
+  /** Overlay network (VPN such as Tailscale): tagged with a plugin `overlay_tags` slug. Older backends omit it. */
+  overlay?: boolean;
 }
 
 /** Compact description of a NetBox object, as returned by the plugin's graph endpoint. */
@@ -199,6 +201,8 @@ export interface MemberOf {
   id: string;
   source: string; // device, VM or prefix key
   target: string; // prefix or VLAN key
+  /** The target is an overlay network (VPN): it runs over the member's other networks. */
+  overlay?: boolean;
 }
 
 /** A host device or VM and its virtualization cluster (VMs pinned to a host on the canvas are linked to the host). */

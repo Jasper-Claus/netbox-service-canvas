@@ -348,6 +348,9 @@ export function NodePanel({
               {desc.ip?.vrf && (<><dt>VRF</dt><dd>{desc.ip.vrf}</dd></>)}
               {desc.network?.vid != null && (<><dt>VID</dt><dd>{desc.network.vid}</dd></>)}
               {desc.network?.vrf && (<><dt>VRF</dt><dd>{desc.network.vrf}</dd></>)}
+              {desc.network?.overlay && (
+                <><dt>{t('Overlay')}</dt><dd title={t('Runs over the other networks of its members: no redundant path in the impact analysis')}>{t('VPN, runs over the other networks')}</dd></>
+              )}
               {desc.primary_ip && (<><dt>IP</dt><dd className="font-monospace">{desc.primary_ip}</dd></>)}
               {desc.subtitle && !desc.service && !desc.application && (<><dt>Info</dt><dd>{desc.subtitle}</dd></>)}
             </dl>

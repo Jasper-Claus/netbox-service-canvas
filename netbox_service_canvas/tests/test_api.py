@@ -1098,6 +1098,18 @@ class NetworkGraphAPITest(APITestCase):
             (self.device, self.kvlan), (self.vm, self.kvlan), (self.k24, self.kvlan),
         })
 
+    def test_overlay_network(self):
+        self.grant_view()
+        tailnet = Prefix.objects.create(prefix='100.64.0.0/10', status=PrefixStatusChoices.STATUS_CONTAINER)
+        tailnet.tags.add(Tag.objects.create(name='Overlay', slug='overlay'))
+        IPAddress.objects.create(address='100.100.1.10/32', assigned_object=self.iface)
+        ktail = f'ipam.prefix:{tailnet.pk}'
+        data = self.get(self.canvas_with(self.o['device1'], self.p24, tailnet), 'graph')
+        self.assertTrue(data['objects'][ktail]['network']['overlay'])
+        self.assertFalse(data['objects'][self.k24]['network']['overlay'])
+        overlay = {(e['source'], e['target']): e.get('overlay', False) for e in data['edges']['member_of']}
+        self.assertEqual(overlay, {(self.device, self.k24): False, (self.device, ktail): True})
+
     def test_no_member_of_without_networks(self):
         self.grant_view()
         data = self.get(self.canvas_with(self.o['device1'], self.o['vm1']), 'graph')

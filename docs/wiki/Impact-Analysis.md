@@ -86,6 +86,14 @@ the switch has other cables.
 failed is marked as unreachable, and so is everything running on it. A prefix fails together with its VLAN. A failing
 member never affects the network. Connections that have the network as a hop break as described above.
 
+**Overlay networks (VPN).** Tailscale, WireGuard, ZeroTier and similar VPNs run *over* another network: if a server's
+home network fails, its tailnet address is gone too. Give the VPN's prefix (e.g. `100.64.0.0/10`) or VLAN the NetBox
+tag `overlay` (slug; more slugs via the plugin setting `overlay_tags`). An overlay then does not count as a second path:
+
+- A server in the home network and the tailnet is unreachable once the home network fails.
+- If the overlay itself fails, that server stays reachable through the home network; members that are *only* in the
+  overlay (a laptop on the road) are unreachable, and connections with the overlay as a hop break.
+
 **Redundancy groups.** Give connections from the same source the same *Redundancy group* (connection panel), for
 example a voice gateway's lines to its primary and backup call agents. The source is then only affected when every
 connection of the group is broken; a disabled connection counts as broken. For *Proxy* connections the group works

@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Overlay networks (VPN) in the impact analysis:** tag a prefix or VLAN with `overlay` (plugin setting
+  `overlay_tags`) to mark it as a VPN such as Tailscale, WireGuard or ZeroTier. An overlay runs over the other networks
+  of a device and no longer counts as a redundant path: if the home network fails, a server in both the home network
+  and the tailnet is unreachable. If the overlay fails, only members in nothing but the overlay and connections through
+  it are affected. The node panel shows overlay networks.
+
 ## [0.9.0] – 2026-12-07
 
 A tidier auto layout, connections and cables edited right on the canvas, and virtualization clusters (VM → host →

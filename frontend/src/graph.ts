@@ -821,7 +821,8 @@ export interface Impact {
  *      is everything running on it. Example: a switch fails, the servers only cabled to it become unreachable.
  *   5. Networks: a prefix fails together with its VLAN. A device/VM whose networks (on the canvas) have all failed is
  *      unreachable. A failing member never affects the network; connections passing through a failed network (hop)
- *      break as in 2.
+ *      break as in 2. Overlay networks (VPN such as Tailscale) run over the member's other networks and are no
+ *      redundant path: only members in nothing but overlays depend on them.
  *   6. DNS records: unreachable once all IP addresses they resolve to (on the canvas) have failed or are unreachable.
  *   7. Clusters: all VMs of a failed cluster fail. The cluster's hosts on the canvas are a redundancy group for its VMs
  *      that are not pinned to a host: they fail with the cluster once all hosts have failed, are unreachable once all
@@ -913,10 +914,17 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
     cablePeers.get(c.target)!.add(c.source);
   }
   const networksOf = new Map<string, Set<string>>();
+  // Overlay networks (VPN such as Tailscale) of each member: they run over its other networks
+  const overlaysOf = new Map<string, Set<string>>();
   for (const m of edges.member_of ?? []) {
     if (isNetworkKey(m.source)) continue;
-    if (!networksOf.has(m.source)) networksOf.set(m.source, new Set());
-    networksOf.get(m.source)!.add(m.target);
+    const target = m.overlay ? overlaysOf : networksOf;
+    if (!target.has(m.source)) target.set(m.source, new Set());
+    target.get(m.source)!.add(m.target);
+  }
+  // Members only in overlays: the overlays are their only networks on the canvas
+  for (const [member, overlays] of overlaysOf) {
+    if (!networksOf.has(member)) networksOf.set(member, overlays);
   }
   const indirect = new Set<string>();
   const unreachable = new Set<string>();

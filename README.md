@@ -154,6 +154,7 @@ PLUGINS_CONFIG = {
         "edge_line_style": "curved",   # default line shape: "curved", "straight" or "step"
         "top_level_menu": True,        # False: list the items under NetBox's shared "Plugins" menu
         "role_icons": {},              # icons for device roles, e.g. {"core-switch": "mdi-switch"}
+        "overlay_tags": ["overlay"],   # tag slugs that mark a prefix/VLAN as VPN overlay (Tailscale, WireGuard, …)
     },
 }
 ```
