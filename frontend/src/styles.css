@@ -1670,3 +1670,52 @@
 .nsc-root .nsc-ghost .nsc-node-type { margin-left: auto; }
 .nsc-root .nsc-edge-diff-added .react-flow__edge-path { filter: drop-shadow(0 0 3px #2fb344); stroke-width: 3 !important; }
 .nsc-root .nsc-edge-diff-changed .react-flow__edge-path { filter: drop-shadow(0 0 3px #f59f00); stroke-width: 3 !important; }
+
+/* Line colour legend (bar below the canvas) */
+.nsc-root .nsc-line-legend {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+.nsc-root .nsc-legend-chip {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  white-space: nowrap;
+}
+.nsc-root .nsc-legend-chip:hover {
+  color: var(--tblr-primary, #00857d);
+}
+.nsc-root .nsc-legend-net {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 2px;
+  vertical-align: middle;
+  border: 2px solid;
+  border-radius: 3px;
+}
+.nsc-root .nsc-legend-net.overlay {
+  border-style: dashed;
+}
+.nsc-root .nsc-line-legend-box {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  z-index: 20;
+  width: 22rem;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+  color: var(--tblr-body-color, inherit);
+}
+.nsc-root .nsc-line-legend-row {
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--nsc-border);
+}
+.nsc-root .nsc-line-legend-row .nsc-color-row {
+  margin-top: 0.25rem;
+}

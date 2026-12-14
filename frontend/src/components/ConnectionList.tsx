@@ -20,6 +20,10 @@ interface Props {
    * ticks, and shows again when that panel closes – one side panel at a time, so the canvas keeps its room.
    */
   hidden?: boolean;
+  /** Filter to start with (line colour legend: one protocol and colour). */
+  initialFilter?: FlowFilter;
+  /** Line colour of a connection on this canvas, for the colour filter. */
+  colorOf?: (flowId: number) => string;
 }
 
 const EMPTY_CHANGE: Record<(typeof BULK_FIELDS)[number], string> = { status: '', protocol: '', kind: '', redundancy_group: '' };
@@ -28,15 +32,17 @@ const EMPTY_CHANGE: Record<(typeof BULK_FIELDS)[number], string> = { status: '',
  * All connections of the canvas in one list: search and filter, click to show one on the canvas, tick several to
  * change status, protocol, kind, redundancy group or line colour at once, or to delete them.
  */
-export function ConnectionList({ flows, describe, selectedFlowId, onSelect, onClose, onChanged, hidden }: Props) {
+export function ConnectionList({ flows, describe, selectedFlowId, onSelect, onClose, onChanged, hidden, initialFilter, colorOf }: Props) {
   const { api, perms, readOnly, notify, protocols, edgesEditable, setEdgeStyle } = useEditor();
-  const [filter, setFilter] = useState<FlowFilter>({});
+  const [filter, setFilter] = useState<FlowFilter>(initialFilter ?? {});
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const [change, setChange] = useState(EMPTY_CHANGE);
   const [clearGroup, setClearGroup] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const shown = useMemo(() => sortFlows(filterFlows(flows, filter, describe), describe), [flows, filter, describe]);
+  const shown = useMemo(
+    () => sortFlows(filterFlows(flows, filter, describe, colorOf), describe), [flows, filter, describe, colorOf],
+  );
   const tickedShown = shown.filter((f) => ticked.has(f.id));
   const allTicked = shown.length > 0 && tickedShown.length === shown.length;
   const canChange = !readOnly && perms.change_connection;
@@ -109,6 +115,16 @@ export function ConnectionList({ flows, describe, selectedFlowId, onSelect, onCl
           value={filter.text ?? ''}
           onChange={(e) => setFilter((f) => ({ ...f, text: e.target.value }))}
         />
+        {filter.color !== undefined && (
+          <div className="small mb-1">
+            <span className="badge bg-secondary-lt">
+              <span className="nsc-legend-line" style={filter.color ? { borderTopColor: `#${filter.color}` } : undefined} />
+              {filter.color ? `#${filter.color}` : t('Status colour')}
+              <button type="button" className="btn-close btn-close-sm ms-1" aria-label={t('remove')}
+                onClick={() => setFilter((f) => ({ ...f, color: undefined }))} />
+            </span>
+          </div>
+        )}
         <div className="nsc-conn-filters mb-2">
           <select className="form-select form-select-sm" value={filter.protocol ?? ''} aria-label={t('Protocol')}
             onChange={(e) => setFilter((f) => ({ ...f, protocol: e.target.value || undefined }))}>

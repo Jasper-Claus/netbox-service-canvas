@@ -268,6 +268,10 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   draw.io, without stairs or tiny jogs), and pick a
   colour per line and canvas. Every box has six attachment points; click one to fix a line end there. Lines can be curved, straight or drawn as steps, start and end at a chosen side, be
   animated, and be numbered as a **message path** that a dot plays through in order.
+- **Colour legend**: the bar below the canvas lists the line colours of the canvas per protocol ("HTTP · 22" in
+  orange) and the coloured networks. Click an entry to list its lines or to recolour all of them at once; *Line
+  colours* shows every protocol. A new connection takes the colour all other lines of its protocol share. The PDF
+  legend shows the line colours too.
 - **Arranging**: resizable nodes, alignment guides while dragging, align and distribute for a selection, and
   **undo/redo** (Ctrl+Z, Ctrl+Shift+Z).
 - **Canvas links**: place one canvas on another. Connections to objects that are only on the linked canvas are drawn

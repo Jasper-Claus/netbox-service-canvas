@@ -85,6 +85,9 @@ import {
 import { applyRoutes, autoLayout, type LayoutDirection } from './layout';
 import { reconnectPatch, type ConnectionEnd } from './connections';
 import { ConnectionList } from './components/ConnectionList';
+import { LineLegend, type LegendNetwork } from './components/LineLegend';
+import { inheritedColor, lineColor, lineGroups } from './lineColors';
+import type { FlowFilter } from './connections';
 import { CablePanel } from './components/CablePanel';
 import { LinkEdge } from './components/LinkEdge';
 import { undoKey, useUndoHistory } from './history';
@@ -227,6 +230,8 @@ function Editor({ config }: { config: EditorConfig }) {
   /** Revision comparison shown on the canvas (Analysis → Compare). */
   const [revisionDiff, setRevisionDiff] = useState<RevisionDiff | null>(null);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
+  // Filter the connection list opens with (from the line colour legend); the number remounts the list to apply it
+  const [listFilter, setListFilter] = useState<{ filter: FlowFilter; n: number }>({ filter: {}, n: 0 });
   const [selectedCableId, setSelectedCableId] = useState<string | null>(null);
   /** Selected "runs on", "part of" or "member of" line: shows its segment handles. */
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
@@ -1119,9 +1124,16 @@ function Editor({ config }: { config: EditorConfig }) {
         ...(showCables && graphEdges.cables?.length
           ? [{ label: t('cable'), color: [124, 138, 160] as [number, number, number] }]
           : []),
+        // Line colours of this canvas ("HTTP (22)" in orange)
+        ...lineGroups(canvasFlows, edgeStylesRef.current).filter((g) => g.color).map((g) => ({
+          label: `${g.label} (${g.flowIds.length})`,
+          color: [0, 2, 4].map((i) => parseInt(g.color.slice(i, i + 2), 16)) as [number, number, number],
+        })),
       ];
       pdf.setFontSize(8);
       for (const item of legend) {
+        // One line: what does not fit is left out
+        if (lx + 9 + pdf.getTextWidth(item.label) > pageW - margin) break;
         pdf.setDrawColor(...item.color);
         pdf.setLineWidth(0.6);
         pdf.setLineDashPattern(item.dash ?? [], 0);
@@ -1138,7 +1150,7 @@ function Editor({ config }: { config: EditorConfig }) {
       editor?.classList.remove('nsc-print-light');
       setBusy(false);
     }
-  }, [config.canvas.name, getNodesBounds, notify]);
+  }, [config.canvas.name, getNodesBounds, notify, canvasFlows, showCables, graphEdges.cables]);
 
   /** Rectangles of nodes in canvas coordinates (groups excluded: they are frames, not things to line up). */
   const rectsOf = useCallback((list: CanvasNode[], byId: Map<string, CanvasNode>): Rect[] => list
@@ -1275,6 +1287,11 @@ function Editor({ config }: { config: EditorConfig }) {
     }));
     void fitView({ nodes: [{ id: key }], maxZoom: 1.2, minZoom: 0.8, duration: 400 });
   }, [fitView, setNodes]);
+
+  const legendNetworks = useMemo<LegendNetwork[]>(() => [...networkColors].flatMap(([key, color]) => {
+    const desc = descriptorFor(key);
+    return desc?.network ? [{ key, color, name: desc.name, overlay: !!desc.network.overlay }] : [];
+  }), [networkColors, descriptorFor]);
 
   const impactName = impactRoots.length
     ? impactRoots.map((k) => descriptorFor(k)?.name ?? k).join(', ')
@@ -1497,6 +1514,9 @@ function Editor({ config }: { config: EditorConfig }) {
           </div>
           {!preview && connectionsOpen && (
             <ConnectionList
+              key={listFilter.n}
+              initialFilter={listFilter.filter}
+              colorOf={(id) => lineColor(edgeStyles, id)}
               flows={canvasFlows}
               describe={descriptorFor}
               selectedFlowId={selectedFlowId}
@@ -1632,6 +1652,20 @@ function Editor({ config }: { config: EditorConfig }) {
           {showCables && !!graphEdges.cables?.length && (
             <span><span className="nsc-legend-line cable" /> {t('cable')}</span>
           )}
+          <LineLegend
+            flows={canvasFlows}
+            styles={edgeStyles}
+            networks={legendNetworks}
+            editable={!preview && layoutEditable && canSaveLayout}
+            onRecolor={(ids, color) => { for (const id of ids) setEdgeStyle(id, { color }); }}
+            onShow={(group) => {
+              setSelectedFlowId(null);
+              setSelectedNodeKey(null);
+              setListFilter((f) => ({ filter: { protocol: group.protocol || undefined, color: group.color }, n: f.n + 1 }));
+              setConnectionsOpen(true);
+            }}
+            onSelectNetwork={focusObject}
+          />
           {impact && (
             <>
               <span><span className="nsc-legend-dot" style={{ background: '#d63939' }} /> {t('fails with it')}</span>
@@ -1660,8 +1694,15 @@ function Editor({ config }: { config: EditorConfig }) {
             onDone={async ({ connectionId, message }) => {
               setPendingConnect(null);
               notify(message, 'success');
-              await refreshGraph();
-              if (connectionId) setSelectedFlowId(connectionId);
+              const g = await refreshGraph();
+              if (connectionId) {
+                setSelectedFlowId(connectionId);
+                // Same colour as the other lines of its protocol, when they all share one
+                const created = g?.edges.flows.find((f) => f.id === connectionId);
+                const color = g && created && !edgeStylesRef.current[String(connectionId)]?.color
+                  ? inheritedColor(g.edges.flows, edgeStylesRef.current, created) : '';
+                if (color && layoutEditable && canSaveLayout) setEdgeStyle(connectionId, { color });
+              }
             }}
           />
         )}

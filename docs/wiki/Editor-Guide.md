@@ -60,6 +60,20 @@ connection instead.
 all its "member of" lines take it, for example green for the home network and purple for Tailscale. The colour is
 saved with the layout of this canvas. Networks tagged `overlay` (VPN) show a *VPN* badge and dashed lines.
 
+**Colour legend:** the bar below the canvas shows the line colours in use, per protocol, with the number of lines
+(for example *HTTP 22* in orange), and the coloured networks.
+
+- Click a line entry to open its box: **Show** opens the connection list filtered to these lines, so you can go
+  through them one by one; a colour swatch recolours **all** of them at once (HTTP orange → blue); *Status colour*
+  takes the colour away again.
+- **Line colours** opens the same box for every protocol, also those still in the status colour, so you can give
+  a protocol its first colour.
+- Click a network entry to jump to the network on the canvas.
+- A new connection gets the colour that every other line of its protocol on this canvas has.
+
+The colours are the normal per-line colours of the canvas: they are saved with the layout, show in PNG, SVG,
+draw.io, Excalidraw and the YAML export, and the PDF legend lists them.
+
 **IP addresses and circuits** are connection endpoints like hosts and services. An IP address runs on the device or
 VM whose interface it is configured on (a "runs on" line when both are on the canvas, and it fails with it in the
 impact analysis), and is linked to the most specific prefix on the canvas. For a load balancer, draw a **Proxy**

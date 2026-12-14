@@ -5,6 +5,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] – 2026-12-14
+
+A legend for the colours on the canvas.
+
+**Upgrade:** no migration, no new settings.
+
+### Added
+- **Colour legend** in the bar below the canvas: line colours per protocol with the number of lines ("HTTP 22" in
+  orange) and the coloured networks. An entry shows its lines (connection list filtered to them) or recolours all of
+  them at once; *Line colours* covers every protocol, also those still in the status colour. Network entries jump to
+  the network.
+- New connections take the colour every other line of their protocol on the canvas shares.
+- The connection list can filter by line colour; the PDF legend lists the line colours.
+
 ## [0.11.0] – 2026-12-14
 
 Networks you can tell apart, applications that matter more than others, a data check that asks for backups, and a
@@ -353,7 +367,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.8.0...v0.9.0

@@ -267,6 +267,10 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   Linienende dort fest. Linien können gebogen, gerade oder rechtwinklig sein, an einer
   gewählten Seite beginnen und enden, animiert werden und als **Nachrichtenweg** nummeriert werden, den ein Punkt
   der Reihe nach abläuft.
+- **Farblegende**: Die Leiste unter der Canvas zeigt die Linienfarben der Canvas pro Protokoll („HTTP · 22“ in
+  Orange) und die eingefärbten Netze. Ein Klick auf einen Eintrag listet seine Linien auf oder färbt alle auf einmal
+  um; *Linienfarben* zeigt jedes Protokoll. Eine neue Verbindung bekommt die Farbe, die alle anderen Linien ihres
+  Protokolls haben. Auch die PDF-Legende zeigt die Linienfarben.
 - **Anordnen**: Knoten in der Größe ändern, Hilfslinien beim Ziehen, Ausrichten und Verteilen einer Auswahl sowie
   **Rückgängig/Wiederholen** (Strg+Z, Strg+Umschalt+Z).
 - **Canvas-Verknüpfungen**: eine Canvas auf eine andere legen. Verbindungen zu Objekten, die nur auf der verknüpften
