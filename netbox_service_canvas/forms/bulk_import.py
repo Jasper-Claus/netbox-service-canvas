@@ -14,6 +14,7 @@ from utilities.forms.fields import (
 from virtualization.models import Cluster
 
 from ..choices import (
+    ApplicationCriticalityChoices,
     ApplicationIconChoices,
     ApplicationStatusChoices,
     ConnectionDirectionChoices,
@@ -136,6 +137,12 @@ class ApplicationImportForm(PrimaryModelImportForm):
         required=False,
         help_text=_('active (default), planned, staging, decommissioning or offline'),
     )
+    criticality = CSVChoiceField(
+        label=_('Criticality'),
+        choices=ApplicationCriticalityChoices,
+        required=False,
+        help_text=_('high, medium or low'),
+    )
     icon = CSVChoiceField(
         label=_('Icon'),
         choices=ApplicationIconChoices,
@@ -153,7 +160,8 @@ class ApplicationImportForm(PrimaryModelImportForm):
     class Meta:
         model = Application
         fields = (
-            'name', 'status', 'version', 'icon', 'web_url', 'services', 'description', 'owner', 'comments', 'tags',
+            'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'description', 'owner',
+            'comments', 'tags',
         )
 
     def clean_status(self):

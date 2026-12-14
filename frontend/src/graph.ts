@@ -38,6 +38,10 @@ export type ObjectNodeData = {
   dbId: number | null;
   desc: ObjectDescriptor | null;
   focused?: boolean;
+  /** Networks: colour (rrggbb) of the node and its "member of" lines on this canvas; empty = default. */
+  color?: string;
+  /** Display only: the object was added or changed since the revision being compared. */
+  diff?: 'added' | 'changed';
 };
 
 export type GroupNodeData = {
@@ -353,7 +357,7 @@ export function buildNodes(graph: GraphResponse, grid: number): CanvasNode[] {
       parentId: n.group ? groupNodeId(groupKeyForDb(n.group)) : undefined,
       // Resized nodes keep their size; others size to their content (NODE_WIDTH wide)
       ...(n.width && n.height ? { width: n.width, height: n.height, style: { width: n.width, height: n.height } } : {}),
-      data: { kind: 'object', key, dbId: n.id, desc: graph.objects[key] ?? null },
+      data: { kind: 'object', key, dbId: n.id, desc: graph.objects[key] ?? null, color: n.color || '' },
     };
   });
   const notes: NoteNode[] = (graph.notes ?? []).map((n) => ({
@@ -445,14 +449,19 @@ export function partOfEdge(p: PartOf): CanvasEdge {
   };
 }
 
-export function memberOfEdge(m: MemberOf): CanvasEdge {
+export function memberOfEdge(m: MemberOf, color?: string): CanvasEdge {
   return {
     id: m.id,
     source: m.source,
     target: m.target,
     type: 'straight',
-    className: 'nsc-edge-member-of',
-    style: { strokeWidth: 1.5 },
+    className: `nsc-edge-member-of${m.overlay ? ' nsc-edge-overlay' : ''}`,
+    // The network's colour on this canvas; overlays (VPN) are dashed
+    style: {
+      strokeWidth: 1.5,
+      ...(color ? { stroke: `#${color}` } : {}),
+      ...(m.overlay ? { strokeDasharray: '5 4' } : {}),
+    },
     selectable: true,
     focusable: false,
     deletable: false,
@@ -540,6 +549,8 @@ export function buildEdges(
   present: Set<string>,
   options: { showRunsOn: boolean; showCables?: boolean } = { showRunsOn: true },
   styles: EdgeStyles = {},
+  /** Colours of network nodes on this canvas (key -> rrggbb), used for their "member of" lines. */
+  networkColors: Map<string, string> = new Map(),
 ): CanvasEdge[] {
   const result: CanvasEdge[] = [];
   if (options.showCables ?? true) {
@@ -555,7 +566,7 @@ export function buildEdges(
       if (present.has(p.source) && present.has(p.target)) result.push(withRoute(partOfEdge(p), styles[p.id]));
     }
     for (const m of edges.member_of ?? []) {
-      if (present.has(m.source) && present.has(m.target)) result.push(withRoute(memberOfEdge(m), styles[m.id]));
+      if (present.has(m.source) && present.has(m.target)) result.push(withRoute(memberOfEdge(m, networkColors.get(m.target)), styles[m.id]));
     }
     for (const c of edges.in_cluster ?? []) {
       if (present.has(c.source) && present.has(c.target)) result.push(withRoute(inClusterEdge(c), styles[c.id]));
@@ -619,6 +630,7 @@ export function snapshotFromNodes(nodes: CanvasNode[], grid: number): Snapshot {
       width: n.width ? snap(n.width, grid) : null,
       height: n.height ? snap(n.height, grid) : null,
       groupKey: n.parentId ? (groupKeyById.get(n.parentId) ?? null) : null,
+      color: n.data.color || '',
     };
   }
   return snapshot;
@@ -635,7 +647,8 @@ function sameNote(a: SnapNote, b: SnapNote): boolean {
 }
 
 function sameNode(a: SnapNode, b: SnapNode): boolean {
-  return a.x === b.x && a.y === b.y && a.groupKey === b.groupKey && a.width === b.width && a.height === b.height;
+  return a.x === b.x && a.y === b.y && a.groupKey === b.groupKey && a.width === b.width && a.height === b.height
+    && (a.color || '') === (b.color || '');
 }
 
 /**
@@ -684,6 +697,7 @@ export function diffLayout(saved: Snapshot, current: Snapshot): LayoutPayload | 
       item.width = n.width;
       item.height = n.height;
     }
+    if ((n.color || '') !== (before?.color || '')) item.color = n.color || '';
     if (n.dbId !== null) {
       item.id = n.dbId;
     } else {
@@ -1072,20 +1086,45 @@ export interface SpofEntry {
   indirect: number;
   unreachable: number;
   total: number;
+  /** Sum of the weights of the affected objects (applications weighted by their criticality); ranks the list. */
+  score: number;
+  /** Affected applications of high criticality. */
+  critical: number;
 }
+
+/** Weight of an affected application by its criticality; everything else counts 1. */
+export const CRITICALITY_WEIGHTS: Record<string, number> = { high: 5, medium: 2, low: 1 };
 
 /**
  * Single points of failure: fail every candidate on its own and rank by how many objects are affected.
  * Weighting: direct and indirect failures count fully, unreachable objects too (they are out of service).
+ * Applications count by their criticality (`criticalityOf`), so a failure taking down a critical application ranks
+ * above one that only affects unimportant ones.
  */
-export function rankSpof(candidates: string[], edges: GraphEdges, limit = 10): SpofEntry[] {
+export function rankSpof(
+  candidates: string[],
+  edges: GraphEdges,
+  limit = 10,
+  criticalityOf: (key: string) => string | undefined = () => undefined,
+): SpofEntry[] {
   const out: SpofEntry[] = [];
   for (const key of candidates) {
     const imp = computeImpact(key, edges);
     const total = impactSize(imp);
     if (total === 0) continue;
-    out.push({ key, direct: imp.direct.size, indirect: imp.indirect.size, unreachable: imp.unreachable.size, total });
+    let score = 0;
+    let critical = 0;
+    for (const set of [imp.direct, imp.indirect, imp.unreachable]) {
+      for (const k of set) {
+        const crit = criticalityOf(k);
+        score += CRITICALITY_WEIGHTS[crit ?? ''] ?? 1;
+        if (crit === 'high') critical += 1;
+      }
+    }
+    out.push({
+      key, direct: imp.direct.size, indirect: imp.indirect.size, unreachable: imp.unreachable.size, total, score, critical,
+    });
   }
-  out.sort((a, b) => b.total - a.total || b.direct - a.direct || a.key.localeCompare(b.key));
+  out.sort((a, b) => b.score - a.score || b.total - a.total || b.direct - a.direct || a.key.localeCompare(b.key));
   return out.slice(0, limit);
 }

@@ -12,9 +12,14 @@ export interface ReportRow {
   webUrl: string;
   status: string;
   netboxUrl: string;
+  /** Applications: high, medium, low or empty. */
+  criticality: string;
 }
 
 const ROLE_ORDER: ReportRole[] = ['failed', 'direct', 'indirect', 'unreachable', 'degraded'];
+/** Within an impact role, critical applications come first. */
+const CRITICALITY_ORDER: Record<string, number> = { high: 0, medium: 1, low: 2 };
+const critRank = (r: ReportRow) => CRITICALITY_ORDER[r.criticality] ?? 3;
 
 /** Flat, sorted list of everything a failure scenario touches. */
 export function impactRows(impact: Impact, describe: (key: string) => ObjectDescriptor | null): ReportRow[] {
@@ -37,10 +42,12 @@ export function impactRows(impact: Impact, describe: (key: string) => ObjectDesc
         webUrl: d?.application?.web_url ?? '',
         status: d?.status?.label ?? '',
         netboxUrl: d?.url ?? '',
+        criticality: d?.application?.criticality ?? '',
       });
     }
   }
   rows.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)
+    || critRank(a) - critRank(b)
     || a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
   return rows;
 }
@@ -57,8 +64,9 @@ function csvCell(value: string): string {
 }
 
 export function impactCsv(rows: ReportRow[], roleLabel: (role: ReportRole) => string): string {
-  const head = ['impact', 'type', 'name', 'web_url', 'status', 'netbox_url'];
-  const lines = rows.map((r) => [roleLabel(r.role), r.type, r.name, r.webUrl, r.status, r.netboxUrl].map(csvCell).join(','));
+  const head = ['impact', 'type', 'name', 'criticality', 'web_url', 'status', 'netbox_url'];
+  const lines = rows.map((r) => [roleLabel(r.role), r.type, r.name, r.criticality, r.webUrl, r.status, r.netboxUrl]
+    .map(csvCell).join(','));
   return `${[head.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
@@ -68,7 +76,11 @@ function mdEscape(value: string): string {
 
 export function impactMarkdown(
   rows: ReportRow[],
-  opts: { title: string; canvas: string; roleLabel: (role: ReportRole) => string; urlsHeading: string },
+  opts: {
+    title: string; canvas: string; roleLabel: (role: ReportRole) => string; urlsHeading: string;
+    /** Label of a criticality value ("high" → "High"); without it the raw value is shown. */
+    criticalityLabel?: (value: string) => string;
+  },
 ): string {
   const out: string[] = [`# ${mdEscape(opts.title)}`, '', `${mdEscape(opts.canvas)}`, ''];
   for (const role of ROLE_ORDER) {
@@ -77,7 +89,8 @@ export function impactMarkdown(
     out.push(`## ${opts.roleLabel(role)} (${group.length})`, '');
     for (const r of group) {
       const url = r.webUrl ? ` – ${mdEscape(r.webUrl)}` : '';
-      out.push(`- **${mdEscape(r.name)}** (${r.type})${url}`);
+      const crit = r.criticality ? ` – ${mdEscape(opts.criticalityLabel?.(r.criticality) ?? r.criticality)}` : '';
+      out.push(`- **${mdEscape(r.name)}** (${r.type})${crit}${url}`);
     }
     out.push('');
   }

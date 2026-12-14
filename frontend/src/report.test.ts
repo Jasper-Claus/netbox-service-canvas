@@ -32,7 +32,7 @@ describe('failure report', () => {
 
   it('writes safe CSV', () => {
     const csv = impactCsv(rows, label);
-    expect(csv.split('\r\n')[0]).toBe('impact,type,name,web_url,status,netbox_url');
+    expect(csv.split('\r\n')[0]).toBe('impact,type,name,criticality,web_url,status,netbox_url');
     // formula prefix neutralised, commas and quotes quoted
     expect(csv).toContain(`"'=Grafana, ""prod"""`);
   });
@@ -42,5 +42,18 @@ describe('failure report', () => {
     expect(md).toContain('## direct (2)');
     expect(md).toContain('## URLs (1)');
     expect(md).toContain('- **pve1** (device)');
+  });
+
+  it('puts critical applications first and names their criticality', () => {
+    const critical: Record<string, Partial<ObjectDescriptor>> = { ...descs, 'ipam.service:1': { ...descs['ipam.service:1'], name: 'aaa' } };
+    critical[APP] = { ...descs[APP], application: { ...descs[APP].application!, criticality: 'high' } };
+    const describeCrit = (k: string) => (critical[k] ? ({ key: k, ...critical[k] } as ObjectDescriptor) : null);
+    const crows = impactRows(computeImpact('dcim.device:1', edges), describeCrit);
+    expect(crows.map((r) => r.name)).toEqual(['pve1', '=Grafana, "prod"', 'aaa']);
+    const md = impactMarkdown(crows, {
+      title: 'R', canvas: 'L', roleLabel: label, urlsHeading: 'U', criticalityLabel: (v) => v.toUpperCase(),
+    });
+    expect(md).toContain('(application) – HIGH');
+    expect(impactCsv(crows, label)).toContain(',high,');
   });
 });

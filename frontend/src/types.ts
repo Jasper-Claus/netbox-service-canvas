@@ -31,6 +31,9 @@ export interface ServiceInfo {
 
 export interface ApplicationInfo {
   version: string;
+  /** high, medium, low or empty (older backends omit it). */
+  criticality?: string;
+  criticality_label?: string;
   /** Material Design icon class, e.g. "mdi-database"; empty = default icon. */
   icon?: string;
   web_url: string;
@@ -74,6 +77,8 @@ export interface ObjectDescriptor {
   application?: ApplicationInfo;
   network?: NetworkInfo;
   ip?: IpInfo;
+  /** Services, devices, VMs, applications: tagged "no backup needed" (plugin setting `no_backup_tags`). */
+  no_backup?: boolean;
   /** Devices and VMs: icon from the device role / VM platform (plugin setting `role_icons` overrides). */
   icon?: string;
   /** Devices: manufacturer of the device type. */
@@ -101,6 +106,8 @@ export interface LayoutNode {
   width: number | null;
   height: number | null;
   group: number | null;
+  /** Networks: colour (rrggbb) on this canvas; older backends omit it. */
+  color?: string;
 }
 
 export interface LayoutGroup {
@@ -369,6 +376,7 @@ export interface SnapNode {
   width: number | null;
   height: number | null;
   groupKey: string | null;
+  color?: string;
 }
 
 export interface SnapGroup {
@@ -418,4 +426,33 @@ export interface Hop {
   object_id: number;
   object: { id: number; display: string; url?: string; display_url?: string } | null;
   note: string;
+}
+
+/** One side of a reference in a revision comparison: key is null when the object is gone from NetBox. */
+export interface DiffRef {
+  kind: string;
+  name: string;
+  key: string | null;
+}
+
+export type DiffStatus = 'added' | 'removed' | 'changed';
+
+/** Result of GET canvas-revisions/<id>/compare/: what changed between a revision and now (or another revision). */
+export interface RevisionDiff {
+  from: { id: number; number: number };
+  /** null: compared with the canvas as it is now */
+  to: { id: number; number: number } | null;
+  nodes: Array<DiffRef & { status: DiffStatus; changes: string[]; x?: number; y?: number }>;
+  connections: Array<{
+    status: DiffStatus; changes: string[]; source: DiffRef; target: DiffRef; protocol: string; port: number | null;
+  }>;
+  groups: Array<{ status: DiffStatus; changes: string[]; name: string }>;
+  notes: Array<{ status: DiffStatus; changes: string[]; text: string }>;
+}
+
+export interface RevisionBrief {
+  id: number;
+  number: number;
+  note: string;
+  created?: string;
 }

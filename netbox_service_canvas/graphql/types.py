@@ -114,6 +114,7 @@ class CanvasGroupType(ObjectType):
 
 @strawberry_django.type(models.CanvasNode, fields='__all__', filters=CanvasNodeFilter, pagination=True)
 class CanvasNodeType(ObjectType):
+    color: str
     canvas: Annotated['CanvasType', strawberry.lazy('netbox_service_canvas.graphql.types')]
     object_type: ContentTypeT | None
     group: Annotated['CanvasGroupType', strawberry.lazy('netbox_service_canvas.graphql.types')] | None

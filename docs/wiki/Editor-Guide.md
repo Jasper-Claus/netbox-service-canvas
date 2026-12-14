@@ -32,7 +32,7 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 | Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" and "member of" lines, show or hide the cables (physical layer) |
 | Fit / reload icons | Show the whole canvas, reload from NetBox |
 | **PNG**, **SVG**, **PDF (A4)** | Export, see [[Export]] |
-| **Analysis** | Failure report, single points of failure and data check, see [[Impact Analysis]] |
+| **Analysis** | Failure report, single points of failure, data check and revision compare, see [[Impact Analysis]] |
 | Search field | Find an object on this canvas by name, host, IP or port. Enter or a click jumps to it and opens its panel; arrow keys move through the hits, Esc clears. |
 | **Autosave** | Save layout changes automatically. When it is off, a **Save** button appears. |
 
@@ -55,6 +55,10 @@ on the canvas, and in the same VRF; a global container prefix matches every VRF)
 interfaces carries it, untagged or tagged. A prefix assigned to a VLAN is linked to that VLAN. Put the networks on one
 side and the hosts on the other to get a bus-like picture. To model traffic *through* a network, add it as a hop of the
 connection instead.
+
+**Network colours:** select a prefix or VLAN and pick a colour under *Network colour on this canvas*. The node and
+all its "member of" lines take it, for example green for the home network and purple for Tailscale. The colour is
+saved with the layout of this canvas. Networks tagged `overlay` (VPN) show a *VPN* badge and dashed lines.
 
 **IP addresses and circuits** are connection endpoints like hosts and services. An IP address runs on the device or
 VM whose interface it is configured on (a "runs on" line when both are on the canvas, and it fails with it in the

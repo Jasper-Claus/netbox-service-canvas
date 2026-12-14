@@ -1,5 +1,7 @@
 import { PORT_ENDPOINTS, type CableRecord, type PortRecord, type PortType } from './cables';
-import type { CanvasFooter, EditorConfig, ExtraType, GraphResponse, Hop, LayoutPayload, ObjectDescriptor } from './types';
+import type {
+  CanvasFooter, EditorConfig, ExtraType, GraphResponse, Hop, LayoutPayload, ObjectDescriptor, RevisionBrief, RevisionDiff,
+} from './types';
 import type { ImportSummary } from './components/ImportModal';
 import type { ReplaceResult } from './components/ReplaceModal';
 
@@ -112,6 +114,8 @@ export const PLUGIN_ENDPOINTS: Record<string, string> = {
 export interface ApplicationData {
   name?: string;
   status?: string;
+  /** high, medium, low or empty. */
+  criticality?: string;
   version?: string;
   icon?: string;
   web_url?: string;
@@ -181,6 +185,24 @@ export class Api {
 
   importYaml(yaml: string, dryRun: boolean) {
     return request<ImportSummary>('POST', this.canvasUrl('import/'), { yaml, dry_run: dryRun });
+  }
+
+  /** Revisions of this canvas, newest first. */
+  async listRevisions() {
+    const page = await request<{ results: RevisionBrief[] }>(
+      'GET', `${this.plugin}canvas-revisions/${query({ canvas_id: this.canvasId, ordering: '-number', limit: 200 })}`,
+    );
+    return page.results;
+  }
+
+  /** Differences between a revision and the canvas now, or a later revision. */
+  compareRevision(id: number, to?: number) {
+    return request<RevisionDiff>('GET', `${this.plugin}canvas-revisions/${id}/compare/${query({ to })}`);
+  }
+
+  /** Data check fix: tag an object of this canvas as VPN network ("overlay") or as "no backup needed". */
+  markObject(key: string, mark: 'overlay' | 'no-backup') {
+    return request<{ object: ObjectDescriptor | null }>('POST', this.canvasUrl('mark-object/'), { object: key, mark });
   }
 
   replaceObject(old: string, replacement: string, everywhere: boolean) {

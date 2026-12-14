@@ -31,7 +31,9 @@ export function DataCheck({ issues, onSelectObject, onSelectFlow, onFixed }: Pro
   const allowed = (action: FixAction) => !readOnly && (
     action.type === 'delete' ? perms.delete_connection
       : action.type === 'update' ? perms.change_connection
-        : perms.change_connection && perms.delete_connection
+        // Tagging is checked by NetBox (change permission on the object)
+        : action.type === 'mark' ? true
+          : perms.change_connection && perms.delete_connection
   );
 
   const apply = async (issue: Issue) => {
@@ -41,6 +43,7 @@ export function DataCheck({ issues, onSelectObject, onSelectFlow, onFixed }: Pro
     try {
       if (action.type === 'delete') await api.deleteConnection(action.flowId);
       else if (action.type === 'update') await api.updateConnection(action.flowId, action.data);
+      else if (action.type === 'mark') await api.markObject(action.key, action.mark);
       else {
         await api.updateConnection(action.keepId, { direction: 'bi' });
         await api.deleteConnection(action.deleteId);

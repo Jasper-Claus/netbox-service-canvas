@@ -220,6 +220,8 @@ def export_canvas(canvas, user):
         item.update({"x": _num(x), "y": _num(y)})
         if node.width and node.height:
             item.update({"width": _num(node.width), "height": _num(node.height)})
+        if node.color:
+            item["color"] = node.color
         nodes.append(item)
         keys.append(graph.make_key(label, obj.pk))
 
@@ -585,7 +587,8 @@ def _import_nodes(canvas, user, items, groups, summary):
         x, y = _num_field(item, "x", where, 0), _num_field(item, "y", where, 0)
         if group is not None:
             x, y = x - group.x, y - group.y
-        values = {"x": x, "y": y, "group": group, "width": None, "height": None}
+        color = str(item.get("color") or "").lstrip("#").lower()
+        values = {"x": x, "y": y, "group": group, "width": None, "height": None, "color": color}
         if item.get("width") and item.get("height"):
             values["width"] = _num_field(item, "width", where)
             values["height"] = _num_field(item, "height", where)

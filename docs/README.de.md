@@ -147,6 +147,7 @@ PLUGINS_CONFIG = {
         "top_level_menu": True,        # False: Einträge unter dem gemeinsamen NetBox-Menü „Plugins“
         "role_icons": {},              # Symbole für Device-Rollen, z. B. {"core-switch": "mdi-switch"}
         "overlay_tags": ["overlay"],   # Tag-Slugs für VPN-Overlay-Netze (Tailscale, WireGuard, …)
+        "no_backup_tags": ["no-backup"],  # Tag-Slugs, die ein Objekt vom Daten-Check „kein Backup“ ausnehmen
     },
 }
 ```
@@ -213,7 +214,8 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 ### Services abbilden
 
 - **Applications**: ein neues NetBox-Objekt für Software aus einem oder mehreren Services, zum Beispiel Grafana, mit
-  Status, Version, URL und einem von 24 Symbolen (Datenbank, Web, DNS, Backup, Medien, …).
+  Status, Version, URL, **Kritikalität** (hoch, mittel, niedrig) und einem von 24 Symbolen (Datenbank, Web, DNS,
+  Backup, Medien, …).
 - **Verbindungen** zwischen Services, Devices, VMs und Applications, mit Richtung, Protokoll, Port, einer
   Beschreibung der Daten und Status (aktiv, geplant, …).
 - **Proxy-Verbindungen**: eine Verbindung als *Proxy* markieren, wenn das Ziel nur über die Quelle erreichbar ist,
@@ -221,7 +223,9 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **Hops**: Zwischenstationen einer Verbindung, etwa Router, Firewall, VLAN oder Tunnel, in fester Reihenfolge.
 - **Netze, VIPs und Leitungen**: Prefixes und VLANs lassen sich auf die Canvas legen. Ihre „Mitglied von“-Linien kommen
   aus NetBox (IP-Adressen im Prefix, Interfaces im VLAN), ein Netz wirkt so wie ein gemeinsamer Bus. IP-Adressen (zum
-  Beispiel eine Load-Balancer-VIP) und Circuits sind Verbindungsendpunkte wie Hosts und Services.
+  Beispiel eine Load-Balancer-VIP) und Circuits sind Verbindungsendpunkte wie Hosts und Services. Ein Netz bekommt pro
+  Canvas eine **Farbe** (Knoten und Linien), VPNs wie Tailscale mit dem Tag `overlay` ein *VPN*-Badge; sie zählen in
+  der Impact-Analyse nicht als zweiter Weg.
 - **DNS-Records und Endpoints** (Badges, Telefone, PCs) als Knoten, wenn die Plugins von sieteunoseis
   [netbox-vitalqip](https://github.com/sieteunoseis/netbox-vitalqip) und
   [netbox-endpoints](https://github.com/sieteunoseis/netbox-endpoints) installiert sind.
@@ -300,10 +304,13 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **Ausfallbericht**: Das Panel *Analyse* listet alles Betroffene nach Farbe gruppiert auf, mit den Webadressen der
   betroffenen Applications. Als Markdown kopieren oder als Markdown bzw. CSV herunterladen, etwa für eine
   Störungs- oder Wartungsmeldung.
-- **Single Points of Failure**: eine Rangliste der Objekte, deren Ausfall allein die meisten anderen trifft.
+- **Single Points of Failure**: eine Rangliste der Objekte, deren Ausfall allein die meisten anderen trifft, gewichtet
+  nach der Kritikalität der betroffenen Applications.
 - **Daten-Check**: Hinweise auf typische Modellierungsfehler, die meisten mit Ein-Klick-Korrektur: eine Verbindung
   zwischen einem Service und seinem eigenen Host, Duplikate, zwei Einbahn-Verbindungen statt einer, ein Proxy als
-  *Nutzt* markiert, eine Verbindung zum Host statt zu seinem Service, ein fehlender Port, Applications ohne Services.
+  *Nutzt* markiert, eine Verbindung zum Host statt zu seinem Service, ein fehlender Port, Applications ohne Services,
+  ein VPN-Netz ohne Tag `overlay` und Datenbanken oder Storage ohne Verbindung zu einem Backup (*Kein Backup nötig*
+  setzt den Tag `no-backup`).
 - Alles stammt aus der Dokumentation in NetBox. Nichts wird angepingt oder gemessen, siehe
   [Was es nicht ist](#was-es-nicht-ist).
 
@@ -311,7 +318,8 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 
 - **Export** als PNG, SVG, druckfertiges A4-PDF mit Titel, Datum und Legende, draw.io-Datei oder Excalidraw-Szene.
 - **YAML-Export und -Import**: eine Canvas als Text bearbeiten, Änderungen vorher prüfen oder eine Canvas kopieren.
-- **Revisionen**: nummerierte Stände einer Canvas mit Notiz speichern, herunterladen oder wiederherstellen. Eine
+- **Revisionen**: nummerierte Stände einer Canvas mit Notiz speichern, herunterladen oder wiederherstellen und
+  **vergleichen**, mit dem aktuellen Stand (Neues, Geändertes und Entferntes markiert) oder einer späteren Revision. Eine
   optionale **Fußzeile** (Schriftfeld) zeigt Titel, Standort, Adresse und die letzte Revision.
 - **Vorschau und Kacheln**: Die Canvas-Seite zeigt die Zeichnung schreibgeschützt, die Canvas-Liste zeigt Kacheln mit
   Bild, und ein **Dashboard-Widget** bringt eine Canvas live auf die NetBox-Startseite.

@@ -14,6 +14,7 @@ from utilities.forms.rendering import FieldSet
 from virtualization.models import Cluster, VirtualMachine
 
 from ..choices import (
+    ApplicationCriticalityChoices,
     ApplicationStatusChoices,
     ConnectionDirectionChoices,
     ConnectionProtocolChoices,
@@ -136,13 +137,18 @@ class ApplicationFilterForm(PrimaryModelFilterSetForm):
     model = Application
     fieldsets = (
         FieldSet('q', 'filter_id', 'tag'),
-        FieldSet('status', 'version', name=_('Attributes')),
+        FieldSet('status', 'criticality', 'version', name=_('Attributes')),
         FieldSet('service_id', 'device_id', 'virtual_machine_id', name=_('Runs on')),
         FieldSet('owner_group_id', 'owner_id', name=_('Ownership')),
     )
     status = forms.MultipleChoiceField(
         label=_('Status'),
         choices=ApplicationStatusChoices,
+        required=False,
+    )
+    criticality = forms.MultipleChoiceField(
+        label=_('Criticality'),
+        choices=ApplicationCriticalityChoices,
         required=False,
     )
     version = forms.CharField(

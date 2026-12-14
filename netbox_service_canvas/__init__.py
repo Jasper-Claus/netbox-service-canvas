@@ -1,6 +1,6 @@
 from netbox.plugins import PluginConfig
 
-__version__ = '0.10.0'
+__version__ = '0.11.0'
 
 
 class ServiceCanvasConfig(PluginConfig):
@@ -27,6 +27,9 @@ class ServiceCanvasConfig(PluginConfig):
         # Tag slugs that mark a prefix or VLAN as an overlay network (VPN such as Tailscale, WireGuard, ZeroTier).
         # An overlay runs over the other networks of a device: it is no redundant path in the impact analysis.
         "overlay_tags": ["overlay"],
+        # Tag slugs that exempt a service, device, VM or application from the data check "no backup" (e.g. a cache
+        # or a service whose data lives elsewhere). The data check's "No backup needed" sets the first one.
+        "no_backup_tags": ["no-backup"],
     }
 
     def ready(self):

@@ -124,7 +124,7 @@ class ApplicationAPITest(APIViewTestCases.APIViewTestCase):
         cls.create_data = [
             {
                 'name': 'Paperless', 'version': '2.14', 'web_url': 'https://paperless.example.com',
-                'icon': 'mdi-database',
+                'icon': 'mdi-database', 'criticality': 'high',
             },
             {'name': 'Traefik', 'status': 'active', 'services': [o['traefik'].pk]},
             {'name': 'Home Assistant', 'status': 'planned', 'services': [o['speedtest'].pk, o['traefik'].pk]},
@@ -1110,6 +1110,36 @@ class NetworkGraphAPITest(APITestCase):
         overlay = {(e['source'], e['target']): e.get('overlay', False) for e in data['edges']['member_of']}
         self.assertEqual(overlay, {(self.device, self.k24): False, (self.device, ktail): True})
 
+    def mark(self, canvas, key, mark):
+        url = reverse(f'{NAMESPACE}-api:canvas-mark-object', kwargs={'pk': canvas.pk})
+        return self.client.post(url, {'object': key, 'mark': mark}, format='json', **self.header)
+
+    def test_mark_overlay_creates_and_sets_the_tag(self):
+        self.grant_view()
+        canvas = self.canvas_with(self.p24)
+        # Needs change on the prefix
+        self.assertHttpStatus(self.mark(canvas, self.k24, 'overlay'), status.HTTP_403_FORBIDDEN)
+        self.add_permissions('ipam.change_prefix', 'extras.add_tag')
+        response = self.mark(canvas, self.k24, 'overlay')
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertTrue(response.data['object']['network']['overlay'])
+        self.assertEqual(list(self.p24.tags.values_list('slug', flat=True)), ['overlay'])
+        # Twice is fine; objects not on the canvas and wrong types are refused
+        self.assertHttpStatus(self.mark(canvas, self.k24, 'overlay'), status.HTTP_200_OK)
+        self.assertHttpStatus(self.mark(canvas, self.k16, 'overlay'), status.HTTP_400_BAD_REQUEST)
+        self.assertHttpStatus(self.mark(canvas, self.k24, 'no-backup'), status.HTTP_400_BAD_REQUEST)
+
+    def test_mark_no_backup(self):
+        self.grant_view()
+        self.add_permissions('dcim.change_device', 'extras.add_tag')
+        canvas = self.canvas_with(self.o['device1'])
+        data = self.get(canvas, 'graph')
+        self.assertFalse(data['objects'][self.device]['no_backup'])
+        response = self.mark(canvas, self.device, 'no-backup')
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertTrue(response.data['object']['no_backup'])
+        self.assertTrue(self.get(canvas, 'graph')['objects'][self.device]['no_backup'])
+
     def test_no_member_of_without_networks(self):
         self.grant_view()
         data = self.get(self.canvas_with(self.o['device1'], self.o['vm1']), 'graph')
@@ -1561,6 +1591,53 @@ class CanvasYamlAPITest(APITestCase):
         node.refresh_from_db()
         self.assertEqual(node.x, 20)
         self.assertEqual(self.canvas.notes.count(), 1)
+
+    def test_revision_compare_with_now_and_with_another_revision(self):
+        self.grant_revisions()
+        first = self.save_revision('first').data['id']
+        node = self.canvas.nodes.get(object_id=self.o['device1'].pk)
+        node.x = 999
+        node.color = '2fb344'
+        node.save()
+        self.canvas.nodes.filter(object_id=self.o['grafana'].pk).delete()
+        CanvasNode.objects.create(canvas=self.canvas, object=self.o['vm1'], x=0, y=0)
+        self.canvas.notes.all().delete()
+        url = reverse(f'{NAMESPACE}-api:canvasrevision-compare', kwargs={'pk': first})
+        response = self.client.get(url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        data = response.data
+        self.assertIsNone(data['to'])
+        nodes = {(n['kind'], n['name']): (n['status'], n['changes'], n['key']) for n in data['nodes']}
+        device_key = f"dcim.device:{self.o['device1'].pk}"
+        self.assertEqual(nodes[('device', 'Device 1')], ('changed', ['position', 'color'], device_key))
+        self.assertEqual(nodes[('service', 'grafana@Device 2')][0], 'removed')
+        self.assertEqual(nodes[('vm', 'VM 1')][0], 'added')
+        # The connection still exists in NetBox, but one of its ends left the canvas
+        self.assertEqual([c['status'] for c in data['connections']], ['removed'])
+        self.assertEqual([(n['status'], n['text']) for n in data['notes']], [('removed', 'hello')])
+        # Against a later revision
+        second = self.save_revision('second').data['id']
+        response = self.client.get(f'{url}?to={second}', **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data['to']['number'], 2)
+        self.assertEqual(len(response.data['nodes']), 3)
+        # Nothing changed since the second revision
+        url2 = reverse(f'{NAMESPACE}-api:canvasrevision-compare', kwargs={'pk': second})
+        self.assertEqual(self.client.get(url2, **self.header).data['nodes'], [])
+
+    def test_node_color_round_trip(self):
+        self.grant()
+        node = self.canvas.nodes.get(object_id=self.o['device1'].pk)
+        url = reverse(f'{NAMESPACE}-api:canvas-layout', kwargs={'pk': self.canvas.pk})
+        payload = {'nodes': [{'id': node.pk, 'x': node.x, 'y': node.y, 'color': '0d9488'}]}
+        self.assertHttpStatus(self.client.put(url, payload, format='json', **self.header), status.HTTP_200_OK)
+        node.refresh_from_db()
+        self.assertEqual(node.color, '0d9488')
+        layout = self.client.get(url, **self.header).data
+        self.assertEqual(next(n['color'] for n in layout['nodes'] if n['id'] == node.pk), '0d9488')
+        self.assertEqual(next(n for n in yaml.safe_load(self.export())['nodes'] if 'device' in n)['color'], '0d9488')
+        bad = {'nodes': [{'id': node.pk, 'x': node.x, 'y': node.y, 'color': 'red'}]}
+        self.assertHttpStatus(self.client.put(url, bad, format='json', **self.header), status.HTTP_400_BAD_REQUEST)
 
     def test_dry_run_then_apply_an_edit(self):
         self.grant()
