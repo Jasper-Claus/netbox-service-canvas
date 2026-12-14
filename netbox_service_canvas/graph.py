@@ -17,6 +17,7 @@ from django.db.models import Count, Q
 from django.urls import reverse
 from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, IPAddress, Prefix, Service
+from netbox.plugins import get_plugin_config
 from virtualization.models import Cluster, VirtualMachine, VMInterface
 
 from .compat import service_ports
@@ -208,6 +209,7 @@ def describe(obj, label=None):
             "vrf": str(obj.vrf) if obj.vrf_id else None,
             "vlan_key": make_key(VLAN_LABEL, obj.vlan_id) if obj.vlan_id else None,
             "vid": None,
+            "overlay": is_overlay(obj),
         }
     elif label == VLAN_LABEL:
         data["status"] = _status(obj)
@@ -216,7 +218,12 @@ def describe(obj, label=None):
             for x in (f"VLAN {obj.vid}", obj.group or obj.site, obj.description)
             if x
         )
-        data["network"] = {"vrf": None, "vlan_key": None, "vid": obj.vid}
+        data["network"] = {
+            "vrf": None,
+            "vlan_key": None,
+            "vid": obj.vid,
+            "overlay": is_overlay(obj),
+        }
     elif label == IP_LABEL:
         data["status"] = _status(obj)
         data["name"] = str(obj.address)
@@ -320,9 +327,9 @@ def fetch_objects(user, keys_by_label):
         elif label == APPLICATION:
             qs = qs.prefetch_related("services")
         elif label == PREFIX:
-            qs = qs.select_related("vrf", "vlan")
+            qs = qs.select_related("vrf", "vlan").prefetch_related("tags")
         elif label == VLAN_LABEL:
-            qs = qs.select_related("site", "group")
+            qs = qs.select_related("site", "group").prefetch_related("tags")
         elif label == IP_LABEL:
             qs = qs.select_related("vrf", "assigned_object_type").prefetch_related(
                 "assigned_object"
@@ -602,6 +609,20 @@ def _host_vlans(keys_by_label, vlan_pks):
     return result
 
 
+def overlay_tags():
+    """Tag slugs that mark a prefix or VLAN as an overlay network (plugin setting `overlay_tags`)."""
+    value = get_plugin_config("netbox_service_canvas", "overlay_tags")
+    if isinstance(value, str):
+        value = [value]
+    return {str(slug).lower() for slug in (value or ())}
+
+
+def is_overlay(network):
+    """The prefix/VLAN carries an overlay tag: a VPN (Tailscale, WireGuard, …) that runs over the other networks."""
+    slugs = overlay_tags()
+    return bool(slugs) and any(tag.slug.lower() in slugs for tag in network.tags.all())
+
+
 def member_of_edges(user, keys_by_label, objects):
     """
     Edges from devices/VMs to the networks they are in, for the Prefix and VLAN nodes present:
@@ -610,6 +631,7 @@ def member_of_edges(user, keys_by_label, objects):
       * device/VM -> VLAN:   one of its interfaces carries the VLAN (untagged or tagged)
       * prefix -> VLAN:      Prefix.vlan
       * IP address -> prefix: the most specific prefix present that contains it (e.g. a VIP in its subnet)
+    Edges to an overlay network (see `is_overlay`) carry `"overlay": True`.
     `objects` maps keys to the fetched (permission-checked) objects.
     """
     prefix_keys = (make_key(PREFIX, pk) for pk in keys_by_label.get(PREFIX, ()))
@@ -623,9 +645,17 @@ def member_of_edges(user, keys_by_label, objects):
     objects_ips = [objects[key] for key in ip_keys if key in objects]
     edges = {}
 
+    overlays = {
+        key
+        for key, obj in objects.items()
+        if key.startswith((f"{PREFIX}:", f"{VLAN_LABEL}:")) and is_overlay(obj)
+    }
+
     def add(source, target):
         edge_id = f"member_of:{source}:{target}"
         edges[edge_id] = {"id": edge_id, "source": source, "target": target}
+        if target in overlays:
+            edges[edge_id]["overlay"] = True
 
     if prefixes:
         for member, address, vrf_id in _host_ips(user, keys_by_label):

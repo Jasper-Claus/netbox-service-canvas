@@ -1,6 +1,6 @@
 from netbox.plugins import PluginConfig
 
-__version__ = '0.9.0'
+__version__ = '0.10.0'
 
 
 class ServiceCanvasConfig(PluginConfig):
@@ -24,6 +24,9 @@ class ServiceCanvasConfig(PluginConfig):
         "top_level_menu": True,
         # Device node icons by role slug, e.g. {"core-switch": "mdi-switch"}; other roles are guessed
         "role_icons": {},
+        # Tag slugs that mark a prefix or VLAN as an overlay network (VPN such as Tailscale, WireGuard, ZeroTier).
+        # An overlay runs over the other networks of a device: it is no redundant path in the impact analysis.
+        "overlay_tags": ["overlay"],
     }
 
     def ready(self):

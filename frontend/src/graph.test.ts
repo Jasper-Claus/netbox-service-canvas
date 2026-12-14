@@ -589,6 +589,44 @@ describe('networks', () => {
     expect(impactRole(impact, VLAN)).toBe('none');
   });
 
+  describe('overlay networks', () => {
+    const HOME = 'ipam.prefix:10';
+    const TAIL = 'ipam.prefix:11';
+    const SRV = 'dcim.device:20';
+    const LAPTOP = 'dcim.device:21';
+    const overlay = {
+      runs_on: [{ id: 'r1', source: 'ipam.service:5', target: SRV }],
+      part_of: [],
+      flows: [{ ...flow, id: 7, source: 'ipam.service:6', target: 'ipam.service:5', hop_keys: [TAIL] }],
+      member_of: [
+        { id: 'o1', source: SRV, target: HOME },
+        { id: 'o2', source: SRV, target: TAIL, overlay: true },
+        { id: 'o3', source: LAPTOP, target: TAIL, overlay: true },
+      ],
+    };
+
+    it('is no redundant path when the network below fails', () => {
+      const impact = computeImpact(HOME, overlay);
+      expect(impactRole(impact, SRV)).toBe('unreachable');
+      expect(impactRole(impact, 'ipam.service:5')).toBe('unreachable');
+      expect(impactRole(impact, LAPTOP)).toBe('none');
+    });
+
+    it('leaves members with another network reachable when the overlay fails', () => {
+      const impact = computeImpact(TAIL, overlay);
+      expect(impactRole(impact, SRV)).toBe('none');
+      // Members only in the overlay are cut off, connections through it break
+      expect(impactRole(impact, LAPTOP)).toBe('unreachable');
+      expect(impact.flows.has(7)).toBe(true);
+      expect(impact.indirect.has('ipam.service:6')).toBe(true);
+    });
+
+    it('counts as a normal network without the overlay flag', () => {
+      const plain = { ...overlay, member_of: overlay.member_of.map(({ overlay: _, ...m }) => m) };
+      expect(impactRole(computeImpact(HOME, plain), SRV)).toBe('none');
+    });
+  });
+
   it('keys prefixes and VLANs by their NetBox label', () => {
     expect(LABEL_TO_TYPE['ipam.prefix']).toBe('prefix');
     expect(LABEL_TO_TYPE['ipam.vlan']).toBe('vlan');
