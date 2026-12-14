@@ -16,13 +16,17 @@ objects fail together, for example both nodes of a cluster, or a switch and the 
 
 ## Analysis panel
 
-The toolbar button **Analysis** (or a click on the names in the impact chip) opens a panel with three tabs:
+The toolbar button **Analysis** (or a click on the names in the impact chip) opens a panel with four tabs:
 
 - **Failure**: the failed objects, the number of objects per colour, and lists of everything affected. Applications
   with a URL appear under *Affected web addresses*, which is handy for a status page or a maintenance note.
-  **Markdown** copies the report, **.md** and **CSV** download it.
+  **Markdown** copies the report, **.md** and **CSV** download it. Critical applications come first in each colour
+  and carry their criticality.
 - **SPOF**: single points of failure. Every object on the canvas fails on its own; the ranking shows which failure
   affects the most other objects (red, orange and yellow parts of the bar). Click a name to see that failure.
+  Applications count by their **criticality** (field of the application: high counts 5, medium 2, low or none 1), so
+  a failure that takes down a critical application ranks higher; the number of critical applications it hits is shown
+  next to the bar.
 - **Data check**: hints on modelling mistakes that make the analysis wrong, most with a one-click fix:
 
   | Hint | Fix |
@@ -35,8 +39,21 @@ The toolbar button **Analysis** (or a click on the names in the impact chip) ope
   | A connection without port, the target service has exactly one | Use that port |
   | A proxy connection to a whole device or VM | (hint only) create the service and connect to it |
   | An application without services, a service without application and connections | (hint only) |
+  | A prefix in `100.64.0.0/10` (Tailscale) or a network named like a VPN without the `overlay` tag | Mark as VPN (sets the tag) |
+  | A database or storage without a connection to a backup | *No backup needed* (sets the tag `no-backup`) |
 
   **Ignore** hides a hint in this browser.
+
+  *Backups*: a service counts as data when its name is a database or storage (PostgreSQL, MariaDB, MySQL, MongoDB,
+  InfluxDB, MinIO, NFS, SMB, …), an application when it has the database or storage icon. A backup is a service,
+  application or host named like backup software (restic, Borg, Kopia, Duplicati, Proxmox Backup Server, Veeam,
+  rclone, …) or an application with the backup icon. A connection in either direction between the data (or its host
+  or application) and the backup (or its host or application) is enough. The tag `no-backup` on the service, its
+  host or its application silences the hint (plugin setting `no_backup_tags`).
+- **Compare**: pick a saved revision and compare it with the canvas as it is now: new objects get a green frame,
+  changed ones (moved, resized, other group or colour) an orange one, removed ones appear as red dashed boxes at their
+  old place, and new or changed connections glow. Choose a later revision under *To* to compare two revisions; the
+  differences are then listed only. Click a name in the list to jump to the object.
 
 ## What the colours mean
 
@@ -91,6 +108,8 @@ home network fails, its tailnet address is gone too. Give the VPN's prefix (e.g.
 tag `overlay` (slug; more slugs via the plugin setting `overlay_tags`). An overlay then does not count as a second path:
 
 - A server in the home network and the tailnet is unreachable once the home network fails.
+- The network node shows a *VPN* badge and a dashed frame, its "member of" lines are dashed. The data check finds
+  prefixes in `100.64.0.0/10` without the tag and sets it with one click.
 - If the overlay itself fails, that server stays reachable through the home network; members that are *only* in the
   overlay (a laptop on the road) are unreachable, and connections with the overlay as a hop break.
 

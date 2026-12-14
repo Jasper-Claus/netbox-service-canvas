@@ -155,6 +155,7 @@ PLUGINS_CONFIG = {
         "top_level_menu": True,        # False: list the items under NetBox's shared "Plugins" menu
         "role_icons": {},              # icons for device roles, e.g. {"core-switch": "mdi-switch"}
         "overlay_tags": ["overlay"],   # tag slugs that mark a prefix/VLAN as VPN overlay (Tailscale, WireGuard, …)
+        "no_backup_tags": ["no-backup"],  # tag slugs that exempt an object from the data check "no backup"
     },
 }
 ```
@@ -220,7 +221,7 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 ### Model your services
 
 - **Applications**: a new NetBox object for software made of one or more services, for example Grafana, with status,
-  version, URL and one of 24 icons (database, web, DNS, backup, media, …).
+  version, URL, **criticality** (high, medium, low) and one of 24 icons (database, web, DNS, backup, media, …).
 - **Connections** between services, devices, VMs and applications, with direction, protocol, port, a description of
   the data and status (active, planned, …).
 - **Proxy connections**: mark a connection as *Proxy* when the target is only reachable through the source, for
@@ -228,7 +229,9 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **Hops**: intermediate stations of a connection, such as a router, firewall, VLAN or tunnel, in a fixed order.
 - **Networks, VIPs and circuits**: prefixes and VLANs can be placed on the canvas. Their "member of" lines come from
   NetBox (IP addresses in the prefix, interfaces in the VLAN), so a network works like a shared bus. IP addresses
-  (for example a load balancer VIP) and circuits are connection endpoints like hosts and services.
+  (for example a load balancer VIP) and circuits are connection endpoints like hosts and services. Give a network a
+  **colour** per canvas (node and its lines), and tag VPNs such as Tailscale `overlay`: they get a *VPN* badge and do
+  not count as a second path in the impact analysis.
 - **DNS records and endpoints** (badges, phones, PCs) as nodes, with sieteunoseis' plugins
   [netbox-vitalqip](https://github.com/sieteunoseis/netbox-vitalqip) and
   [netbox-endpoints](https://github.com/sieteunoseis/netbox-endpoints) installed.
@@ -299,10 +302,12 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **Failure report**: the *Analysis* panel lists everything affected, grouped by colour, with the web addresses of
   the affected applications. Copy it as Markdown or download it as Markdown or CSV for an incident or maintenance
   note.
-- **Single points of failure**: a ranking of the objects whose failure on its own affects the most others.
+- **Single points of failure**: a ranking of the objects whose failure on its own affects the most others, weighted
+  by the criticality of the affected applications.
 - **Data check**: hints on typical modelling mistakes, most with a one-click fix: a connection between a service and
   its own host, duplicates, two one-way connections that should be one, a proxy marked as *uses*, a connection to a
-  host instead of its service, a missing port, applications without services.
+  host instead of its service, a missing port, applications without services, a VPN network without the `overlay`
+  tag, and databases or storage without a connection to a backup (*No backup needed* tags them `no-backup`).
 - Everything comes from the documentation in NetBox. Nothing is pinged or measured, see
   [What this is not](#what-this-is-not).
 
@@ -310,7 +315,8 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 
 - **Export** as PNG, SVG, a printable A4 PDF with title, date and legend, a draw.io file or an Excalidraw scene.
 - **YAML export and import**: edit a canvas as text, check the changes first, or copy a canvas.
-- **Revisions**: save numbered versions of a canvas with a note, download or restore them. An optional **footer**
+- **Revisions**: save numbered versions of a canvas with a note, download or restore them, and **compare** one with
+  the canvas as it is now (new, changed and removed objects highlighted) or with a later revision. An optional **footer**
   (title block) shows title, site, address and the latest revision.
 - **Preview and tiles**: the canvas page shows the drawing read-only, the canvas list shows tiles with a picture, and
   a **dashboard widget** puts a live canvas on the NetBox home page.

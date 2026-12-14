@@ -63,6 +63,12 @@ prefix) and reload the canvas. See [[Impact Analysis]], *Overlay networks (VPN)*
 ### Can I undo a change?
 Yes: **Undo** / **Redo** in the toolbar (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) step back through layout changes in the
 editor. For an older state, save **revisions** (toolbar or the Revisions panel on the canvas page) and restore one.
+**Analysis → Compare** shows what changed since a revision before you restore it.
+
+### The data check says my database has no backup, but it does not need one.
+Click **No backup needed** next to the hint. It puts the NetBox tag `no-backup` on the service; the tag on its host or
+application works too. If it does have a backup, draw a connection from the backup service (restic, Borg, Proxmox
+Backup Server, …) to it.
 Every change is also recorded in the NetBox change log.
 
 ### Which languages does the editor support?

@@ -5,6 +5,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] – 2026-12-14
+
+Networks you can tell apart, applications that matter more than others, a data check that asks for backups, and a
+look back at what changed since a revision.
+
+**Upgrade:** one new migration (`0014`: `Application.criticality`, `CanvasNode.color`); `manage.py migrate` runs it,
+no data is changed.
+
+### Added
+- **Network colours**: a prefix or VLAN gets a colour per canvas (node panel, *Network colour on this canvas*). The
+  node and all its "member of" lines take it. Saved with the layout (`color` on canvas nodes), in the YAML export and
+  in revisions.
+- **Overlay networks on the canvas**: networks tagged `overlay` show a *VPN* badge, a dashed frame and dashed
+  "member of" lines.
+- **Criticality of applications** (high, medium, low): new field in the form, table, filters, bulk edit and import,
+  REST API and GraphQL, and in the node panel's quick edit. The **SPOF ranking** weights affected applications by it
+  (high 5, medium 2, otherwise 1) and shows how many critical applications a failure hits; the **failure report**
+  lists critical applications first and has a `criticality` column in the CSV.
+- **Data check: VPN without overlay tag**: a prefix in `100.64.0.0/10` (Tailscale) or a network named like a VPN
+  (Tailscale, WireGuard, ZeroTier, Headscale, NetBird, …) without the `overlay` tag. *Mark as VPN* sets the tag.
+- **Data check: backup coverage**: databases and storage (by service name, or applications with the database or
+  storage icon) without a connection to a backup (restic, Borg, Kopia, Proxmox Backup Server, Veeam, …). *No backup
+  needed* puts the tag `no-backup` on it (new plugin setting `no_backup_tags`); the tag on its host or application
+  works too.
+- **Compare revisions** (*Analysis → Compare*): a revision against the canvas as it is now – new objects framed green,
+  changed ones orange, removed ones as red dashed boxes at their old place, new or changed connections glowing – or
+  against a later revision as a list.
+- REST API: `POST canvases/<id>/mark-object/` (set the overlay or no-backup tag) and
+  `GET canvas-revisions/<id>/compare/[?to=<id>]`.
+
 ## [0.10.0] – 2026-12-14
 
 No new migration; update and restart NetBox.
@@ -323,7 +353,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.7.0...v0.8.0
