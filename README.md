@@ -204,7 +204,7 @@ A German step-by-step guide with backup and restore is in
 1. Go to *Plugins → Service Canvas → Canvases → Add* and give the canvas a name, for example *Homelab*.
 2. Open the *Editor* tab.
 3. Drag devices and VMs from the sidebar onto the canvas, then click **Add missing** to pull in their services.
-4. Drag from the dot on the right of a node to another node to create a connection.
+4. Drag from one of the six dots of a node onto another node to create a connection.
 5. Click a node or a connection to edit it. Set the connection's kind to **Proxy** if the target is only reachable
    through the source, for example a service behind Traefik.
 6. Click **Impact analysis** in the node panel to see what breaks if the node fails.
@@ -266,7 +266,8 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   redundancy group of many at once. Drag the end of a selected connection onto another object to reconnect it.
 - **Bendable, colourable lines**: drag the segment handles of a selected line to route it around other nodes (like in
   draw.io, without stairs or tiny jogs), and pick a
-  colour per line and canvas. Every box has six attachment points; click one to fix a line end there. Lines can be curved, straight or drawn as steps, start and end at a chosen side, be
+  colour per line and canvas. Every box has six attachment points; click one to fix a line end there, or draw
+  the line from dot to dot. Lines can be curved, straight or drawn as steps, start and end at a chosen side, be
   animated, and be numbered as a **message path** that a dot plays through in order.
 - **Colour legend**: the bar below the canvas lists the line colours of the canvas per protocol ("HTTP · 22" in
   orange) and the coloured networks. Click an entry to list its lines or to recolour all of them at once; *Line

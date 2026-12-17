@@ -197,7 +197,7 @@ Eine ausführliche Anleitung mit Backup und Wiederherstellung steht in
 2. Den Tab *Editor* öffnen.
 3. Devices und VMs aus der Seitenleiste auf die Canvas ziehen, dann **Fehlende ergänzen** klicken, um ihre Services
    zu holen.
-4. Vom Punkt rechts an einem Knoten auf einen anderen Knoten ziehen, um eine Verbindung anzulegen.
+4. Von einem der sechs Punkte eines Knotens auf einen anderen Knoten ziehen, um eine Verbindung anzulegen.
 5. Einen Knoten oder eine Verbindung anklicken, um sie zu bearbeiten. Die Art einer Verbindung auf **Proxy** setzen,
    wenn das Ziel nur über die Quelle erreichbar ist, zum Beispiel ein Service hinter Traefik.
 6. **Impact-Analyse** im Knoten-Panel klicken, um zu sehen, was bei einem Ausfall des Knotens kaputtgeht.
@@ -264,7 +264,7 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **Biegbare, farbige Linien**: die Segment-Griffe einer ausgewählten Linie ziehen (wie in draw.io, ohne Treppen oder
   Mini-Stufen), um sie um andere Knoten herumzuführen,
   und pro Linie und Canvas eine Farbe wählen. Jeder Kasten hat sechs Andockpunkte; ein Klick darauf macht das
-  Linienende dort fest. Linien können gebogen, gerade oder rechtwinklig sein, an einer
+  Linienende dort fest, oder die Linie wird gleich von Punkt zu Punkt gezogen. Linien können gebogen, gerade oder rechtwinklig sein, an einer
   gewählten Seite beginnen und enden, animiert werden und als **Nachrichtenweg** nummeriert werden, den ein Punkt
   der Reihe nach abläuft.
 - **Farblegende**: Die Leiste unter der Canvas zeigt die Linienfarben der Canvas pro Protokoll („HTTP · 22“ in

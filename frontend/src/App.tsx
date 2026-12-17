@@ -13,8 +13,8 @@ import {
   useNodesState,
   useReactFlow,
   type Connection,
-  type Edge,
   type OnBeforeDelete,
+  type OnConnectEnd,
   type NodeChange,
   type OnNodeDrag,
 } from '@xyflow/react';
@@ -25,6 +25,7 @@ import { Api, ApiError } from './api';
 import { NewApplicationModal } from './components/ApplicationModal';
 import { AnalysisPanel, type AnalysisTab } from './components/AnalysisPanel';
 import { ConnectDialog } from './components/ConnectDialog';
+import { dropTarget, endsForLine, sideOfHandle, type DrawnEnds } from './connect';
 import { EdgePanel } from './components/EdgePanel';
 import { Footer } from './components/Footer';
 import { includePoints, withFooter } from './footer';
@@ -238,7 +239,9 @@ function Editor({ config }: { config: EditorConfig }) {
   const [proxyWizard, setProxyWizard] = useState<ObjectDescriptor | null>(null);
   const [canvasWizard, setCanvasWizard] = useState(false);
   const [newApplication, setNewApplication] = useState<{ services: Array<{ id: number; display: string }> } | null>(null);
-  const [pendingConnect, setPendingConnect] = useState<{ source: ObjectDescriptor; target: ObjectDescriptor } | null>(null);
+  const [pendingConnect, setPendingConnect] = useState<{ source: ObjectDescriptor; target: ObjectDescriptor; ends: DrawnEnds } | null>(null);
+  /** A line is being drawn: every box shows its connect dots. */
+  const [connecting, setConnecting] = useState(false);
   const [newService, setNewService] = useState<{ parent: { label: string; id: number; name?: string } | null } | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -746,18 +749,39 @@ function Editor({ config }: { config: EditorConfig }) {
     return node && isObjectNode(node) ? node.data.desc : null;
   }, []);
 
-  const isValidConnection = useCallback((c: Connection | Edge) => {
+  const isValidConnection = useCallback((c: { source: string; target: string }) => {
     const source = descriptorFor(c.source);
     const target = descriptorFor(c.target);
     return c.source !== c.target && !!source && !!target
       && !NO_CONNECTION_TYPES.has(source.type) && !NO_CONNECTION_TYPES.has(target.type);
   }, [descriptorFor]);
 
+  /** Ask what a drawn line means; `ends` are the dots it was drawn between. */
+  const askConnect = useCallback((from: string, to: string, ends: DrawnEnds) => {
+    if (!isValidConnection({ source: from, target: to })) return;
+    setPendingConnect({ source: descriptorFor(from)!, target: descriptorFor(to)!, ends });
+  }, [descriptorFor, isValidConnection]);
+
+  // Clicking one dot, then another (dragging ends in onConnectEnd)
   const onConnect = useCallback((c: Connection) => {
-    const source = descriptorFor(c.source);
-    const target = descriptorFor(c.target);
-    if (source && target && source.key !== target.key) setPendingConnect({ source, target });
-  }, [descriptorFor]);
+    askConnect(c.source, c.target, { from: sideOfHandle(c.sourceHandle), to: sideOfHandle(c.targetHandle) });
+  }, [askConnect]);
+
+  /** The object drawn at a point of the canvas, if any. */
+  const objectAt = useCallback((at: { x: number; y: number }) => getIntersectingNodes(
+    { x: at.x - 1, y: at.y - 1, width: 2, height: 2 }, true,
+  ).filter((n) => isObjectNode(n as CanvasNode)).pop() as ObjectNodeType | undefined, [getIntersectingNodes]);
+
+  /** A drawn line was released: on a dot, near one or anywhere on a box. */
+  const onConnectEnd = useCallback<OnConnectEnd>((event, state) => {
+    setConnecting(false);
+    if (!state.fromHandle) return;
+    const pointer = 'changedTouches' in event ? event.changedTouches[0] : event;
+    const under = objectAt(screenToFlowPosition({ x: pointer.clientX, y: pointer.clientY }));
+    const drop = dropTarget(under?.id ?? null, state.isValid ? state.toHandle : null);
+    if (!drop) return;
+    askConnect(state.fromHandle.nodeId, drop.key, { from: sideOfHandle(state.fromHandle.id), to: drop.to });
+  }, [askConnect, objectAt, screenToFlowPosition]);
 
   const selectedCable = useMemo(
     () => (graphEdges.cables ?? []).find((c) => c.id === selectedCableId) ?? null,
@@ -813,9 +837,7 @@ function Editor({ config }: { config: EditorConfig }) {
   const reconnectFlow = useCallback(async (flowId: number, end: ConnectionEnd, at: { x: number; y: number }) => {
     const flow = graphEdges.flows.find((f) => f.id === flowId);
     if (!flow || !perms.change_connection) return;
-    const hit = getIntersectingNodes({ x: at.x - 1, y: at.y - 1, width: 2, height: 2 }, true)
-      .filter((n) => isObjectNode(n as CanvasNode))
-      .pop() as ObjectNodeType | undefined;
+    const hit = objectAt(at);
     const check = reconnectPatch(flow, end, hit?.data.desc ?? null);
     if ('error' in check) {
       // Dropped back on its own object: nothing to do, no message
@@ -836,7 +858,7 @@ function Editor({ config }: { config: EditorConfig }) {
     } finally {
       setBusy(false);
     }
-  }, [api, getIntersectingNodes, graphEdges.flows, notify, perms.change_connection, refreshGraph, setEdgeStyle]);
+  }, [api, objectAt, graphEdges.flows, notify, perms.change_connection, refreshGraph, setEdgeStyle]);
 
   const addMissing = useCallback(async () => {
     setBusy(true);
@@ -1398,7 +1420,7 @@ function Editor({ config }: { config: EditorConfig }) {
               canEdit={layoutEditable}
             />
           )}
-          <div className="nsc-flow" ref={wrapperRef} onDragOver={onDragOver} onDrop={onDrop}>
+          <div className={`nsc-flow${connecting ? ' nsc-connecting' : ''}`} ref={wrapperRef} onDragOver={onDragOver} onDrop={onDrop}>
             {loading && <div className="nsc-overlay text-muted">{t('Loading canvas…')}</div>}
             {!loading && nodes.length === 0 && (
               <div className="nsc-overlay nsc-empty text-muted">
@@ -1429,6 +1451,9 @@ function Editor({ config }: { config: EditorConfig }) {
               onNodeDragStop={onNodeDragStop}
               onBeforeDelete={onBeforeDelete}
               onConnect={onConnect}
+              onConnectStart={() => setConnecting(true)}
+              onConnectEnd={onConnectEnd}
+              connectionRadius={30}
               isValidConnection={isValidConnection}
               connectionMode={ConnectionMode.Loose}
               onEdgeClick={(_, edge) => {
@@ -1692,16 +1717,29 @@ function Editor({ config }: { config: EditorConfig }) {
             describe={descriptorFor}
             flows={graphEdges.flows}
             onDone={async ({ connectionId, message }) => {
+              const { source, target, ends } = pendingConnect;
+              const derived = (e: GraphResponse['edges']) => [...(e.cables ?? []), ...e.runs_on];
+              const lineId = (e: { id: string; source: string; target: string }) => `${e.id}|${e.source}|${e.target}`;
+              const before = new Set(derived(graphEdges).map(lineId));
               setPendingConnect(null);
               notify(message, 'success');
               const g = await refreshGraph();
+              const canStyle = layoutEditable && canSaveLayout;
+              // A new cable or "runs on" line keeps the dots it was drawn between, like a connection below
+              if (!connectionId && g && canStyle && (ends.from || ends.to)) {
+                const line = derived(g.edges).find((e) => !before.has(lineId(e))
+                  && [e.source, e.target].includes(source.key) && [e.source, e.target].includes(target.key));
+                if (line) setEdgeStyle(line.id, endsForLine(source.key, line, ends));
+              }
               if (connectionId) {
                 setSelectedFlowId(connectionId);
                 // Same colour as the other lines of its protocol, when they all share one
                 const created = g?.edges.flows.find((f) => f.id === connectionId);
                 const color = g && created && !edgeStylesRef.current[String(connectionId)]?.color
                   ? inheritedColor(g.edges.flows, edgeStylesRef.current, created) : '';
-                if (color && layoutEditable && canSaveLayout) setEdgeStyle(connectionId, { color });
+                if (canStyle && (color || ends.from || ends.to)) {
+                  setEdgeStyle(connectionId, { ...ends, ...(color ? { color } : {}) });
+                }
               }
             }}
           />

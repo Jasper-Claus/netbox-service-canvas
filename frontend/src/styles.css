@@ -225,15 +225,30 @@
   color: var(--nsc-fg);
 }
 .nsc-root .nsc-node .react-flow__handle {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   opacity: 0;
   transition: opacity 0.15s;
 }
-/* Lines attach to the nearest side, so the connect dots only show where they are used: hovering or selecting a box */
+/* Two dots on the top and bottom edge, at the attachment points of the lines (ends.ts) */
+.nsc-root .nsc-node .nsc-dot-top-left,
+.nsc-root .nsc-node .nsc-dot-bottom-left {
+  left: 25%;
+}
+.nsc-root .nsc-node .nsc-dot-top-right,
+.nsc-root .nsc-node .nsc-dot-bottom-right {
+  left: 75%;
+}
+/* Lines attach to the nearest side, so the connect dots only show where they are used: hovering or selecting a box,
+   and on every box while a line is drawn */
 .nsc-root .react-flow__node:hover .nsc-node .react-flow__handle,
-.nsc-root .react-flow__node.selected .nsc-node .react-flow__handle {
+.nsc-root .react-flow__node.selected .nsc-node .react-flow__handle,
+.nsc-root .nsc-connecting .nsc-node .react-flow__handle {
   opacity: 1;
+}
+/* Networks, clusters and links to other canvases cannot be connected */
+.nsc-root .react-flow__node .nsc-node .react-flow__handle:not(.connectable) {
+  opacity: 0;
 }
 .nsc-root .nsc-readonly .nsc-node .react-flow__handle {
   opacity: 0;
