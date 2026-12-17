@@ -57,8 +57,8 @@ Create a second service `prometheus` (TCP 9090 on `monitoring`) the same way, th
 
 Grafana reads metrics from Prometheus. To record that:
 
-1. In edit mode every node has a small dot on its right edge.
-2. Drag from that dot onto the `prometheus` service and let go.
+1. In edit mode, hover the `grafana` service: six dots appear on its edges.
+2. Drag from one of them onto the `prometheus` service and let go. You can drop the line anywhere on it.
 3. Choose **Data flow**. The port is taken from the target service. Optionally describe the data, for example
    *metrics*.
 4. Click **Create connection**.

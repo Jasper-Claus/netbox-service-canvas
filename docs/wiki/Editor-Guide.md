@@ -123,7 +123,10 @@ Lines between nodes come in three kinds:
 
 Arrows show the direction; the label shows protocol, port and data. Proxy connections are drawn a bit thicker.
 
-**Drawing a line:** drag from the dot on the right of a node onto another node. A dialog asks what you mean:
+**Drawing a line:** hover a node to see its six dots, then drag from one of them onto another node. Drop the line on
+a dot (it snaps when you are close) and it stays attached there; drop it anywhere else on the node and that end
+follows the side facing the other object. To change an end later, click the line and then one of the dots; click the
+same dot again to let the end follow the other object. A dialog asks what you mean:
 
 - **Data flow** creates a service connection. The port is taken from the target service (for an application: from
   its services; several ports are offered as buttons). If the source looks like a reverse proxy or tunnel

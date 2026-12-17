@@ -4,6 +4,7 @@ import type { ObjectNode as ObjectNodeType } from '../graph';
 import { useEditor } from '../context';
 import { NO_CONNECTION_TYPES, type ObjectDescriptor } from '../types';
 import { t } from '../i18n';
+import { baseSide, SIDES } from '../ends';
 
 export const NODE_ICONS: Record<string, string> = {
   device: 'mdi-server',
@@ -123,7 +124,6 @@ function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) 
     >
       {toolbar}
       {resizer}
-      <Handle type="target" position={Position.Left} isConnectable={connectable} />
       <div className="nsc-node-head">
         <i className={`mdi ${nodeIcon(desc)}`} />
         <span className="nsc-node-name" title={desc.name}>{desc.name}</span>
@@ -147,7 +147,17 @@ function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) 
         </span>
       )}
       {data.impact === 'root' && <span className="nsc-impact-badge"><i className="mdi mdi-lightning-bolt" /> {t('Failure')}</span>}
-      <Handle type="source" position={Position.Right} isConnectable={connectable} />
+      {/* One dot per attachment point; its id is stored as the end of the drawn line */}
+      {SIDES.map((side) => (
+        <Handle
+          key={side}
+          id={side}
+          type="source"
+          position={baseSide(side) as Position}
+          className={`nsc-dot-${side}`}
+          isConnectable={connectable}
+        />
+      ))}
     </div>
   );
 }

@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.1] – 2026-12-17
+
+Drawing lines is easier.
+
+**Upgrade:** no migration, no new settings.
+
+### Changed
+- **Six connect dots per object**, one at each attachment point, instead of two on the left and right. They are larger
+  and show on every object while a line is drawn.
+- **A line keeps the dots it was drawn between**: connections, new cables and "runs on" lines stay attached there.
+- A line drawn from the left dot of an object starts at that object; it was created the other way round before.
+
+### Fixed
+- A line dropped on an object, but not on one of its dots, was discarded. It now connects; its end follows the side
+  facing the other object. Within 30 px a line snaps to the nearest dot.
+
 ## [0.12.0] – 2026-12-14
 
 A legend for the colours on the canvas.
@@ -367,7 +383,8 @@ possible, and the test suite is fully green again.
 - Initial release: `ServiceConnection`, `ConnectionHop`, canvases with groups and nodes, interactive editor (drag &
   drop, edge drawing, auto layout, autosave, PNG/SVG export), REST API, GraphQL and NetBox UI integration.
 
-[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Jasper-Claus/netbox-service-canvas/compare/v0.9.0...v0.10.0
