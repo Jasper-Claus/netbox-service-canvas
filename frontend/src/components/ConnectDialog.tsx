@@ -6,8 +6,8 @@ import { useEditor } from '../context';
 import { parseKey } from '../graph';
 import type { Flow, ObjectDescriptor } from '../types';
 import { Modal } from './Modal';
-import { NewCableFields } from './NewCableFields';
-import { newCablePayload, type NewCable } from '../cables';
+import { NewCableFields, NewWirelessFields } from './NewCableFields';
+import { newCablePayload, newWirelessPayload, type NewCable, type NewWireless } from '../cables';
 import { t } from '../i18n';
 
 interface Props {
@@ -22,7 +22,7 @@ interface Props {
   flows?: Flow[];
 }
 
-type Mode = 'runs_on' | 'flow' | 'cable';
+type Mode = 'runs_on' | 'flow' | 'cable' | 'wireless';
 
 /** Which of the two objects is the service and which the host, if a "runs on" relation is possible. */
 export function runsOnPair(a: ObjectDescriptor, b: ObjectDescriptor): { service: ObjectDescriptor; host: ObjectDescriptor } | null {
@@ -37,9 +37,12 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
   const canRunsOn = !!pair && perms.change_service;
   const canFlow = perms.add_connection;
   // Two devices: a physical cable is the likely wish
-  const canCable = !!perms.add_cable && source.type === 'device' && target.type === 'device';
+  const twoDevices = source.type === 'device' && target.type === 'device';
+  const canCable = !!perms.add_cable && twoDevices;
+  const canWireless = !!perms.add_wirelesslink && twoDevices;
   const [mode, setMode] = useState<Mode>(canCable ? 'cable' : canFlow ? 'flow' : 'runs_on');
   const [cable, setCable] = useState<NewCable>({ a: null, b: null, status: 'connected', length_unit: 'm' });
+  const [wireless, setWireless] = useState<NewWireless>({ a: null, b: null });
 
   const suggestion = useMemo(() => suggestConnection(source, target, describe), [source, target, describe]);
   const duplicates = useMemo(() => existingBetween(flows, source.key, target.key), [flows, source.key, target.key]);
@@ -69,6 +72,15 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
         }
         await api.createCable(payload.data);
         onDone({ message: t('Cable created.') });
+      } else if (mode === 'wireless') {
+        const payload = newWirelessPayload(wireless);
+        if ('error' in payload) {
+          setError(t(payload.error));
+          setBusy(false);
+          return;
+        }
+        await api.createWirelessLink(payload.data);
+        onDone({ message: t('WLAN connection created.') });
       } else if (mode === 'runs_on' && pair) {
         const host = parseKey(pair.host.key)!;
         await api.setServiceParent(pair.service.id, host.label, host.id);
@@ -109,7 +121,7 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || (mode === 'cable' ? !cable.a || !cable.b : mode === 'flow' ? !canFlow || !portValid : !canRunsOn)}
+            disabled={busy || (mode === 'cable' ? !cable.a || !cable.b : mode === 'wireless' ? !wireless.a || !wireless.b : mode === 'flow' ? !canFlow || !portValid : !canRunsOn)}
             onClick={submit}
           >
             {busy ? t('Saving…') : t('Create')}
@@ -126,6 +138,14 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
             <input className="form-check-input" type="radio" id="nsc-mode-cable" checked={mode === 'cable'} onChange={() => setMode('cable')} />
             <label className="form-check-label" htmlFor="nsc-mode-cable">
               {t('Cable')} <span className="text-muted">{t('creates a NetBox cable between two interfaces')}</span>
+            </label>
+          </div>
+        )}
+        {canWireless && (
+          <div className="form-check">
+            <input className="form-check-input" type="radio" id="nsc-mode-wireless" checked={mode === 'wireless'} onChange={() => setMode('wireless')} />
+            <label className="form-check-label" htmlFor="nsc-mode-wireless">
+              {t('WLAN')} <span className="text-muted">{t('creates a NetBox wireless link between two WLAN interfaces')}</span>
             </label>
           </div>
         )}
@@ -167,6 +187,7 @@ export function ConnectDialog({ source, target, onClose, onDone, describe, flows
       )}
 
       {mode === 'cable' && <NewCableFields source={source} target={target} value={cable} onChange={setCable} />}
+      {mode === 'wireless' && <NewWirelessFields source={source} target={target} value={wireless} onChange={setWireless} />}
 
       {mode === 'flow' && (
         <>

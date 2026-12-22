@@ -90,6 +90,7 @@ import { LineLegend, type LegendNetwork } from './components/LineLegend';
 import { inheritedColor, lineColor, lineGroups } from './lineColors';
 import type { FlowFilter } from './connections';
 import { CablePanel } from './components/CablePanel';
+import { WirelessPanel } from './components/WirelessPanel';
 import { LinkEdge } from './components/LinkEdge';
 import { undoKey, useUndoHistory } from './history';
 import { LINE_SHAPES, PROTOCOLS } from './choices';
@@ -1143,8 +1144,11 @@ function Editor({ config }: { config: EditorConfig }) {
         { label: t('disabled'), color: [154, 160, 172], dash: [0.5, 1] },
         { label: t('runs on'), color: [102, 115, 130], dash: [1, 1] },
         { label: t('belongs to (application)'), color: [156, 39, 176], dash: [0.3, 1.2] },
-        ...(showCables && graphEdges.cables?.length
+        ...(showCables && graphEdges.cables?.some((c) => !c.wireless)
           ? [{ label: t('cable'), color: [124, 138, 160] as [number, number, number] }]
+          : []),
+        ...(showCables && graphEdges.cables?.some((c) => c.wireless)
+          ? [{ label: t('WLAN'), color: [14, 165, 233] as [number, number, number], dash: [0.3, 1.2] }]
           : []),
         // Line colours of this canvas ("HTTP (22)" in orange)
         ...lineGroups(canvasFlows, edgeStylesRef.current).filter((g) => g.color).map((g) => ({
@@ -1555,7 +1559,16 @@ function Editor({ config }: { config: EditorConfig }) {
               hidden={!!(selectedFlow || selectedCable || selectedNodeDesc)}
             />
           )}
-          {!preview && selectedCable && !selectedFlow && (
+          {!preview && selectedCable?.wireless && !selectedFlow && (
+            <WirelessPanel
+              key={selectedCable.id}
+              link={selectedCable}
+              describe={descriptorFor}
+              onClose={() => setSelectedCableId(null)}
+              onChanged={() => void refreshGraph()}
+            />
+          )}
+          {!preview && selectedCable && !selectedCable.wireless && !selectedFlow && (
             <CablePanel
               key={selectedCable.id + selectedCable.cable_ids.join(',')}
               cable={selectedCable}
@@ -1674,8 +1687,11 @@ function Editor({ config }: { config: EditorConfig }) {
           {!!graphEdges.in_cluster?.length && (
             <span><span className="nsc-legend-line in-cluster" /> {t('in cluster')}</span>
           )}
-          {showCables && !!graphEdges.cables?.length && (
+          {showCables && graphEdges.cables?.some((c) => !c.wireless) && (
             <span><span className="nsc-legend-line cable" /> {t('cable')}</span>
+          )}
+          {showCables && graphEdges.cables?.some((c) => c.wireless) && (
+            <span><span className="nsc-legend-line wireless" /> {t('WLAN')}</span>
           )}
           <LineLegend
             flows={canvasFlows}

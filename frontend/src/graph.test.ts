@@ -835,6 +835,19 @@ describe('physical layer (cables)', () => {
     expect(impactRole(impact, ROUTER)).toBe('none');
   });
 
+  it('draws wireless links dotted, next to a cable, and follows them in the impact analysis', () => {
+    const wlan = { ...cable(ROUTER, SRV1), id: 'wireless:11-13', cable_ids: [], wireless: true, wireless_ids: [4], ssids: ['Home'] };
+    const both = { runs_on: [], part_of: [], flows: [], cables: [cable(ROUTER, SRV1), wlan] };
+    const route = { points: [{ x: 1, y: 2 }] };
+    const lines = buildEdges(both, new Set([ROUTER, SRV1]), { showRunsOn: true }, { [wlan.id]: route });
+    expect(lines.map((e) => e.id)).toEqual([`cable:${ROUTER}-${SRV1}`, wlan.id]);
+    expect(lines[0].style?.strokeDasharray).toBeUndefined();
+    expect(lines[1].className).toContain('nsc-edge-wireless');
+    expect(lines[1].style?.strokeDasharray).toBeTruthy();
+    expect(lines[1].data).toMatchObject({ points: route.points });
+    expect([...computeImpact(ROUTER, { ...both, cables: [wlan] }).unreachable]).toEqual([SRV1]);
+  });
+
   it('does not take the switch down when a server fails', () => {
     const impact = computeImpact(SRV1, edges);
     expect(impact.unreachable.size).toBe(0);

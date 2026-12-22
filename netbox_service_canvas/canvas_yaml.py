@@ -310,10 +310,12 @@ def export_canvas(canvas, user):
     }
 
 
-# Routes of derived lines (cables, "runs on", "part of", "member of", "resolves to", "in cluster") in Canvas.edge_styles
-# are keyed by edge ids built from primary keys. The export names the objects instead, so a route survives an import
-# elsewhere.
-DERIVED_KINDS = ("cable", "runs_on", "part_of", "member_of", "resolves_to", "in_cluster")
+# Routes of derived lines (cables, wireless links, "runs on", "part of", "member of", "resolves to", "in cluster") in
+# Canvas.edge_styles are keyed by edge ids built from primary keys. The export names the objects
+# instead, so a route survives an import elsewhere.
+DERIVED_KINDS = ("cable", "wireless", "runs_on", "part_of", "member_of", "resolves_to", "in_cluster")
+# Links between two devices, id "<kind>:<lower device pk>-<higher device pk>"
+DEVICE_LINK_KINDS = ("cable", "wireless")
 # Kinds whose id names one object (the line's other end is derived from it)
 SINGLE_OBJECT_KINDS = ("runs_on", "in_cluster")
 _KEY = re.compile(r"([a-z_]+\.[a-z0-9_]+):(\d+)")
@@ -324,7 +326,7 @@ def _derived_objects(key):
     kind, _sep, rest = key.partition(":")
     if kind not in DERIVED_KINDS or not rest:
         return None
-    if kind == "cable":
+    if kind in DEVICE_LINK_KINDS:
         a, _sep, b = rest.partition("-")
         if not (a.isdigit() and b.isdigit()):
             return None
@@ -336,9 +338,9 @@ def _derived_objects(key):
 
 def _derived_key(kind, objects):
     """Derived edge id from resolved objects (inverse of _derived_objects); cables: lower device pk first."""
-    if kind == "cable":
+    if kind in DEVICE_LINK_KINDS:
         a, b = sorted(obj.pk for _label, obj in objects)
-        return f"cable:{a}-{b}"
+        return f"{kind}:{a}-{b}"
     return kind + ":" + ":".join(f"{label}:{obj.pk}" for label, obj in objects)
 
 
@@ -394,7 +396,7 @@ def _import_routes(items, user):
             if item.get(field) in EDGE_SIDES:
                 style[field] = item[field]
         # A cable is drawn from its lower device pk; if that order differs here, the route runs the other way
-        if kind == "cable" and objects[0][1].pk > objects[1][1].pk:
+        if kind in DEVICE_LINK_KINDS and objects[0][1].pk > objects[1][1].pk:
             style["points"].reverse()
             style["from"], style["to"] = style.get("to", ""), style.get("from", "")
             style = {k: v for k, v in style.items() if v != ""}

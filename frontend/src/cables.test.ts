@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choiceValue, endLabel, newCablePayload, portOptions, swapPort, type CableRecord } from './cables';
+import { choiceValue, endLabel, isWirelessPort, newCablePayload, newWirelessPayload, portOptions, swapPort, type CableRecord } from './cables';
 
 const cable: CableRecord = {
   id: 9,
@@ -75,6 +75,26 @@ describe('new cables', () => {
     expect(newCablePayload({ a, b: a })).toHaveProperty('error');
     expect(newCablePayload({ a, b, color: 'red' })).toHaveProperty('error');
     expect(newCablePayload({ a, b, length: '-3' })).toHaveProperty('error');
+  });
+});
+
+describe('wireless links', () => {
+  it('tells radio interfaces from ports that take a cable', () => {
+    const port = (type: string) => ({ id: 1, name: 'x', cable: null, type: { value: type, label: type } });
+    for (const type of ['ieee802.11a', 'ieee802.11ax', 'ieee802.11be', 'ieee802.15.1', 'other-wireless', 'lte', '4g', '5g']) {
+      expect(isWirelessPort(port(type)), type).toBe(true);
+    }
+    for (const type of ['1000base-t', '5gbase-t', '4gfc-sfp', 'virtual', 'other']) {
+      expect(isWirelessPort(port(type)), type).toBe(false);
+    }
+    expect(isWirelessPort({ id: 1, name: 'x', cable: null })).toBe(false);
+  });
+
+  it('builds the payload, or refuses a missing end', () => {
+    expect(newWirelessPayload({ a: 1, b: 2, ssid: ' Home ' })).toEqual({
+      data: { interface_a: 1, interface_b: 2, ssid: 'Home', status: 'connected' },
+    });
+    expect(newWirelessPayload({ a: 1, b: null })).toHaveProperty('error');
   });
 });
 

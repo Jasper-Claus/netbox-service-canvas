@@ -1483,6 +1483,13 @@
 .nsc-root .nsc-legend-line.cable {
   border-top: 3px solid #7c8aa0;
 }
+/* Wireless links: dotted, after the cable rule because these lines carry both classes */
+.nsc-root .nsc-edge-wireless .react-flow__edge-path {
+  stroke: #0ea5e9;
+}
+.nsc-root .nsc-legend-line.wireless {
+  border-top: 3px dotted #0ea5e9;
+}
 
 /* Read-only preview on the canvas detail page (inside a NetBox card) */
 .nsc-root.nsc-preview-root .nsc-editor {

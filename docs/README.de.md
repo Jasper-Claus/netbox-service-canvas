@@ -284,6 +284,8 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **Kabel auf der Canvas bearbeiten**: ein Kabel anklicken, um es auf einen anderen Port zu stecken (zum Beispiel
   Switch-Port tauschen), Label, Typ, Status, Farbe und Länge zu ändern oder ein neues Kabel zwischen zwei Devices zu
   ziehen. Alles wird in NetBox gespeichert.
+- **WLAN**: Wireless Links aus NetBox erscheinen als gepunktete blaue Linien zwischen Devices. Zum Anlegen eine Linie
+  zwischen zwei Devices ziehen und *WLAN* wählen, zum Beispiel vom Repeater zum Router.
 - **Suche** in der Werkzeugleiste: ein Objekt nach Name, Host, IP oder Port finden und hinspringen.
 - **Knoten-Panel**: Details, Verbindungen und Kabel des ausgewählten Objekts, Schnell-Bearbeiten für Services und
   Applications, Links zu den NetBox-Seiten.

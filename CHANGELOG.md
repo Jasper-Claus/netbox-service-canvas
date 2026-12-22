@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Upgrade:** no migration, no new settings. Users need the NetBox permission to view wireless links to see them.
+
+### Added
+- **WLAN between devices**: a line between two devices can be a wireless link (repeater to router, for example).
+  Choose *WLAN*, a WLAN interface at each end and optionally the SSID; it is saved as a NetBox wireless link. Existing
+  wireless links appear on the canvas as dotted blue lines, next to a cable between the same devices. Click one to
+  change SSID and status. *Add missing* and the impact analysis follow them like cables.
+
+### Changed
+- The cable dialog no longer offers WLAN interfaces, which NetBox refuses for cables.
+
 ## [0.12.1] – 2026-12-17
 
 Drawing lines is easier.

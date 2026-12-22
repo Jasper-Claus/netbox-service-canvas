@@ -50,6 +50,7 @@ DERIVED = {
     "member_of": {"color": "#0d9488", "width": 1.5, "dash": None},
     "in_cluster": {"color": "#4263eb", "width": 1.5, "dash": "6 3"},
     "cables": {"color": "#7c8aa0", "width": 3, "dash": None},
+    "wireless": {"color": "#0ea5e9", "width": 3, "dash": "1 7"},
 }
 TYPE_LABELS = {
     "device": "Device",
@@ -471,7 +472,11 @@ def canvas_svg(canvas, user, theme="light"):
             labels.append((*_along(pts, _label_fraction(lane, source, target)), label))
 
     for kind, spec in DERIVED.items():
-        for edge in edges.get(kind, []):
+        # Wireless links are entries of "cables"
+        links = edges.get("cables" if kind == "wireless" else kind, [])
+        for edge in links:
+            if kind in ("cables", "wireless") and bool(edge.get("wireless")) != (kind == "wireless"):
+                continue
             line(
                 edge["source"],
                 edge["target"],

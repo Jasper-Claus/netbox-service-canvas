@@ -453,11 +453,11 @@ export function NodePanel({
 
             {desc.type === 'device' && links.length > 0 && (
               <>
-                <h6 className="nsc-panel-subtitle">{t('Cables on this canvas')}</h6>
+                <h6 className="nsc-panel-subtitle">{t('Cables and WLAN on this canvas')}</h6>
                 <div className="list-group list-group-flush mb-2">
                   {links.map(({ cable, otherKey, otherName, pairs }) => (
                     <div key={cable.id} className="list-group-item nsc-conn-item">
-                      <i className="mdi mdi-ethernet-cable" />
+                      <i className={`mdi ${cable.wireless ? 'mdi-wifi' : 'mdi-ethernet-cable'}`} />
                       <button
                         type="button"
                         className="btn btn-link p-0 text-start flex-grow-1 min-w-0 text-reset text-decoration-none"
@@ -468,6 +468,7 @@ export function NodePanel({
                         {pairs.map(([own, other]) => (
                           <span key={`${own}-${other}`} className="d-block small text-muted">{own} → {other}</span>
                         ))}
+                        {!!cable.ssids?.length && <span className="d-block small text-muted">{cable.ssids.join(', ')}</span>}
                         {(!cable.active || cable.patched) && (
                           <span className="d-block small text-muted">
                             {[!cable.active && t('not connected yet'), cable.patched && t('via patch panel')]
@@ -475,13 +476,15 @@ export function NodePanel({
                           </span>
                         )}
                       </button>
-                      {cable.cable_ids.length > 0 && (
+                      {(cable.cable_ids.length > 0 || !!cable.wireless_ids?.length) && (
                         <a
-                          href={`${netboxBase}dcim/cables/${cable.cable_ids[0]}/`}
+                          href={cable.wireless_ids?.length
+                            ? `${netboxBase}wireless/wireless-links/${cable.wireless_ids[0]}/`
+                            : `${netboxBase}dcim/cables/${cable.cable_ids[0]}/`}
                           target="_blank"
                           rel="noreferrer"
                           className="text-muted"
-                          title={t('Open cable in NetBox')}
+                          title={cable.wireless ? t('Open in NetBox') : t('Open cable in NetBox')}
                         >
                           <i className="mdi mdi-open-in-new" />
                         </a>

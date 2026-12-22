@@ -1,8 +1,9 @@
 """
 Read-side helpers for the canvas editor: turn NetBox objects into compact node descriptors and derive the edges
 between them. Edges are never stored per canvas. They come from Service.parent ("runs on"), Application.services
-("part of"), ServiceConnection, the cables documented in NetBox (physical layer), the cluster of VMs and hosts ("in
-cluster") and, for Prefix and VLAN nodes, the IP addresses and interface VLANs of the devices/VMs ("member of").
+("part of"), ServiceConnection, the cables and wireless links documented in NetBox (physical layer), the cluster of
+VMs and hosts ("in cluster") and, for Prefix and VLAN nodes, the IP addresses and interface VLANs of the
+devices/VMs ("member of").
 
 Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 """
@@ -10,6 +11,7 @@ Object keys have the form "<app_label>.<model>:<pk>", e.g. "ipam.service:12".
 from collections import defaultdict
 
 from circuits.models import Circuit
+from dcim.choices import LinkStatusChoices
 from dcim.models import Cable, Device, Interface
 from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
@@ -19,6 +21,7 @@ from ipam.choices import PrefixStatusChoices
 from ipam.models import VLAN, IPAddress, Prefix, Service
 from netbox.plugins import get_plugin_config
 from virtualization.models import Cluster, VirtualMachine, VMInterface
+from wireless.models import WirelessLink
 
 from .compat import service_ports
 from .icons import device_icon, vm_icon
@@ -557,6 +560,79 @@ def cable_links(user, device_pks):
     return sorted(links.values(), key=lambda link: link["id"])
 
 
+def wireless_links(user, device_pks):
+    """
+    Wireless links (NetBox: Wireless > Wireless Links) of the given devices, in the same form as cable_links() with
+    `wireless` set. Links between the same two devices are merged; a cable between them stays a line of its own. Read
+    from the links themselves, not from Interface.wireless_link: that holds only the latest link of a radio, while an
+    access point has one per client.
+    """
+    if not device_pks:
+        return []
+    rows = list(
+        _visible(WirelessLink.objects.all(), user)
+        .filter(
+            Q(interface_a__device__in=device_pks)
+            | Q(interface_b__device__in=device_pks)
+        )
+        .order_by("pk")
+        .values_list("pk", "interface_a_id", "interface_b_id", "ssid", "status")
+    )
+    if not rows:
+        return []
+    ports = {
+        pk: {
+            "type": "dcim.interface",
+            "id": pk,
+            "name": name,
+            "device": make_key("dcim.device", device_id),
+            "cable": None,
+            "_device_pk": device_id,
+        }
+        for pk, name, device_id in (
+            _visible(Interface.objects.all(), user)
+            .filter(pk__in={pk for row in rows for pk in row[1:3]})
+            .values_list("pk", "name", "device_id")
+        )
+    }
+    links = {}
+    for pk, a_id, b_id, ssid, status in rows:
+        a, b = ports.get(a_id), ports.get(b_id)
+        if a is None or b is None or a["_device_pk"] == b["_device_pk"]:
+            continue
+        if a["_device_pk"] > b["_device_pk"]:
+            a, b = b, a
+        link = links.setdefault(
+            (a["_device_pk"], b["_device_pk"]),
+            {
+                "id": f"wireless:{a['_device_pk']}-{b['_device_pk']}",
+                "source": a["device"],
+                "target": b["device"],
+                "interfaces": [],
+                "ports": [],
+                "cable_ids": [],
+                "active": True,
+                "patched": False,
+                "color": "",
+                "wireless": True,
+                "wireless_ids": [],
+                "ssids": [],
+            },
+        )
+        link["interfaces"].append([a["name"], b["name"]])
+        link["ports"].append(
+            {
+                "a": {k: v for k, v in a.items() if not k.startswith("_")},
+                "b": {k: v for k, v in b.items() if not k.startswith("_")},
+            }
+        )
+        link["wireless_ids"].append(pk)
+        if ssid and ssid not in link["ssids"]:
+            link["ssids"].append(ssid)
+        link["active"] = link["active"] and status == LinkStatusChoices.STATUS_CONNECTED
+    return sorted(links.values(), key=lambda link: link["id"])
+
+
 def _prefix_matches(prefix, address, vrf_id):
     """The IP lies in the prefix (NetBox rule: same VRF; a global container prefix matches every VRF)."""
     if address.ip not in prefix.prefix:
@@ -784,7 +860,7 @@ def build_edges(user, node_keys, descriptors):
       * runs_on: service -> its parent device/VM, and VM -> the device it is pinned to (if both are present)
       * part_of: service -> application it belongs to (if both are present)
       * flow:    every ServiceConnection whose source and target are both present
-      * cables:  physical links between devices (NetBox cables, also through patch panels)
+      * cables:  physical links between devices (NetBox cables, also through patch panels, and wireless links)
       * member_of: device/VM -> prefix/VLAN it is in, prefix -> its VLAN (only if networks are on the canvas), and
         DNS record -> the IP addresses it resolves to ("resolves_to:" ids)
       * in_cluster: host device -> its cluster, VM -> its cluster (drawn only for VMs not pinned to a host on the
@@ -848,7 +924,7 @@ def build_edges(user, node_keys, descriptors):
     device_pks = keys_by_label.get("dcim.device", set())
     cables = [
         link
-        for link in cable_links(user, device_pks)
+        for link in cable_links(user, device_pks) + wireless_links(user, device_pks)
         if link["source"] in present and link["target"] in present
     ]
     member_of = []
@@ -977,7 +1053,7 @@ def missing_keys(user, node_keys):
       * parents of services on the canvas
       * services of applications on the canvas, and applications of services on the canvas
       * the other endpoint of every connection touching an object on the canvas
-      * devices cabled to devices on the canvas (switches, routers, …)
+      * devices linked by cable or WLAN to devices on the canvas (switches, routers, …)
       * devices/VMs in prefixes and VLANs on the canvas, the VLAN of a prefix and the prefixes of a VLAN
       * the device/VM an IP address on the canvas is configured on
       * DNS records of IP addresses on the canvas, and the IP addresses of DNS records on the canvas
@@ -1007,7 +1083,7 @@ def missing_keys(user, node_keys):
             .values_list("pk", flat=True)
         ):
             found.add(make_key("virtualization.virtualmachine", pk))
-        for link in cable_links(user, device_pks):
+        for link in cable_links(user, device_pks) + wireless_links(user, device_pks):
             found.update((link["source"], link["target"]))
     ip_pks = keys_by_label.get(IP_LABEL)
     if ip_pks:

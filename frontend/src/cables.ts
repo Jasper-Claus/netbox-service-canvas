@@ -120,6 +120,37 @@ export function newCablePayload(c: NewCable): { data: Record<string, unknown> } 
   return { data };
 }
 
+/** A wireless link as returned by the NetBox API (only the fields the editor uses). */
+export interface WirelessRecord {
+  id: number;
+  ssid: string;
+  status: string | { value: string; label: string } | null;
+  interface_a: { id: number; name: string };
+  interface_b: { id: number; name: string };
+  display_url?: string;
+}
+
+/** Longest SSID NetBox (and IEEE 802.11) allows. */
+export const SSID_MAX = 32;
+
+/** NetBox interface types of radios (dcim.constants.WIRELESS_IFACE_TYPES): they take wireless links, never cables. */
+export function isWirelessPort(port: PortRecord): boolean {
+  return /^(ieee802\.1[15]|other-wireless$|gsm$|cdma$|lte$|[45]g$)/.test(port.type?.value ?? '');
+}
+
+export interface NewWireless {
+  a: number | null;
+  b: number | null;
+  ssid?: string;
+  status?: string;
+}
+
+/** POST payload of a new wireless link between two radio interfaces, or the reason why not. */
+export function newWirelessPayload(w: NewWireless): { data: Record<string, unknown> } | { error: string } {
+  if (!w.a || !w.b) return { error: 'Choose a WLAN interface at both ends.' };
+  return { data: { interface_a: w.a, interface_b: w.b, ssid: (w.ssid ?? '').trim(), status: w.status || 'connected' } };
+}
+
 /** Text of the port names at one end of a link: the first name, "+n" for more. */
 export function endLabel(names: string[]): string {
   const unique = [...new Set(names.filter(Boolean))];

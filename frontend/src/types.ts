@@ -243,7 +243,7 @@ export interface Portal {
   flow: Flow;
 }
 
-/** Physical link between two devices, from the cables documented in NetBox (merged per device pair). */
+/** Physical link between two devices, from the cables or wireless links documented in NetBox (merged per device pair). */
 export interface Cable {
   id: string;
   source: string; // device key
@@ -259,6 +259,11 @@ export interface Cable {
   ports?: CablePortPair[];
   /** Colour of all cables of the link ("rrggbb"), empty when none or mixed. */
   color?: string;
+  /** The link is one or more NetBox wireless links instead of cables (`cable_ids` is empty then). */
+  wireless?: boolean;
+  /** NetBox wireless links of the line (same order as `interfaces`). */
+  wireless_ids?: number[];
+  ssids?: string[];
 }
 
 /** One end of a link: the port and the cable plugged into it. */
@@ -317,6 +322,9 @@ export interface Perms {
   /** NetBox cables (dcim); older backends do not send them. */
   add_cable?: boolean;
   change_cable?: boolean;
+  /** NetBox wireless links; older backends do not send them. */
+  add_wirelesslink?: boolean;
+  change_wirelesslink?: boolean;
   add_virtualmachine: boolean;
   add_application: boolean;
   change_application: boolean;

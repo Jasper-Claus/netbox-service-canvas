@@ -13,6 +13,7 @@ from ipam.models import VLAN, VRF, IPAddress, Prefix
 from users.models import ObjectPermission
 from utilities.testing import APITestCase, APIViewTestCases
 from virtualization.models import Cluster, ClusterType, VirtualMachine, VMInterface
+from wireless.models import WirelessLink
 
 from ..models import (
     Application,
@@ -688,6 +689,81 @@ class CanvasCablesAPITest(APITestCase):
         response = self.client.get(self.url('missing'), **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
         self.assertIn(f"dcim.device:{self.o['device2'].pk}", response.data['objects'])
+
+
+class CanvasWirelessAPITest(APITestCase):
+    """
+    Physical layer: NetBox wireless links between devices on the canvas.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.router = create_test_device('Router')
+        cls.repeater = create_test_device('Repeater')
+        cls.bridge = create_test_device('Hue Bridge')
+        cls.radio, cls.uplink, cls.client_radio = (
+            Interface.objects.create(device=d, name='wlan1', type='ieee802.11ax')
+            for d in (cls.router, cls.repeater, cls.bridge)
+        )
+        cls.canvas = Canvas.objects.create(name='WLAN')
+        for obj in (cls.router, cls.repeater):
+            CanvasNode.objects.create(canvas=cls.canvas, object=obj, x=0, y=0)
+
+    def url(self, action='graph'):
+        return reverse(f'{NAMESPACE}-api:canvas-{action}', kwargs={'pk': self.canvas.pk})
+
+    def grant_view(self, *extra):
+        self.add_permissions(
+            'netbox_service_canvas.view_canvas', 'netbox_service_canvas.view_serviceconnection',
+            'dcim.view_device', 'dcim.view_interface', *extra,
+        )
+
+    def links(self):
+        response = self.client.get(self.url(), **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        return response.data['edges']['cables']
+
+    def test_editor_creates_and_changes_a_link(self):
+        # Exactly the payloads of the editor (frontend/src/cables.ts, WirelessPanel.tsx)
+        self.grant_view('wireless.view_wirelesslink', 'wireless.add_wirelesslink', 'wireless.change_wirelesslink')
+        response = self.client.post(reverse('wireless-api:wirelesslink-list'), {
+            'interface_a': self.uplink.pk, 'interface_b': self.radio.pk, 'ssid': 'Home', 'status': 'connected',
+        }, format='json', **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        pk = response.data['id']
+        link, = self.links()
+        # The end with the lower device pk is the source, whatever side it has in NetBox
+        self.assertEqual(link['id'], f'wireless:{self.router.pk}-{self.repeater.pk}')
+        self.assertEqual(link['source'], f'dcim.device:{self.router.pk}')
+        self.assertEqual(link['ports'][0]['a']['id'], self.radio.pk)
+        self.assertEqual((link['wireless'], link['wireless_ids'], link['cable_ids']), (True, [pk], []))
+        self.assertEqual((link['ssids'], link['active']), (['Home'], True))
+
+        response = self.client.patch(
+            reverse('wireless-api:wirelesslink-detail', kwargs={'pk': pk}),
+            {'ssid': '', 'status': 'planned'}, format='json', **self.header,
+        )
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        link, = self.links()
+        self.assertEqual((link['ssids'], link['active']), ([], False))
+
+    def test_radio_with_several_links_and_a_cable_beside(self):
+        for other in (self.uplink, self.client_radio):
+            WirelessLink.objects.create(interface_a=self.radio, interface_b=other)
+        eth = [Interface.objects.create(device=d, name='eth0', type='1000base-t') for d in (self.router, self.repeater)]
+        Cable(a_terminations=[eth[0]], b_terminations=[eth[1]]).save()
+        self.grant_view('wireless.view_wirelesslink')
+        pair = f'{self.router.pk}-{self.repeater.pk}'
+        self.assertEqual([link['id'] for link in self.links()], [f'cable:{pair}', f'wireless:{pair}'])
+        # "Add missing" offers the device at the other end of the second link
+        response = self.client.get(self.url('missing'), **self.header)
+        self.assertIn(f'dcim.device:{self.bridge.pk}', response.data['objects'])
+        self.assertIn('stroke="#0ea5e9"', canvas_svg(self.canvas, self.user))
+
+    def test_hidden_without_permission(self):
+        WirelessLink.objects.create(interface_a=self.radio, interface_b=self.uplink)
+        self.grant_view()
+        self.assertEqual(self.links(), [])
 
 
 class CanvasPatchPanelAPITest(APITestCase):
@@ -1439,6 +1515,7 @@ class CanvasYamlAPITest(APITestCase):
         self.canvas.edge_styles = {
             **self.canvas.edge_styles,
             f'cable:{d1.pk}-{d2.pk}': route,
+            f'wireless:{d1.pk}-{d2.pk}': route,
             f'runs_on:ipam.service:{grafana.pk}': route,
             'cable:999998-999999': route,  # devices that no longer exist: not exported
         }
@@ -1448,6 +1525,7 @@ class CanvasYamlAPITest(APITestCase):
         kinds = {(r['kind'], tuple(tuple(o.items())[0] for o in r['objects'])) for r in data['routes']}
         self.assertEqual(kinds, {
             ('cable', (('device', 'Device 1'), ('device', 'Device 2'))),
+            ('wireless', (('device', 'Device 1'), ('device', 'Device 2'))),
             ('runs_on', (('service', 'grafana@Device 2'),)),
         })
         self.assertEqual(data['routes'][0]['points'], [[300, 40], [300, 90]])
@@ -1457,6 +1535,7 @@ class CanvasYamlAPITest(APITestCase):
         self.assertHttpStatus(response, status.HTTP_200_OK)
         copy.refresh_from_db()
         self.assertEqual(copy.edge_styles[f'cable:{d1.pk}-{d2.pk}'], route)
+        self.assertEqual(copy.edge_styles[f'wireless:{d1.pk}-{d2.pk}'], route)
         self.assertEqual(copy.edge_styles[f'runs_on:ipam.service:{grafana.pk}'], route)
 
     def test_cable_route_turns_round_when_the_device_order_differs(self):

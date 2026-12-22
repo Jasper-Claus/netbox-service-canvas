@@ -1,4 +1,4 @@
-import { PORT_ENDPOINTS, type CableRecord, type PortRecord, type PortType } from './cables';
+import { PORT_ENDPOINTS, type CableRecord, type PortRecord, type PortType, type WirelessRecord } from './cables';
 import type {
   CanvasFooter, EditorConfig, ExtraType, GraphResponse, Hop, LayoutPayload, ObjectDescriptor, RevisionBrief, RevisionDiff,
 } from './types';
@@ -261,6 +261,24 @@ export class Api {
 
   createCable(data: Record<string, unknown>) {
     return request<CableRecord>('POST', `${this.root}dcim/cables/`, data);
+  }
+
+  /** NetBox wireless links by id. */
+  async wirelessLinks(ids: number[]) {
+    if (!ids.length) return [];
+    const params = ids.map((id) => `id=${id}`).join('&');
+    const list = await request<ListResponse<WirelessRecord>>(
+      'GET', `${this.root}wireless/wireless-links/?${params}&limit=${ids.length}`,
+    );
+    return list.results;
+  }
+
+  updateWirelessLink(id: number, data: Record<string, unknown>) {
+    return request<WirelessRecord>('PATCH', `${this.root}wireless/wireless-links/${id}/`, data);
+  }
+
+  createWirelessLink(data: Record<string, unknown>) {
+    return request<WirelessRecord>('POST', `${this.root}wireless/wireless-links/`, data);
   }
 
   updateService(id: number, data: Record<string, unknown>) {

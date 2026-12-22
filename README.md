@@ -284,6 +284,8 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   in the toolbar.
 - **Edit cables on the canvas**: click a cable to plug it into another port (for example swap a switch port), change
   label, type, status, colour and length, or draw a new cable between two devices. Everything is saved to NetBox.
+- **WLAN**: NetBox wireless links between devices are dotted blue lines. Draw a line between two devices and choose
+  *WLAN* to create one, for example from a repeater to the router.
 - **Search** in the toolbar: find an object by name, host, IP or port and jump to it.
 - **Node panel**: details, connections and cables of the selected object, quick edit for services and applications,
   links to the NetBox pages.

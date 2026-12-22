@@ -97,7 +97,7 @@ unreachable service are not marked, because the service itself still runs.
 failed or unreachable devices is marked as unreachable, and so is everything running on it. Example: the switch fails,
 the server that is only cabled to that switch is unreachable, and so are its VMs, services and applications. A server
 with a second cable to another switch stays reachable. A failing server never makes its switch unreachable as long as
-the switch has other cables.
+the switch has other cables. Wireless links count like cables.
 
 **Networks** (prefixes and VLANs on the canvas) work the same way. A device or VM whose networks on the canvas have all
 failed is marked as unreachable, and so is everything running on it. A prefix fails together with its VLAN. A failing

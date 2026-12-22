@@ -29,7 +29,7 @@ at the top and the **canvas** in the middle. Clicking a node or a connection ope
 | **Auto layout** | Arrange everything from left to right. Groups stay together. |
 | **Assistant** | Canvas assistant: pick a site, cluster or tag; hosts, VMs, services and applications are placed in columns (host → VM → service → application) with one group per site. Only objects not on the canvas yet are added. An empty canvas offers the same as **Build from NetBox…**. |
 | **Add missing** | Add related objects that are not on the canvas yet: services of hosts, hosts of services, VMs of devices, connection peers, devices cabled to devices on the canvas (switches, routers), members of prefixes and VLANs on the canvas |
-| Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" and "member of" lines, show or hide the cables (physical layer) |
+| Grid / map / link / cable icons | Snap to grid, minimap, show or hide the "runs on" and "member of" lines, show or hide the cables and WLAN links (physical layer) |
 | Fit / reload icons | Show the whole canvas, reload from NetBox |
 | **PNG**, **SVG**, **PDF (A4)** | Export, see [[Export]] |
 | **Analysis** | Failure report, single points of failure, data check and revision compare, see [[Impact Analysis]] |
@@ -120,6 +120,7 @@ Lines between nodes come in three kinds:
 | Grey dashed, thin | Runs on: service on its host, VM on its device | The service's host / the VM's *Device* field |
 | Dotted purple | Service belongs to application | The application's services |
 | Thick grey, interface names as label | Cable between two devices (physical layer, dashed if not connected yet) | The cables in NetBox |
+| Dotted blue, interface names as label | WLAN between two devices (wider dots if not connected yet) | The wireless links in NetBox |
 
 Arrows show the direction; the label shows protocol, port and data. Proxy connections are drawn a bit thicker.
 
@@ -128,6 +129,9 @@ a dot (it snaps when you are close) and it stays attached there; drop it anywher
 follows the side facing the other object. To change an end later, click the line and then one of the dots; click the
 same dot again to let the end follow the other object. A dialog asks what you mean:
 
+- **Cable** and **WLAN** (only between two devices) create a NetBox cable or wireless link between an interface at each
+  end. NetBox takes cables only on wired interfaces and WLAN only on interfaces of a wireless type (IEEE 802.11 …), so
+  each option lists the interfaces that fit.
 - **Data flow** creates a service connection. The port is taken from the target service (for an application: from
   its services; several ports are offered as buttons). If the source looks like a reverse proxy or tunnel
   (Traefik, nginx, Caddy, HAProxy, Pangolin, …), the kind *Proxy* is preselected. A warning appears if the two

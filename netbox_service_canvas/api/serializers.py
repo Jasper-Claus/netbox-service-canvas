@@ -265,7 +265,7 @@ class LayoutPointSerializer(serializers.Serializer):
 
 
 # Ids of derived edges as built by graph.build_edges(): "cable:1-2", "runs_on:ipam.service:3", "part_of:…", …
-DERIVED_EDGE_KEY = re.compile(r'^(cable|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$')
+DERIVED_EDGE_KEY = re.compile(r'^(cable|wireless|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$')
 
 
 def _edge_style_key(key):

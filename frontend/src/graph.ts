@@ -90,7 +90,7 @@ export type DerivedRoute = { points?: Point[]; from?: Side; to?: Side };
 export type Faded = { faded?: boolean };
 
 /** Style keys of derived lines in Canvas.edge_styles are their edge ids ("cable:1-2", "runs_on:ipam.service:3", …). */
-export const DERIVED_STYLE_KEY = /^(cable|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$/;
+export const DERIVED_STYLE_KEY = /^(cable|wireless|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$/;
 
 /** Key of an edge in Canvas.edge_styles: the connection id for connection and portal lines, else the edge id. */
 export function styleKeyOf(edge: CanvasEdge): string | null {
@@ -528,11 +528,11 @@ export function cableEdge(c: Cable): CanvasEdge {
     source: c.source,
     target: c.target,
     type: 'straight',
-    className: `nsc-edge-cable${c.active ? '' : ' nsc-edge-cable-inactive'}`,
+    className: `nsc-edge-cable${c.wireless ? ' nsc-edge-wireless' : ''}${c.active ? '' : ' nsc-edge-cable-inactive'}`,
     style: {
       strokeWidth: 3,
       ...(c.color && /^[0-9a-f]{6}$/i.test(c.color) ? { stroke: `#${c.color}` } : {}),
-      ...(c.active ? {} : { strokeDasharray: '8 4' }),
+      ...(c.wireless ? { strokeDasharray: c.active ? '1 7' : '1 14', strokeLinecap: 'round' as const } : c.active ? {} : { strokeDasharray: '8 4' }),
     },
     label: cableLabel(c),
     labelBgPadding: [4, 2] as [number, number],
