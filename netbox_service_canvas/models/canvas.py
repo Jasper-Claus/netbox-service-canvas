@@ -196,8 +196,8 @@ class CanvasGroup(ChangeLoggedModel):
 
 class CanvasNode(ChangeLoggedModel):
     """
-    The placement of a Device, VirtualMachine, Cluster, Service, Application, IP address, Circuit, Prefix or VLAN on a
-    canvas.
+    The placement of a Device, VirtualMachine, Cluster, Service, Application, IP address, Circuit, Prefix, VLAN or
+    Kubernetes object (custom object) on a canvas.
     """
 
     canvas = models.ForeignKey(
@@ -263,12 +263,9 @@ class CanvasNode(ChangeLoggedModel):
         _validate_object_type(self, "object_type", CANVAS_NODE_MODELS)
         if self.object_type_id:
             from ..graph import \
-                node_labels  # optional types (other plugins) only while installed
+                is_node_label  # optional types (other plugins) only while installed
 
-            if (
-                f"{self.object_type.app_label}.{self.object_type.model}"
-                not in node_labels()
-            ):
+            if not is_node_label(f"{self.object_type.app_label}.{self.object_type.model}"):
                 raise ValidationError(
                     {
                         "object_type": _(

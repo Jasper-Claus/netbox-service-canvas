@@ -38,6 +38,7 @@ function flowName(f: Flow, name: (k: string) => string): string {
  *   - a connection to a host although one of its services listens on that port (should end at the service)
  *   - a connection without port although the target service has exactly one
  *   - a proxy connection to a device/VM, an application without services, a service nobody uses
+ *   - a Kubernetes cluster without nodes on the canvas, a namespace or workload without a cluster
  *   - a VPN network (Tailscale range 100.64.0.0/10, or named like a VPN) without the overlay tag
  *   - a database or storage without a connection to a backup (unless tagged "no backup needed")
  */
@@ -147,13 +148,14 @@ export function checkData(objects: ObjectDescriptor[], edges: GraphEdges): Issue
 
   // 7. Applications without services, services nobody uses or groups
   const partOf = new Set((edges.part_of ?? []).map((p) => p.source));
+  const hasParts = new Set((edges.part_of ?? []).map((p) => p.target));
   const flowEnds = new Set(edges.flows.flatMap((f) => [f.source, f.target]));
   for (const portal of edges.portals ?? []) {
     flowEnds.add(portal.source);
     flowEnds.add(portal.target);
   }
   for (const o of objects) {
-    if (o.type === 'application' && !(o.application?.service_keys.length)) {
+    if (o.type === 'application' && !o.application?.service_keys.length && !o.application?.cluster && !hasParts.has(o.key)) {
       issues.push({
         id: `app-empty:${o.key}`, rule: 'app-empty', severity: 'warning', keys: [o.key],
         text: 'The application {name} has no services, so the impact analysis cannot tell where it runs.',
@@ -168,7 +170,30 @@ export function checkData(objects: ObjectDescriptor[], edges: GraphEdges): Issue
       });
     }
   }
-  issues.push(...checkOverlays(objects), ...checkBackups(objects, edges));
+  issues.push(...checkKubernetes(objects, edges), ...checkOverlays(objects), ...checkBackups(objects, edges));
+  return issues;
+}
+
+function checkKubernetes(objects: ObjectDescriptor[], edges: GraphEdges): Issue[] {
+  const issues: Issue[] = [];
+  const entries = edges.clusters ?? [];
+  const inCluster = new Set(entries.flatMap((c) => [...c.vms, ...c.floating]));
+  for (const o of objects) {
+    if (o.cluster?.kubernetes && !entries.some((c) => c.key === o.key && c.hosts.length)) {
+      issues.push({
+        id: `k8s-no-nodes:${o.key}`, rule: 'k8s-no-nodes', severity: 'info', keys: [o.key],
+        text: 'The Kubernetes cluster {name} has no nodes on this canvas, so the impact analysis cannot tell what happens when a node fails. "Add missing" places them.',
+        params: { name: o.name },
+      });
+    }
+    if (o.type === 'workload' && !inCluster.has(o.key)) {
+      issues.push({
+        id: `workload-alone:${o.key}`, rule: 'workload-alone', severity: 'warning', keys: [o.key],
+        text: '{name} is not assigned to a cluster, so the impact analysis cannot tell where it runs.',
+        params: { name: o.name },
+      });
+    }
+  }
   return issues;
 }
 

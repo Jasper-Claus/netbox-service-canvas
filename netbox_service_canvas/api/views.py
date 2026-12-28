@@ -53,7 +53,7 @@ class ServiceCanvasRootView(APIRootView):
 
 
 class ApplicationViewSet(NetBoxModelViewSet):
-    queryset = Application.objects.prefetch_related('services', 'tags')
+    queryset = Application.objects.select_related('cluster').prefetch_related('services', 'tags')
     serializer_class = serializers.ApplicationSerializer
     filterset_class = filtersets.ApplicationFilterSet
 

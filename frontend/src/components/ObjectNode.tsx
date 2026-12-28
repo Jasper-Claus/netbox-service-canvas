@@ -16,6 +16,8 @@ export const NODE_ICONS: Record<string, string> = {
   ipaddress: 'mdi-ip-outline',
   circuit: 'mdi-transit-connection-variant',
   cluster: 'mdi-server-network',
+  k8snode: 'mdi-server',
+  workload: 'mdi-cube-outline',
   canvas: 'mdi-open-in-app',
   dnsrecord: 'mdi-dns',
   endpoint: 'mdi-cellphone-link',
@@ -32,6 +34,7 @@ export function nodeIcon(desc: ObjectDescriptor): string {
 /** Short type label of a node ("VIP" for IP addresses with the VIP role). */
 export function nodeTypeLabel(desc: ObjectDescriptor): string {
   if (desc.ip?.role === 'vip') return 'VIP';
+  if (desc.type_label) return desc.type_label;
   return NODE_TYPE_LABELS[desc.type] ?? desc.type;
 }
 
@@ -45,6 +48,8 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   ipaddress: 'IP',
   circuit: 'Circuit',
   cluster: 'Cluster',
+  k8snode: 'Node',
+  workload: 'Workload',
   canvas: 'Canvas',
   dnsrecord: 'DNS',
   endpoint: 'Endpoint',
@@ -129,10 +134,16 @@ function ObjectNodeComponent({ id, data, selected }: NodeProps<ObjectNodeType>) 
         <span className="nsc-node-name" title={desc.name}>{desc.name}</span>
         <span className="nsc-node-type">{nodeTypeLabel(desc)}</span>
         {overlay && <span className="nsc-node-badge" title={t('Overlay network: runs over the other networks of its members')}>VPN</span>}
+        {desc.cluster_k8s && desc.control_plane && <span className="nsc-node-badge nsc-badge-control" title={t('Kubernetes control plane')}>CP</span>}
       </div>
       <div className="nsc-node-sub">
         {ports && <span className="nsc-node-ports">{ports}</span>}
         {app?.version && <span>v{app.version}</span>}
+        {app?.cluster && (
+          <span className="text-truncate">
+            <i className={`mdi ${desc.cluster_k8s ? 'mdi-kubernetes' : 'mdi-server-network'}`} /> {app.cluster.name}
+          </span>
+        )}
         {app?.web_url && (
           <a className="nodrag text-truncate" href={app.web_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
             <i className="mdi mdi-open-in-new" /> {app.web_url.replace(/^https?:\/\//i, '')}

@@ -82,6 +82,7 @@ class ApplicationFilter(PrimaryModelFilter):
     criticality: StrFilterLookup[str] | None = strawberry_django.filter_field()
     version: StrFilterLookup[str] | None = strawberry_django.filter_field()
     icon: StrFilterLookup[str] | None = strawberry_django.filter_field()
+    cluster_id: ID | None = strawberry_django.filter_field()
     web_url: StrFilterLookup[str] | None = strawberry_django.filter_field()
 
 

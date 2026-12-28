@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ApiError } from '../api';
 import { useEditor } from '../context';
-import { LABEL_TO_TYPE, makeKey, parseKey } from '../graph';
+import { isCustomObjectKey, LABEL_TO_TYPE, makeKey, parseKey } from '../graph';
 import { t } from '../i18n';
 import type { ObjectDescriptor } from '../types';
 import { Modal, Section } from './Modal';
@@ -38,13 +38,14 @@ interface Props {
 export function ReplaceModal({ desc, onClose, onReplaced }: Props) {
   const { api } = useEditor();
   const ownLabel = parseKey(desc.key)?.label ?? 'dcim.device';
-  const types = [...TYPES].sort((a, b) => Number(b.label === ownLabel) - Number(a.label === ownLabel));
+  const custom = api.extraTypes.filter((e) => isCustomObjectKey(e.label)).map(({ label, title, icon }) => ({ label, title, icon }));
+  const types = [...TYPES, ...custom].sort((a, b) => Number(b.label === ownLabel) - Number(a.label === ownLabel));
   const [picked, setPicked] = useState<Picked>({ label: ownLabel, id: null });
   const [everywhere, setEverywhere] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const newKey = picked.id ? makeKey(picked.label, picked.id) : null;
-  const valid = !!newKey && newKey !== desc.key && !!LABEL_TO_TYPE[picked.label];
+  const valid = !!newKey && newKey !== desc.key && (!!LABEL_TO_TYPE[picked.label] || isCustomObjectKey(newKey));
 
   const submit = async () => {
     if (!valid || !newKey) return;

@@ -121,6 +121,8 @@ export interface ApplicationData {
   web_url?: string;
   description?: string;
   services?: number[];
+  /** Cluster it runs in as a whole (id), e.g. Kubernetes; null = none. */
+  cluster?: number | null;
 }
 
 export class Api {
@@ -230,7 +232,10 @@ export class Api {
   search(label: string, q: string, limit = 25, extra: Record<string, string | number | undefined> = {}) {
     return request<ListResponse<BriefObject>>(
       'GET',
-      `${this.listUrl(label)}${query({ q, limit, brief: 1, ordering: 'name', ...extra })}`,
+      // Custom objects in full: brief leaves out what they belong to (the cluster of a namespace)
+      `${this.listUrl(label)}${query({
+        q, limit, brief: label.startsWith('netbox_custom_objects.') ? undefined : 1, ordering: 'name', ...extra,
+      })}`,
     );
   }
 
@@ -272,7 +277,7 @@ export class Api {
   }
 
   getApplication(id: number) {
-    return request<Omit<ApplicationData, 'services'> & { id: number; services: BriefObject[] }>(
+    return request<Omit<ApplicationData, 'services' | 'cluster'> & { id: number; services: BriefObject[]; cluster?: BriefObject | null }>(
       'GET', `${this.plugin}applications/${id}/`,
     );
   }

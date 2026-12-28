@@ -21,7 +21,7 @@ from utilities.views import (ConditionalLoginRequiredMixin, ViewTab,
                              register_model_view)
 from virtualization.models import VirtualMachine
 
-from . import filtersets, forms, graph, revisions, sharing, tables, thumbnail
+from . import filtersets, forms, graph, kubernetes, revisions, sharing, tables, thumbnail
 from .choices import ConnectionDirectionChoices, ConnectionProtocolChoices
 from .compat import TitledTemplatePanel
 from .constants import EDGE_LINE_STYLES
@@ -186,7 +186,7 @@ class ConnectionHopBulkDeleteView(generic.BulkDeleteView):
 
 @register_model_view(Application, "list", path="", detail=False)
 class ApplicationListView(generic.ObjectListView):
-    queryset = Application.objects.prefetch_related("services").annotate(
+    queryset = Application.objects.select_related("cluster").prefetch_related("services").annotate(
         service_count=Count("services")
     )
     filterset = filtersets.ApplicationFilterSet
@@ -230,7 +230,7 @@ class ApplicationBulkImportView(generic.BulkImportView):
 
 @register_model_view(Application, "bulk_edit", path="edit", detail=False)
 class ApplicationBulkEditView(generic.BulkEditView):
-    queryset = Application.objects.prefetch_related("services").annotate(
+    queryset = Application.objects.select_related("cluster").prefetch_related("services").annotate(
         service_count=Count("services")
     )
     filterset = filtersets.ApplicationFilterSet
@@ -240,7 +240,7 @@ class ApplicationBulkEditView(generic.BulkEditView):
 
 @register_model_view(Application, "bulk_delete", path="delete", detail=False)
 class ApplicationBulkDeleteView(generic.BulkDeleteView):
-    queryset = Application.objects.prefetch_related("services").annotate(
+    queryset = Application.objects.select_related("cluster").prefetch_related("services").annotate(
         service_count=Count("services")
     )
     filterset = filtersets.ApplicationFilterSet
@@ -651,6 +651,20 @@ def _extra_types(user):
                 "list_url": reverse("plugins-api:netbox_endpoints-api:endpoint-list"),
             }
         )
+    for source in kubernetes.sources().values():
+        if user.has_perm(source.label.replace(".", ".view_")):
+            result.append(
+                {
+                    "label": source.label,
+                    "title": source.title_plural,
+                    "icon": kubernetes.ICONS[source.role],
+                    "role": source.role,
+                    "list_url": reverse(
+                        "plugins-api:netbox_custom_objects-api:customobject-list",
+                        kwargs={"custom_object_type": source.slug},
+                    ),
+                }
+            )
     return result
 
 

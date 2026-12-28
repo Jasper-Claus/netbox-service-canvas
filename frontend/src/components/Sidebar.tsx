@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { BriefObject } from '../api';
 import { useEditor } from '../context';
-import { APPLICATION_LABEL, makeKey } from '../graph';
+import { APPLICATION_LABEL, isCustomObjectKey, makeKey } from '../graph';
 import { t } from '../i18n';
 
 export const DRAG_MIME = 'application/x-nsc-object-key';
@@ -72,6 +72,12 @@ function secondLine(type: string, r: Result): string {
     return [c.type?.display ?? '', c.virtualmachine_count !== undefined ? `${c.virtualmachine_count} VMs` : '',
       r.description ?? ''].filter(Boolean).join(' · ');
   }
+  if (isCustomObjectKey(type)) {
+    // What it belongs to, e.g. the cluster: every cluster has a namespace "default"
+    return Object.entries(r)
+      .filter(([k, v]) => k !== 'owner' && v && typeof v === 'object' && 'display' in v)
+      .map(([, v]) => String((v as { display: unknown }).display)).join(' · ');
+  }
   if (type === 'circuits.circuit') {
     return [r.provider?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');
   }
@@ -86,7 +92,7 @@ function secondLine(type: string, r: Result): string {
   if (type === 'ipam.prefix') {
     return [r.vrf?.display ?? '', r.description ?? ''].filter(Boolean).join(' · ');
   }
-  return r.description ?? '';
+  return typeof r.description === 'string' ? r.description : '';
 }
 
 export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNote, canEdit }: Props) {
@@ -189,9 +195,9 @@ export function Sidebar({ placed, onAdd, onNewService, onNewApplication, onAddNo
               }}
               title={isPlaced ? t('Already on the canvas') : r.display}
             >
-              <span className="nsc-sidebar-item-icon"><i className={`mdi ${(r as { icon?: string }).icon || icon}`} /></span>
+              <span className="nsc-sidebar-item-icon"><i className={`mdi ${(!isCustomObjectKey(key) && (r as { icon?: string }).icon) || icon}`} /></span>
               <div className="nsc-sidebar-item-text">
-                <div className="text-truncate fw-medium">{r.name ?? r.display}</div>
+                <div className="text-truncate fw-medium">{typeof r.name === 'string' && r.name ? r.name : r.display}</div>
                 {sub && <div className="small text-muted text-truncate">{sub}</div>}
               </div>
               {isPlaced ? (

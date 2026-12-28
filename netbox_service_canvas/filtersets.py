@@ -235,6 +235,10 @@ class ApplicationFilterSet(PrimaryModelFilterSet):
         method='filter_virtual_machine',
         label=_('Virtual machine (ID) running one of its services'),
     )
+    cluster_id = django_filters.ModelMultipleChoiceFilter(
+        queryset=Cluster.objects.all(),
+        label=_('Cluster (ID) it runs in'),
+    )
 
     class Meta:
         model = Application

@@ -24,6 +24,7 @@ export function NewApplicationModal({ initialServices, onClose, onCreated }: Pro
   const [webUrl, setWebUrl] = useState('');
   const [description, setDescription] = useState('');
   const [services, setServices] = useState(initialServices);
+  const [cluster, setCluster] = useState<Array<{ id: number; display: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,6 +44,7 @@ export function NewApplicationModal({ initialServices, onClose, onCreated }: Pro
         web_url: webUrl.trim(),
         description: description.trim(),
         services: services.map((s) => s.id),
+        cluster: cluster[0]?.id ?? null,
       });
       onCreated(makeKey(APPLICATION_LABEL, created.id), services.map((s) => makeKey('ipam.service', s.id)));
     } catch (e) {
@@ -131,6 +133,11 @@ export function NewApplicationModal({ initialServices, onClose, onCreated }: Pro
 
         <Section title="Services" hint={t('Which NetBox services make up the application? You can add them later.')}>
           <MultiObjectPicker label="ipam.service" value={services} onChange={setServices} idPrefix="nsc-app-services" />
+          <details className="mt-3">
+            <summary>{t('Runs in a cluster')} <span className="text-muted">({t('optional')})</span></summary>
+            <div className="form-text mb-2">{t('For applications without a fixed host, e.g. a Kubernetes workload: they fail once all nodes of the cluster are down.')}</div>
+            <MultiObjectPicker label="virtualization.cluster" value={cluster} onChange={setCluster} idPrefix="nsc-app-cluster" single />
+          </details>
         </Section>
       </div>
       {error && <div className="alert alert-danger mt-3 mb-0">{error}</div>}

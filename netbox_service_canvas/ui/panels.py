@@ -36,5 +36,6 @@ class ApplicationPanel(panels.ObjectAttributesPanel):
     status = attrs.ChoiceAttr('status', label=_('Status'))
     criticality = attrs.ChoiceAttr('criticality', label=_('Criticality'))
     version = attrs.TextAttr('version', label=_('Version'))
+    cluster = attrs.RelatedObjectAttr('cluster', label=_('Cluster'), linkify=True)
     web_url = attrs.TemplatedAttr('web_url', label=_('URL'), template_name='netbox_service_canvas/inc/url_attr.html')
     description = attrs.TextAttr('description', label=_('Description'))

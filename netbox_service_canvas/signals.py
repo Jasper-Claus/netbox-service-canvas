@@ -6,6 +6,8 @@ option (no core changes). Instead, a single `pre_delete` receiver reacts to the 
 references:
 
 * Device / VirtualMachine / Service deleted  -> CanvasNodes placing it are deleted.
+* Custom object (netbox-custom-objects) or its whole type deleted -> the CanvasNodes placing it are deleted. For a type
+  this has to happen first: CanvasNode.object_type protects the ContentType the plugin removes with it.
 * Endpoint of a ServiceConnection deleted    -> the ServiceConnection (and with it, its hops) is deleted.
 * Object referenced by a ConnectionHop deleted -> the hop is deleted, and the remaining hops of the affected
                                                 connections are renumbered 1..n.
@@ -21,6 +23,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 
+from . import kubernetes
 from .constants import CANVAS_NODE_TYPES, CONNECTION_ENDPOINT_TYPES, HOP_OBJECT_TYPES
 from .models import CanvasNode, ConnectionHop, ServiceConnection
 
@@ -53,6 +56,14 @@ def delete_hops(ct, pk):
 @receiver(pre_delete, dispatch_uid='netbox_service_canvas_gfk_cleanup')
 def handle_referenced_object_delete(sender, instance, **kwargs):
     label = sender._meta.label_lower
+    if sender._meta.app_label == kubernetes.APP_LABEL and instance.pk is not None:
+        if label == f'{kubernetes.APP_LABEL}.customobjecttype':
+            if instance.object_type_id:
+                for node in CanvasNode.objects.filter(object_type_id=instance.object_type_id):
+                    node.delete()
+        elif sender._meta.model_name.startswith('table'):
+            delete_canvas_nodes(ContentType.objects.get_for_model(sender), instance.pk)
+        return
     if label not in _ALL_LABELS or instance.pk is None:
         return
 

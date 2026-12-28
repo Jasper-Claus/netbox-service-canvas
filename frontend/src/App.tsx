@@ -902,7 +902,7 @@ function Editor({ config }: { config: EditorConfig }) {
         height: band.height,
         style: { width: band.width, height: band.height },
         zIndex: -1,
-        data: { kind: 'group', clientKey, dbId: null, name: band.name, color: colors[i % colors.length] },
+        data: { kind: 'group', clientKey, dbId: null, name: band.name, color: colors[i % colors.length], collapsed: !!band.collapsed },
       };
     });
     if (groups.length && perms.edit_groups) {
@@ -1594,6 +1594,7 @@ function Editor({ config }: { config: EditorConfig }) {
               flows={graphEdges.flows}
               portals={graphEdges.portals ?? []}
               cables={graphEdges.cables ?? []}
+              members={graphEdges.clusters?.find((c) => c.key === selectedNodeDesc.key)}
               describe={descriptorFor}
               layoutEditable={layoutEditable}
               networkColor={networkColors.get(selectedNodeDesc.key) ?? ''}
@@ -1697,7 +1698,7 @@ function Editor({ config }: { config: EditorConfig }) {
               <span><span className="nsc-legend-dot" style={{ background: '#f76707' }} /> {t('affected (depends on it)')}</span>
               <span><span className="nsc-legend-dot" style={{ background: '#f59f00' }} /> {t('unreachable (behind a failed proxy or switch)')}</span>
               {impact.degraded.size > 0 && (
-                <span><span className="nsc-legend-dot" style={{ background: '#fab005' }} /> {t('degraded (cluster lost some hosts)')}</span>
+                <span><span className="nsc-legend-dot" style={{ background: '#fab005' }} /> {t('degraded (cluster lost some hosts or nodes)')}</span>
               )}
             </>
           )}

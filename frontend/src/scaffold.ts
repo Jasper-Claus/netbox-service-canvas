@@ -7,6 +7,8 @@ export interface ScaffoldBand {
   y: number;
   width: number;
   height: number;
+  /** Starts as a compact box (many namespaces). */
+  collapsed?: boolean;
 }
 
 export interface Scaffold {
@@ -15,6 +17,8 @@ export interface Scaffold {
   positions: Record<string, { x: number; y: number }>;
 }
 
+/** More workloads (namespaces, …) of one cluster than this start in a collapsed group. */
+export const COLLAPSE_FROM = 13;
 const COLS = 4; // host, VM, service, application
 const COL_GAP = 120; // room for lines between the columns
 const ROW_GAP = 30;
@@ -25,7 +29,8 @@ const BAND_GAP = 80;
 /**
  * Grid layout for the canvas assistant: one band per site (or cluster), columns host → VM → service → application,
  * services next to the host they run on, applications next to their first service. Keys in `skip` (already on the
- * canvas) are left out. Everything is placed below/right of `origin`.
+ * canvas) are left out. Kubernetes nodes and workloads kept as custom objects get a band per type and cluster; large ones
+ * start collapsed. Everything is placed below/right of `origin`.
  */
 export function scaffoldLayout(
   objects: Record<string, ObjectDescriptor>,
@@ -131,6 +136,30 @@ export function scaffoldLayout(
     }
     y = by + height + BAND_GAP;
   };
+
+  // Custom objects of Kubernetes: a grid per type and cluster ("Namespace · prod")
+  const grids = new Map<string, ObjectDescriptor[]>();
+  for (const o of all.filter((x) => x.type === 'k8snode' || x.type === 'workload').sort((a, b) => a.type.localeCompare(b.type) || byName(a, b))) {
+    const cluster = (o.cluster_key && objects[o.cluster_key]?.name) || '';
+    const name = [o.type_label, cluster].filter(Boolean).join(' · ') || noBandName;
+    grids.set(name, [...(grids.get(name) ?? []), o]);
+  }
+  for (const [name, list] of grids) {
+    const bx = snap(origin.x, grid);
+    const by = snap(y, grid);
+    const height = rowY(Math.ceil(list.length / COLS) - 1) + NODE_HEIGHT + BAND_PAD;
+    const width = 2 * BAND_PAD + COLS * NODE_WIDTH + (COLS - 1) * ROW_GAP;
+    bands.push({
+      name, x: bx, y: by, width: snap(width, grid), height: snap(height, grid),
+      collapsed: list[0].type === 'workload' && list.length >= COLLAPSE_FROM,
+    });
+    list.forEach((o, i) => {
+      positions[o.key] = {
+        x: snap(bx + BAND_PAD + (i % COLS) * (NODE_WIDTH + ROW_GAP), grid), y: snap(by + rowY(Math.floor(i / COLS)), grid),
+      };
+    });
+    y = by + height + BAND_GAP;
+  }
 
   const hostedServiceKeys = new Set<string>();
   for (const [parent, list] of servicesOf) {

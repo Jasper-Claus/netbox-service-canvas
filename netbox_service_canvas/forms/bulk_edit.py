@@ -138,9 +138,14 @@ class ApplicationBulkEditForm(PrimaryModelBulkEditForm):
         choices=add_blank_choice(ApplicationIconChoices),
         required=False,
     )
+    cluster = DynamicModelChoiceField(
+        label=_('Cluster'),
+        queryset=Cluster.objects.all(),
+        required=False,
+    )
 
     model = Application
     fieldsets = (
-        FieldSet('status', 'criticality', 'version', 'icon', 'description'),
+        FieldSet('status', 'criticality', 'version', 'icon', 'cluster', 'description'),
     )
-    nullable_fields = ('criticality', 'version', 'icon', 'description', 'comments')
+    nullable_fields = ('criticality', 'version', 'icon', 'cluster', 'description', 'comments')

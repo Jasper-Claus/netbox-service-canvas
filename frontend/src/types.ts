@@ -2,13 +2,18 @@ import type { Side } from './ends';
 
 export type ObjType =
   | 'device' | 'virtualmachine' | 'service' | 'application' | 'prefix' | 'vlan' | 'ipaddress' | 'circuit' | 'canvas'
-  | 'dnsrecord' | 'endpoint' | 'cluster';
+  | 'dnsrecord' | 'endpoint' | 'cluster' | 'k8snode' | 'workload';
 
 /** Object types that are networks: placed like other objects, linked by derived "member of" edges only. */
 export const NETWORK_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan']);
 
-/** Node types that cannot be connection endpoints: networks, links to other canvases, DNS records and clusters. */
-export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>(['prefix', 'vlan', 'canvas', 'dnsrecord', 'cluster']);
+/**
+ * Node types that cannot be connection endpoints: networks, links to other canvases, DNS records, clusters and the
+ * custom objects of Kubernetes (nodes, namespaces, …).
+ */
+export const NO_CONNECTION_TYPES: ReadonlySet<ObjType> = new Set<ObjType>([
+  'prefix', 'vlan', 'canvas', 'dnsrecord', 'cluster', 'k8snode', 'workload',
+]);
 
 export interface Status {
   value: string;
@@ -39,6 +44,8 @@ export interface ApplicationInfo {
   web_url: string;
   description: string;
   service_keys: string[];
+  /** The cluster it runs in as a whole, e.g. a Kubernetes workload (older backends do not send it). */
+  cluster?: { id: number; name: string } | null;
 }
 
 /** IP addresses, e.g. a load balancer VIP. */
@@ -91,10 +98,16 @@ export interface ObjectDescriptor {
   endpoint?: { mac_address: string; connection_type: string; interface: string };
   /** VMs and IP addresses: key of the device/VM they run on (VM pinned to a device, IP on an interface), if any. */
   host_key?: string | null;
-  /** Device or VM: the virtualization cluster it belongs to (older backends do not send it). */
+  /** Device, VM, application or Kubernetes object: the cluster it belongs to (older backends do not send it). */
   cluster_key?: string | null;
+  /** That cluster is a Kubernetes cluster: a device or VM is a node of it, not a host or guest. */
+  cluster_k8s?: boolean;
+  /** Kubernetes nodes: part of the control plane (from the role). */
+  control_plane?: boolean;
   /** Cluster: its type and how many hosts and VMs it has in NetBox. */
-  cluster?: { type: string; host_count: number | null; vm_count: number | null };
+  cluster?: { type: string; host_count: number | null; vm_count: number | null; kubernetes?: boolean };
+  /** Custom objects: name of their type, e.g. "Namespace". */
+  type_label?: string;
 }
 
 export interface LayoutNode {
@@ -222,6 +235,8 @@ export interface InCluster {
 /**
  * A cluster of a VM on the canvas, for the impact analysis: its hosts and VMs on the canvas. The cluster itself need not
  * be on the canvas (`present`). `floating` VMs are not pinned to a host: the cluster's hosts are their redundancy group.
+ * Applications that run in the cluster are listed like VMs. In a Kubernetes cluster `hosts` are the worker nodes (all
+ * nodes when none is a worker) and `vms` the workloads.
  */
 export interface ClusterMembers {
   key: string;
@@ -229,6 +244,9 @@ export interface ClusterMembers {
   hosts: string[];
   vms: string[];
   floating: string[];
+  kubernetes?: boolean;
+  /** Kubernetes: nodes of the control plane. */
+  control_plane?: string[];
 }
 
 /**
@@ -363,6 +381,8 @@ export interface ExtraType {
   label: string;
   title: string;
   icon: string;
+  /** Kubernetes custom objects: what the type stands for. */
+  role?: 'cluster' | 'node' | 'workload';
   /** Absolute REST list URL */
   list_url: string;
 }
