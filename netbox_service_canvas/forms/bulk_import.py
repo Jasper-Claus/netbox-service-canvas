@@ -156,12 +156,19 @@ class ApplicationImportForm(PrimaryModelImportForm):
         required=False,
         help_text=_('Comma-separated service IDs, e.g. "12,13" (in quotes)'),
     )
+    cluster = CSVModelChoiceField(
+        label=_('Cluster'),
+        queryset=Cluster.objects.all(),
+        to_field_name='name',
+        required=False,
+        help_text=_('Name of the cluster it runs in'),
+    )
 
     class Meta:
         model = Application
         fields = (
-            'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'description', 'owner',
-            'comments', 'tags',
+            'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'cluster', 'description',
+            'owner', 'comments', 'tags',
         )
 
     def clean_status(self):

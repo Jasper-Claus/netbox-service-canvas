@@ -66,6 +66,7 @@ HopObjectUnion = Annotated[
 @strawberry_django.type(models.Application, fields='__all__', filters=ApplicationFilter, pagination=True)
 class ApplicationType(PrimaryObjectType):
     services: list[ServiceT]
+    cluster: Annotated['ClusterType', strawberry.lazy('virtualization.graphql.types')] | None
 
 
 @strawberry_django.type(models.ServiceConnection, fields='__all__', filters=ServiceConnectionFilter, pagination=True)

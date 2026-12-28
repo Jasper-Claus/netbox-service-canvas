@@ -90,7 +90,7 @@ export type DerivedRoute = { points?: Point[]; from?: Side; to?: Side };
 export type Faded = { faded?: boolean };
 
 /** Style keys of derived lines in Canvas.edge_styles are their edge ids ("cable:1-2", "runs_on:ipam.service:3", …). */
-export const DERIVED_STYLE_KEY = /^(cable|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$/;
+export const DERIVED_STYLE_KEY = /^(cable|runs_on|part_of|member_of|resolves_to|in_cluster|k8s_node):[\w.:-]{1,200}$/;
 
 /** Key of an edge in Canvas.edge_styles: the connection id for connection and portal lines, else the edge id. */
 export function styleKeyOf(edge: CanvasEdge): string | null {
@@ -164,6 +164,11 @@ export const LABEL_TO_TYPE: Record<string, ObjectDescriptor['type']> = {
   'netbox_endpoints.endpoint': 'endpoint',
   'virtualization.cluster': 'cluster',
 };
+
+/** Kubernetes clusters, nodes and namespaces kept as custom objects (netbox-custom-objects); one model per type. */
+export function isCustomObjectKey(key: string): boolean {
+  return key.startsWith('netbox_custom_objects.');
+}
 
 /** Virtualization cluster keys. */
 export function isClusterKey(key: string): boolean {
@@ -750,6 +755,8 @@ export function applySaveResult(
 // Placement of new nodes
 // ---------------------------------------------------------------------------------------------------------------------
 
+const WORKLOADS_PER_ROW = 6;
+
 /**
  * Positions for nodes that are added without an explicit drop position ("Add missing"): services go below
  * their parent if it is on the canvas, everything else into a row below the existing content.
@@ -776,10 +783,21 @@ export function placeNew(
   let rowX = minX;
   const rowY = existing.length ? maxY + gap * 2 : 0;
 
+  // Namespaces and other workloads come in dozens: rows of their own instead of one endless row
+  const workloads = newKeys.filter((k) => descriptors[k]?.type === 'workload');
+  const firstRow = rowY + (workloads.length < newKeys.length ? NODE_HEIGHT + gap : 0);
+  workloads.forEach((key, i) => {
+    result[key] = {
+      x: snap(minX + (i % WORKLOADS_PER_ROW) * (NODE_WIDTH + gap), grid),
+      y: snap(firstRow + Math.floor(i / WORKLOADS_PER_ROW) * (NODE_HEIGHT + gap), grid),
+    };
+  });
+
   // Hosts first, so services added in the same batch can be placed below them
   const sorted = [...newKeys].sort((a, b) => Number(LABEL_TO_TYPE[parseKey(a)?.label ?? ''] === 'service')
     - Number(LABEL_TO_TYPE[parseKey(b)?.label ?? ''] === 'service'));
   for (const key of sorted) {
+    if (result[key]) continue;
     const parentKey = descriptors[key]?.service?.parent_key;
     const parentNode = parentKey ? byId.get(parentKey) : undefined;
     const parentPos = parentNode ? absolutePosition(parentNode, byId) : parentKey ? result[parentKey] : undefined;
@@ -817,9 +835,15 @@ export interface Impact {
   flows: Set<number>;
   /**
    * Objects that keep running with less redundancy: a cluster that lost some (not all) of its hosts, its VMs that are
-   * not pinned to a host (HA restarts them on the remaining hosts), and what runs on them. Not counted as affected.
+   * not pinned to a host (HA restarts them on the remaining hosts), and what runs on them. Kubernetes: a cluster that
+   * lost a node, its workloads once a worker or the majority of the control plane is lost. Not counted as affected.
    */
   degraded: Set<string>;
+}
+
+/** How many control plane nodes a cluster can lose before etcd has no majority left (3 -> 1, 5 -> 2, 1 -> 0). */
+export function controlPlaneTolerance(nodes: number): number {
+  return Math.max(0, Math.ceil(nodes / 2) - 1);
 }
 
 /**
@@ -841,7 +865,13 @@ export interface Impact {
  *   7. Clusters: all VMs of a failed cluster fail. The cluster's hosts on the canvas are a redundancy group for its VMs
  *      that are not pinned to a host: they fail with the cluster once all hosts have failed, are unreachable once all
  *      hosts are failed or unreachable, and are only degraded (with the cluster and what runs on them) while some
- *      hosts are left. VMs pinned to a host fail with that host (1.).
+ *      hosts are left. VMs pinned to a host fail with that host (1.). Applications that run in the cluster count like
+ *      VMs without a host.
+ *   8. Kubernetes clusters work like 7. with the worker nodes as hosts and the workloads (namespaces, applications) as
+ *      VMs: pods are rescheduled to the remaining workers. The control plane is judged on its own: workloads keep
+ *      running without it, so losing one of its nodes degrades the cluster, and losing the majority (etcd quorum)
+ *      degrades its workloads too, because nothing is rescheduled any more. Everything in a cluster that is
+ *      unreachable (e.g. the virtualization below it) is unreachable.
  */
 export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges): Impact {
   const rootList = Array.isArray(rootOrRoots) ? rootOrRoots : [rootOrRoots];
@@ -1003,6 +1033,9 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
       if (unreachable.has(r.target) && markUnreachable(r.source)) changed = true;
     }
     for (const c of clusters) {
+      if (c.kubernetes && unreachable.has(c.key)) {
+        for (const k of c.vms) if (markUnreachable(k)) changed = true;
+      }
       if (!c.hosts.length || direct.has(c.key)) continue;
       const out = (h: string) => failed.has(h) || unreachable.has(h);
       if (!c.hosts.every(out)) continue;
@@ -1025,10 +1058,17 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
   // Clusters that lost some of their hosts keep running with less redundancy
   const degraded = new Set<string>();
   const affected = (k: string) => failed.has(k) || unreachable.has(k) || roots.has(k);
+  const lost = (h: string) => failed.has(h) || unreachable.has(h);
   for (const c of clusters) {
-    if (!c.hosts.some((h) => failed.has(h) || unreachable.has(h))) continue;
-    for (const k of c.present ? [c.key, ...c.floating] : c.floating) if (!affected(k)) degraded.add(k);
+    const control = c.control_plane ?? [];
+    const controlLost = control.filter(lost).length;
+    if (controlLost && c.present && !affected(c.key)) degraded.add(c.key);
+    const quorumLost = controlLost > controlPlaneTolerance(control.length);
+    if (!quorumLost && !c.hosts.some(lost)) continue;
+    const members = quorumLost ? c.vms : c.floating;
+    for (const k of c.present ? [c.key, ...members] : members) if (!affected(k)) degraded.add(k);
   }
+  const degradedBelow = (key: string) => edges.runs_on.some((r) => r.source === key && degraded.has(r.target));
   changed = degraded.size > 0;
   while (changed) {
     changed = false;
@@ -1036,6 +1076,16 @@ export function computeImpact(rootOrRoots: string | string[], edges: GraphEdges)
       if (degraded.has(r.target) && !degraded.has(r.source) && !affected(r.source)) {
         degraded.add(r.source);
         changed = true;
+      }
+    }
+    // A Kubernetes cluster degraded by what it runs on (the virtualization cluster below) degrades its workloads
+    for (const c of clusters) {
+      if (!c.kubernetes || !degradedBelow(c.key)) continue;
+      for (const k of c.vms) {
+        if (!degraded.has(k) && !affected(k)) {
+          degraded.add(k);
+          changed = true;
+        }
       }
     }
     for (const p of edges.part_of ?? []) {

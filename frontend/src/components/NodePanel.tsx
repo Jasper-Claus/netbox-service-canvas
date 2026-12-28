@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../api';
 import { APPLICATION_CRITICALITIES, APPLICATION_STATUSES, LINE_COLORS, SERVICE_TRANSPORTS } from '../choices';
 import { useEditor } from '../context';
-import { flowLabel } from '../graph';
-import type { Cable, Flow, ObjectDescriptor, Portal } from '../types';
+import { controlPlaneTolerance, flowLabel } from '../graph';
+import { NO_CONNECTION_TYPES, type Cable, type ClusterMembers, type Flow, type ObjectDescriptor, type Portal } from '../types';
 import { parsePorts } from '../util';
 import { MultiObjectPicker } from './ObjectPicker';
 import { nodeIcon, nodeTypeLabel, statusColorVar } from './ObjectNode';
@@ -17,6 +17,8 @@ interface Props {
   portals?: Portal[];
   /** Cables of the physical layer (only shown for devices). */
   cables: Cable[];
+  /** Clusters: their hosts/nodes and VMs/workloads on this canvas. */
+  members?: ClusterMembers;
   describe: (key: string) => ObjectDescriptor | null;
   layoutEditable: boolean;
   /** Networks: colour (rrggbb) of the node and its "member of" lines on this canvas; empty = default. */
@@ -55,8 +57,39 @@ const TYPE_HINTS: Record<string, string> = {
   dnsrecord: 'DNS record (netbox-vitalqip, synced from QIP), e.g. a CNAME for a GSLB name. Linked to the IP addresses (VIPs) it resolves to; unreachable once all of them are down.',
   endpoint: 'Endpoint (netbox-endpoints), e.g. a badge, phone or operator PC. Can be a connection source or target; a wired endpoint is drawn on the switch it is plugged into and fails with it.',
   cluster: 'Virtualization cluster from NetBox (VMware, Proxmox, …). Its hosts and VMs are linked automatically. VMs without a fixed host keep running while at least one host of the cluster is up (degraded).',
+  k8snode: 'Kubernetes node kept as a custom object in NetBox. It fails with the device or VM it runs on.',
+  workload: 'Kubernetes namespace or workload kept as a custom object in NetBox. It keeps running while at least one worker node is up (degraded).',
   canvas: 'Link to another canvas. Double-click to open it. Connections to objects that are only on that canvas are drawn to this node.',
 };
+
+const K8S_CLUSTER_HINT = 'Kubernetes cluster. Its nodes, namespaces and applications are linked automatically. Workloads keep running while at least one worker node is up (degraded); losing the majority of the control plane also counts as degraded.';
+
+function typeHint(desc: ObjectDescriptor): string {
+  return t(desc.cluster?.kubernetes ? K8S_CLUSTER_HINT : TYPE_HINTS[desc.type]);
+}
+
+/** Members of a Kubernetes cluster on the canvas, as links; long lists start folded. */
+function MemberList({ title, keys, describe, onSelect }: {
+  title: string; keys: string[]; describe: Props['describe']; onSelect: (key: string) => void;
+}) {
+  if (!keys.length) return null;
+  const items = keys.map((key) => ({ key, desc: describe(key) }))
+    .sort((a, b) => (a.desc?.name ?? a.key).localeCompare(b.desc?.name ?? b.key, undefined, { numeric: true }));
+  return (
+    <details className="mb-2" open={items.length <= 10}>
+      <summary className="nsc-panel-subtitle">{title} ({items.length})</summary>
+      <div className="list-group list-group-flush">
+        {items.map(({ key, desc }) => (
+          <button key={key} type="button" className="list-group-item list-group-item-action nsc-conn-item" onClick={() => onSelect(key)}>
+            <i className={`mdi ${desc ? nodeIcon(desc) : 'mdi-help-circle-outline'}`} />
+            <span className="flex-grow-1 min-w-0 text-truncate">{desc?.name ?? key}</span>
+            <i className="mdi mdi-chevron-right text-muted" />
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 function editUrl(desc: ObjectDescriptor): string {
   const back = `${window.location.pathname}${window.location.search}`;
@@ -136,6 +169,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
     name: string; status: string; criticality: string; version: string; icon: string; web_url: string;
     description: string;
     services: Array<{ id: number; display: string }>;
+    cluster: Array<{ id: number; display: string }>;
   } | null>(null);
   const [initial, setInitial] = useState<string>('');
   const [busy, setBusy] = useState(false);
@@ -157,6 +191,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
           web_url: app.web_url ?? '',
           description: app.description ?? '',
           services: app.services.map((s) => ({ id: s.id, display: s.display })),
+          cluster: app.cluster ? [{ id: app.cluster.id, display: app.cluster.display }] : [],
         };
         setForm(loaded);
         setInitial(JSON.stringify(loaded));
@@ -185,6 +220,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
         web_url: form.web_url.trim(),
         description: form.description.trim(),
         services: form.services.map((s) => s.id),
+        cluster: form.cluster[0]?.id ?? null,
       });
       setInitial(JSON.stringify(form));
       notify(t('Application saved.'), 'success');
@@ -246,6 +282,12 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
         <MultiObjectPicker label="ipam.service" value={form.services} idPrefix="nsc-node-app-services"
           onChange={(services) => setForm({ ...form, services })} />
       </div>
+      <details className="mb-2" open={form.cluster.length > 0}>
+        <summary className="form-label small">{t('Runs in a cluster')}</summary>
+        <div className="form-text mb-2">{t('For applications without a fixed host, e.g. a Kubernetes workload: they fail once all nodes of the cluster are down.')}</div>
+        <MultiObjectPicker label="virtualization.cluster" value={form.cluster} idPrefix="nsc-node-app-cluster" single
+          onChange={(cluster) => setForm({ ...form, cluster })} />
+      </details>
       {error && <div className="alert alert-danger py-1 small">{error}</div>}
       <button type="button" className="btn btn-sm btn-primary" disabled={!dirty || !urlValid || !form.name.trim()} onClick={save}>
         <i className="mdi mdi-content-save-outline" /> {t('Save')}
@@ -255,7 +297,7 @@ function ApplicationEditor({ desc, onChanged }: { desc: ObjectDescriptor; onChan
 }
 
 export function NodePanel({
-  desc, flows, portals = [], cables, describe, layoutEditable, networkColor = '', onNetworkColor, impactActive, scenarioSize = 0, onAddToImpact, onProxyWizard, onClose, onChanged, onRemove, onSelectFlow,
+  desc, flows, portals = [], cables, members, describe, layoutEditable, networkColor = '', onNetworkColor, impactActive, scenarioSize = 0, onAddToImpact, onProxyWizard, onClose, onChanged, onRemove, onSelectFlow,
   onSelectObject, onToggleImpact, onNewService, onReplace,
 }: Props) {
   const { perms, readOnly, netboxBase } = useEditor();
@@ -305,7 +347,7 @@ export function NodePanel({
       <div className="nsc-panel-head nsc-node-panel-head" style={{ ['--nsc-status' as string]: statusColorVar(desc.status?.color) }}>
         <span className="nsc-panel-icon"><i className={`mdi ${nodeIcon(desc)}`} /></span>
         <div className="flex-grow-1 min-w-0">
-          <div className="small text-muted text-uppercase" title={t(TYPE_HINTS[desc.type])}>{nodeTypeLabel(desc)}</div>
+          <div className="small text-muted text-uppercase" title={typeHint(desc)}>{nodeTypeLabel(desc)}</div>
           <h6 className="mb-0 text-truncate" title={desc.name}>{desc.name}</h6>
         </div>
         <button type="button" className="btn-close" aria-label={t('Close')} onClick={onClose} />
@@ -327,7 +369,7 @@ export function NodePanel({
             : <ApplicationEditor desc={desc} onChanged={onChanged} />
         ) : (
           <>
-            <div className="nsc-type-hint">{t(TYPE_HINTS[desc.type])}</div>
+            <div className="nsc-type-hint">{typeHint(desc)}</div>
             <dl className="nsc-facts">
               {desc.status && (
                 <>
@@ -359,6 +401,16 @@ export function NodePanel({
                   )}
                   <dt>Services</dt>
                   <dd>{desc.application.service_keys.length}</dd>
+                  {desc.application.cluster && (<><dt>Cluster</dt><dd>{desc.application.cluster.name}</dd></>)}
+                </>
+              )}
+              {desc.cluster_k8s && desc.control_plane && (<><dt>{t('Role')}</dt><dd>{t('Kubernetes control plane')}</dd></>)}
+              {members?.kubernetes && !!members.control_plane?.length && (
+                <>
+                  <dt>{t('Control plane')}</dt>
+                  <dd>{t('{count} node(s), can lose {spare}', {
+                    count: members.control_plane.length, spare: controlPlaneTolerance(members.control_plane.length),
+                  })}</dd>
                 </>
               )}
               {desc.ip?.role_label && (<><dt>{t('Role')}</dt><dd>{desc.ip.role_label}</dd></>)}
@@ -451,6 +503,19 @@ export function NodePanel({
               )}
             </div>
 
+            {members?.kubernetes && (
+              <>
+                <MemberList title={t('Control plane')} keys={members.control_plane ?? []} describe={describe} onSelect={onSelectObject} />
+                <MemberList
+                  title={t('Worker nodes')}
+                  keys={members.hosts.filter((k) => !members.control_plane?.includes(k))}
+                  describe={describe}
+                  onSelect={onSelectObject}
+                />
+                <MemberList title={t('Workloads')} keys={members.vms} describe={describe} onSelect={onSelectObject} />
+              </>
+            )}
+
             {desc.type === 'device' && links.length > 0 && (
               <>
                 <h6 className="nsc-panel-subtitle">{t('Cables on this canvas')}</h6>
@@ -509,7 +574,7 @@ export function NodePanel({
                 ))}
               </div>
             )}
-            {!readOnly && (perms.add_connection || perms.change_service) && (
+            {!readOnly && (perms.add_connection || perms.change_service) && !NO_CONNECTION_TYPES.has(desc.type) && (
               <div className="nsc-hint">
                 <i className="mdi mdi-gesture-tap-hold" /> {t('New connection: drag from the dot on the right of the node and drop it on another node.')}
               </div>

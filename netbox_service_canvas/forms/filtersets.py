@@ -138,7 +138,7 @@ class ApplicationFilterForm(PrimaryModelFilterSetForm):
     fieldsets = (
         FieldSet('q', 'filter_id', 'tag'),
         FieldSet('status', 'criticality', 'version', name=_('Attributes')),
-        FieldSet('service_id', 'device_id', 'virtual_machine_id', name=_('Runs on')),
+        FieldSet('service_id', 'device_id', 'virtual_machine_id', 'cluster_id', name=_('Runs on')),
         FieldSet('owner_group_id', 'owner_id', name=_('Ownership')),
     )
     status = forms.MultipleChoiceField(
@@ -169,5 +169,10 @@ class ApplicationFilterForm(PrimaryModelFilterSetForm):
         queryset=VirtualMachine.objects.all(),
         required=False,
         label=_('Virtual machine'),
+    )
+    cluster_id = DynamicModelMultipleChoiceField(
+        queryset=Cluster.objects.all(),
+        required=False,
+        label=_('Cluster'),
     )
     tag = TagFilterField(model)

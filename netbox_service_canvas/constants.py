@@ -76,7 +76,10 @@ CANVAS_NODE_TYPES = tuple(
         + OPTIONAL_NODE_TYPES
     )
 )
-CANVAS_NODE_MODELS = _q(CANVAS_NODE_TYPES)
+# Kubernetes clusters, nodes and workloads (namespaces, …) kept as custom objects (netbox-custom-objects plugin). Their
+# models are created per type at runtime ("table<ID>model"); which types can be placed is decided in kubernetes.py.
+CUSTOM_OBJECT_MODELS = Q(app_label="netbox_custom_objects", model__startswith="table")
+CANVAS_NODE_MODELS = _q(CANVAS_NODE_TYPES) | CUSTOM_OBJECT_MODELS
 
 # Shapes of connection lines in the editor (stored per connection in Canvas.edge_styles; default from the
 # plugin setting `edge_line_style`). Mirrors LINE_SHAPES in frontend/src/choices.ts.

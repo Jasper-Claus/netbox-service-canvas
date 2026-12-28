@@ -38,7 +38,8 @@ The toolbar button **Analysis** (or a click on the names in the impact chip) ope
   | A connection to a host although one of its services listens on that port | Connect to the service |
   | A connection without port, the target service has exactly one | Use that port |
   | A proxy connection to a whole device or VM | (hint only) create the service and connect to it |
-  | An application without services, a service without application and connections | (hint only) |
+  | A Kubernetes cluster without nodes on the canvas, a namespace without a cluster | (hint only) |
+  | An application without services or cluster, a service without application and connections | (hint only) |
   | A prefix in `100.64.0.0/10` (Tailscale) or a network named like a VPN without the `overlay` tag | Mark as VPN (sets the tag) |
   | A database or storage without a connection to a backup | *No backup needed* (sets the tag `no-backup`) |
 
@@ -124,7 +125,10 @@ redundancy group. While some of them are left, the VM (and the cluster, if it is
 with the services and applications on it; once all of them have failed, it fails too (unreachable when the remaining
 hosts are only unreachable). Hosts count as cluster hosts through their own **Cluster** field, or because a VM of the
 cluster is pinned to them. Analysing the cluster itself takes all its VMs down, but not its hosts. The cluster does not
-have to be on the canvas for this.
+have to be on the canvas for this. Applications with a **Cluster** count like VMs without a host.
+
+**Kubernetes.** Workers are the redundancy group of the namespaces and applications, the control plane is judged by its
+majority. See [[Kubernetes]].
 
 **Linked canvases.** Connections drawn to a link node (a connection whose far end is only on the linked canvas) take
 part too. Run the analysis on a link node to see what breaks here if everything on that canvas that connects here

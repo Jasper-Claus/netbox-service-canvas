@@ -195,18 +195,24 @@ class ApplicationForm(PrimaryModelForm):
         required=False,
         help_text=_('The NetBox services this application consists of'),
     )
+    cluster = DynamicModelChoiceField(
+        label=_('Cluster'),
+        queryset=Cluster.objects.all(),
+        required=False,
+        help_text=_('For applications that run in a cluster as a whole, e.g. a Kubernetes workload or namespace'),
+    )
 
     fieldsets = (
         FieldSet(
             'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'description', 'tags',
             name=_('Application'),
         ),
-        FieldSet('services', name=_('Services')),
+        FieldSet('services', 'cluster', name=_('Runs on')),
     )
 
     class Meta:
         model = Application
         fields = (
-            'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'description', 'owner',
-            'comments', 'tags',
+            'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'cluster', 'description',
+            'owner', 'comments', 'tags',
         )

@@ -5,6 +5,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] – 2026-12-28
+
+Clusters and Kubernetes: which namespaces and applications are affected when a node or a whole cluster fails (#22).
+
+**Upgrade:** one new migration (`0015`: `Application.cluster`); `manage.py migrate` runs it, no data is changed. Three
+new optional settings. **Changed behaviour:** in clusters whose type is a Kubernetes flavour (`kubernetes`, `k8s`,
+`openshift`, `rke2`, …), VMs now count as nodes and no longer as guests; `kubernetes_cluster_types: []` turns that off.
+
+### Added
+- **Kubernetes clusters from NetBox**: the devices and VMs of a cluster with a Kubernetes type are its nodes, those with
+  a control plane role get a *CP* badge.
+- **Applications run in a cluster**: new field *Cluster* on applications (form, table, filters, bulk edit and import,
+  REST API, GraphQL, node panel), for Kubernetes workloads and anything else without a fixed host.
+- **Kubernetes from custom objects** (optional, with the
+  [netbox-custom-objects](https://github.com/netboxlabs/netbox-custom-objects) plugin): clusters, nodes and namespaces
+  or other workloads kept as custom objects can be placed on the canvas. Types are recognised by their name and
+  relations; no fixed schema is needed.
+- **Impact analysis for Kubernetes**: a lost worker degrades the namespaces and applications of its cluster, losing all
+  workers or the cluster takes them down. The control plane is judged by its majority (one of three may fail).
+- The node panel of a Kubernetes cluster lists its control plane, workers and workloads.
+- *Add missing* brings in the nodes and workloads of a Kubernetes cluster. The canvas assistant groups namespaces per
+  cluster; large groups start collapsed. *Auto layout* (rows) stacks them below
+  their cluster.
+- Data check: a Kubernetes cluster without nodes on the canvas, and a namespace without a cluster.
+- YAML export and import, *Replace*, thumbnails and the Excalidraw export know the new objects.
+- Settings `kubernetes_cluster_types`, `control_plane_roles` and `kubernetes_custom_objects`.
+
 ## [0.12.1] – 2026-12-17
 
 Drawing lines is easier.

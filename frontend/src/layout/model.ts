@@ -24,8 +24,8 @@ export const NETWORK_ICONS: ReadonlySet<string> = new Set([
 
 /**
  * Column (layer) of a node, from the physical layer to the applications:
- * 0 circuits · 1 network devices · 2 prefixes and VLANs · 3 hosts (other devices, endpoints, clusters) · 4 VMs ·
- * 5 services, IP addresses, DNS records · 6 applications · 7 links to other canvases.
+ * 0 circuits · 1 network devices · 2 prefixes and VLANs · 3 hosts (other devices, endpoints, clusters) · 4 VMs and
+ * Kubernetes nodes · 5 services, IP addresses, DNS records, namespaces and other workloads · 6 applications · 7 links to other canvases.
  * A device counts as network device by its role icon or when it is cabled to two or more devices on the canvas.
  */
 export function layerOf(node: CanvasNode, cablePeers: ReadonlyMap<string, ReadonlySet<string>> = new Map()): number {
@@ -39,10 +39,12 @@ export function layerOf(node: CanvasNode, cablePeers: ReadonlyMap<string, Readon
     case 'vlan': return 2;
     case 'endpoint':
     case 'cluster': return 3;
-    case 'virtualmachine': return 4;
+    case 'virtualmachine':
+    case 'k8snode': return 4;
     case 'service':
     case 'ipaddress':
-    case 'dnsrecord': return 5;
+    case 'dnsrecord':
+    case 'workload': return 5;
     case 'application': return 6;
     case 'canvas': return 7;
     default: return 3;
@@ -75,7 +77,7 @@ export interface Item {
 
 export interface Graph {
   items: Map<string, Item>;
-  /** child -> host (service/IP -> device/VM, VM -> device) */
+  /** child -> host (service/IP -> device/VM, VM -> device, workload -> cluster) */
   hostOf: Map<string, string>;
   /** application -> services */
   servicesOf: Map<string, string[]>;
@@ -128,6 +130,13 @@ export function buildGraph(objects: CanvasNode[], edges: CanvasEdge[], direction
     const host = d.service?.parent_key || d.host_key || null;
     if (host && ids.has(host) && !hostOf.has(n.id)) hostOf.set(n.id, host);
     for (const svc of d.application?.service_keys ?? []) if (ids.has(svc)) addService(n.id, svc);
+  }
+  // Workloads of a cluster (namespaces, applications without services) hang under it, so many of them are stacked
+  for (const n of objects) {
+    const d = isObjectNode(n) ? n.data.desc : undefined;
+    const cluster = d?.cluster_key;
+    if (!cluster || !ids.has(cluster) || hostOf.has(n.id)) continue;
+    if (d.type === 'workload' || (d.type === 'application' && !servicesOf.has(n.id))) hostOf.set(n.id, cluster);
   }
   const peers = new Map<string, Set<string>>();
   for (const e of inside) link(peers, e.source, e.target);

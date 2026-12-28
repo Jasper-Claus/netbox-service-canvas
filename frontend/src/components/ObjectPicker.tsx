@@ -153,16 +153,18 @@ interface MultiProps {
   value: Array<{ id: number; display: string }>;
   onChange: (value: Array<{ id: number; display: string }>) => void;
   idPrefix: string;
+  /** At most one object: picking another one replaces it. */
+  single?: boolean;
 }
 
 /** Searchable multi-selection of objects of one type (selected items are shown as removable chips). */
-export function MultiObjectPicker({ label, value, onChange, idPrefix }: MultiProps) {
+export function MultiObjectPicker({ label, value, onChange, idPrefix, single }: MultiProps) {
   const [q, setQ] = useState('');
   const { results, error, loading } = useSearch(label, q);
   const selected = new Set(value.map((v) => v.id));
 
   const toggle = (item: { id: number; display: string }) => {
-    onChange(selected.has(item.id) ? value.filter((v) => v.id !== item.id) : [...value, item]);
+    onChange(selected.has(item.id) ? value.filter((v) => v.id !== item.id) : single ? [item] : [...value, item]);
   };
 
   return (
@@ -180,7 +182,7 @@ export function MultiObjectPicker({ label, value, onChange, idPrefix }: MultiPro
         </div>
       )}
       <SearchInput id={`${idPrefix}-search`} value={q} onChange={setQ} />
-      <div className="nsc-picker-list" role="listbox" aria-multiselectable="true">
+      <div className="nsc-picker-list" role="listbox" aria-multiselectable={!single}>
         {results.map((r) => (
           <button
             key={r.id}

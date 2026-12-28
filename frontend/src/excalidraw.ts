@@ -230,17 +230,19 @@ export const TYPE_FILLS: Record<string, string> = {
   cluster: '#dbe4ff',
   dnsrecord: '#ffe8cc',
   endpoint: '#e7f5ff',
+  k8snode: '#d0ebff',
+  workload: '#dbe4ff',
 };
 
 const TYPE_LABELS: Record<string, string> = {
   device: 'Device', virtualmachine: 'VM', service: 'Service', application: 'App',
   prefix: 'Prefix', vlan: 'VLAN', ipaddress: 'IP', circuit: 'Circuit', canvas: 'Canvas', dnsrecord: 'DNS', endpoint: 'Endpoint',
-  cluster: 'Cluster',
+  cluster: 'Cluster', k8snode: 'Node', workload: 'Workload',
 };
 
 /** Colours of the derived lines (the canvas draws them with CSS classes). */
 const KIND_COLORS: Record<string, string> = {
-  runs_on: '#868e96', part_of: '#9c27b0', cable: '#7c8aa0', member_of: '#0d9488',
+  runs_on: '#868e96', part_of: '#9c27b0', cable: '#7c8aa0', member_of: '#0d9488', in_cluster: '#4263eb',
 };
 
 /**

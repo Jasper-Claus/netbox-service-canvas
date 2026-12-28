@@ -21,7 +21,7 @@ from django.db import transaction
 from django.utils.translation import gettext as _
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from . import graph
+from . import graph, kubernetes
 from .constants import EDGE_SIDES, OPTIONAL_NODE_TYPES
 from .models import (Canvas, CanvasGroup, CanvasNode, CanvasNote,
                      ConnectionHop, ServiceConnection)
@@ -49,6 +49,8 @@ KINDS = {
     "vpn.tunnel": "tunnel",
 }
 LABELS = {kind: label for label, kind in KINDS.items()}
+# Custom objects (Kubernetes clusters, nodes, namespaces, …): "custom_object: <type slug>/<name>"
+CUSTOM_OBJECT = "custom_object"
 OPTIONAL_LABELS = {f"{app}.{model}" for app, model in OPTIONAL_NODE_TYPES}
 # Their names already carry the host ("grafana@nas", "eth0@server1")
 HOST_QUALIFIED = ("ipam.service", "dcim.interface", "virtualization.vminterface")
@@ -70,6 +72,8 @@ CONNECTION_FIELDS = (
 
 
 def _base_name(label, obj):
+    if kubernetes.is_custom(label):
+        return str(obj)
     if label == "ipam.service":
         return f"{obj.name}@{obj.parent}" if obj.parent is not None else obj.name
     if label == "ipam.prefix":
@@ -86,6 +90,9 @@ def _base_name(label, obj):
 
 
 def _qualifier(label, obj):
+    if kubernetes.is_custom(label):
+        found = kubernetes.sources()
+        return kubernetes.cluster_name(obj, found[label], {key: source.role for key, source in found.items()})
     if label == "dcim.device":
         return obj.site.slug if obj.site_id else ""
     if label == "virtualization.virtualmachine":
@@ -114,6 +121,8 @@ def _queryset(label):
 
 def _candidates(label, name):
     """Objects of `label` whose base name is `name` (before the qualifier)."""
+    if kubernetes.is_custom(label):
+        return kubernetes.primary_filter(kubernetes.sources()[label], name)
     qs = _queryset(label)
     if label == "ipam.service":
         service_name, _sep, host = name.partition("@")
@@ -146,6 +155,8 @@ def ref(label, obj):
         qualifier = _qualifier(label, obj)
         if qualifier:
             name = f"{name}@{qualifier}"
+    if kubernetes.is_custom(label):
+        return {CUSTOM_OBJECT: f"{kubernetes.sources()[label].slug}/{name}"}
     return {KINDS[label]: name}
 
 
@@ -157,6 +168,12 @@ def resolve(value, user, where):
         )
     kind, name = next(iter(value.items()))
     label = LABELS.get(kind)
+    if kind == CUSTOM_OBJECT:
+        slug, _sep, name = str(name).partition("/")
+        label = next((key for key, source in kubernetes.sources().items() if source.slug == slug), None)
+        if not label:
+            message = _('There is no custom object type "{slug}" for clusters, nodes or workloads.')
+            raise ValidationError({where: message.format(slug=slug)})
     if not label:
         raise ValidationError({where: _('Unknown kind "{kind}".').format(kind=kind)})
     if label in OPTIONAL_LABELS and label not in graph.MODELS:
@@ -209,7 +226,7 @@ def export_canvas(canvas, user):
     for node in canvas.nodes.select_related("object_type").prefetch_related("object"):
         label = f"{node.object_type.app_label}.{node.object_type.model}"
         obj = node.object
-        if obj is None:
+        if obj is None or not graph.is_node_label(label):
             continue
         x, y = node.x, node.y
         group = groups.get(node.group_id)
@@ -313,7 +330,7 @@ def export_canvas(canvas, user):
 # Routes of derived lines (cables, "runs on", "part of", "member of", "resolves to", "in cluster") in Canvas.edge_styles
 # are keyed by edge ids built from primary keys. The export names the objects instead, so a route survives an import
 # elsewhere.
-DERIVED_KINDS = ("cable", "runs_on", "part_of", "member_of", "resolves_to", "in_cluster")
+DERIVED_KINDS = ("cable", "runs_on", "part_of", "member_of", "resolves_to", "in_cluster", "k8s_node")
 # Kinds whose id names one object (the line's other end is derived from it)
 SINGLE_OBJECT_KINDS = ("runs_on", "in_cluster")
 _KEY = re.compile(r"([a-z_]+\.[a-z0-9_]+):(\d+)")
@@ -359,6 +376,8 @@ def _export_routes(styles, user):
         if not parsed or not isinstance(style, dict):
             continue
         kind, objects = parsed
+        if not all(graph.is_node_label(label) for label, _pk in objects):
+            continue  # e.g. a custom object type that is gone
         refs = []
         for label, pk in objects:
             model = ContentType.objects.get_by_natural_key(*label.split(".")).model_class()
@@ -570,7 +589,7 @@ def _import_nodes(canvas, user, items, groups, summary):
     placed = {}
     for index, item in enumerate(items):
         where = f"nodes[{index}]"
-        kinds = {k: v for k, v in item.items() if k in LABELS}
+        kinds = {k: v for k, v in item.items() if k in LABELS or k == CUSTOM_OBJECT}
         label, obj = resolve(kinds, user, where)
         ct = ContentType.objects.get_for_model(obj)
         group = None

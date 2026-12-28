@@ -20,6 +20,7 @@ from ipam.models import VLAN, IPAddress, Prefix, Service
 from netbox.plugins import get_plugin_config
 from virtualization.models import Cluster, VirtualMachine, VMInterface
 
+from . import kubernetes
 from .compat import service_ports
 from .icons import device_icon, vm_icon
 from .models import Application, Canvas, CanvasNode, ServiceConnection
@@ -84,7 +85,12 @@ def register_optional_types():
 
 def node_labels():
     """The "app.model" labels that can be placed on a canvas right now (optional plugins included if installed)."""
-    return set(MODELS)
+    return set(MODELS) | set(kubernetes.sources())
+
+
+def is_node_label(label):
+    """`label` can be placed on a canvas right now; asks for custom object types only when it is one."""
+    return label in MODELS or kubernetes.placeable(label)
 
 
 # Interface models an IP address can be assigned to, with the field pointing to their host
@@ -111,12 +117,11 @@ def parse_keys(raw_keys):
     """
     Parse "app.model:pk" strings into {label: {pk, ...}}. Invalid or unsupported keys are ignored.
     """
-    allowed = node_labels()
     result = defaultdict(set)
     for raw in raw_keys:
         for key in str(raw).split(","):
             label, _, pk = key.strip().partition(":")
-            if label in allowed and pk.isdigit():
+            if pk.isdigit() and is_node_label(label):
                 result[label].add(int(pk))
     return result
 
@@ -138,6 +143,9 @@ def _primary_ip(obj):
 
 def describe(obj, label=None):
     label = label or obj._meta.label_lower
+    if kubernetes.is_custom(label):
+        found = kubernetes.sources()
+        return kubernetes.describe(obj, found[label], {key: source.role for key, source in found.items()})
     data = {
         "key": make_key(label, obj.pk),
         "type": NODE_TYPE[label],
@@ -158,6 +166,7 @@ def describe(obj, label=None):
         data["manufacturer"] = manufacturer
         # The cluster the device is a host of (hypervisor), used for "in cluster" and impact analysis
         data["cluster_key"] = make_key(CLUSTER, obj.cluster_id) if obj.cluster_id else None
+        _describe_node(data, obj)
     elif label == "virtualization.virtualmachine":
         data["status"] = _status(obj)
         data["primary_ip"] = _primary_ip(obj)
@@ -168,6 +177,7 @@ def describe(obj, label=None):
             make_key("dcim.device", obj.device_id) if obj.device_id else None
         )
         data["cluster_key"] = make_key(CLUSTER, obj.cluster_id) if obj.cluster_id else None
+        _describe_node(data, obj)
     elif label == "ipam.service":
         parent = obj.parent
         parent_label = (
@@ -202,7 +212,11 @@ def describe(obj, label=None):
             "web_url": obj.web_url,
             "description": obj.description,
             "service_keys": [make_key(SERVICE, pk) for pk in sorted(service_ids)],
+            "cluster": {"id": obj.cluster_id, "name": str(obj.cluster)} if obj.cluster_id else None,
         }
+        # Applications that run in a cluster as a whole (a Kubernetes workload, a vApp, …)
+        data["cluster_key"] = make_key(CLUSTER, obj.cluster_id) if obj.cluster_id else None
+        data["cluster_k8s"] = kubernetes.is_kubernetes_cluster(obj.cluster)
     elif label == PREFIX:
         data["status"] = _status(obj)
         data["name"] = str(obj.prefix)
@@ -260,7 +274,10 @@ def describe(obj, label=None):
             "type": str(obj.type) if obj.type_id else "",
             "host_count": getattr(obj, "host_count", None),
             "vm_count": getattr(obj, "vm_count", None),
+            "kubernetes": kubernetes.is_kubernetes_cluster(obj),
         }
+        if data["cluster"]["kubernetes"]:
+            data["icon"] = kubernetes.ICONS[kubernetes.CLUSTER]
     elif label == CIRCUIT:
         data["status"] = _status(obj)
         data["name"] = obj.cid
@@ -310,6 +327,12 @@ def describe(obj, label=None):
     return data
 
 
+def _describe_node(data, host):
+    """Device/VM in a Kubernetes cluster: it is a node of it, in the control plane if its role says so."""
+    data["cluster_k8s"] = kubernetes.is_kubernetes_cluster(host.cluster)
+    data["control_plane"] = kubernetes.is_control_plane(host.role)
+
+
 def fetch_objects(user, keys_by_label):
     """
     Return {key: obj} for the requested keys, restricted to what `user` may view.
@@ -317,6 +340,10 @@ def fetch_objects(user, keys_by_label):
     objects = {}
     for label, pks in keys_by_label.items():
         if not pks:
+            continue
+        if kubernetes.is_custom(label):
+            for obj in kubernetes.queryset(kubernetes.sources()[label], user, pks):
+                objects[make_key(label, obj.pk)] = obj
             continue
         qs = _visible(MODELS[label].objects.all(), user).filter(pk__in=pks)
         if label == "dcim.device":
@@ -326,13 +353,14 @@ def fetch_objects(user, keys_by_label):
                 "platform",
                 "primary_ip4",
                 "primary_ip6",
+                "cluster__type",
             )
         elif label == "virtualization.virtualmachine":
-            qs = qs.select_related("cluster", "platform", "primary_ip4", "primary_ip6")
+            qs = qs.select_related("cluster__type", "role", "platform", "primary_ip4", "primary_ip6")
         elif label == "ipam.service":
             qs = qs.select_related("parent_object_type").prefetch_related("parent")
         elif label == APPLICATION:
-            qs = qs.prefetch_related("services")
+            qs = qs.select_related("cluster__type").prefetch_related("services")
         elif label == PREFIX:
             qs = qs.select_related("vrf", "vlan").prefetch_related("tags")
         elif label == VLAN_LABEL:
@@ -787,10 +815,11 @@ def build_edges(user, node_keys, descriptors):
       * cables:  physical links between devices (NetBox cables, also through patch panels)
       * member_of: device/VM -> prefix/VLAN it is in, prefix -> its VLAN (only if networks are on the canvas), and
         DNS record -> the IP addresses it resolves to ("resolves_to:" ids)
-      * in_cluster: host device -> its cluster, VM -> its cluster (drawn only for VMs not pinned to a host on the
-        canvas: those are linked to the host, which is in the cluster)
+      * in_cluster: application -> the cluster it runs in, host device -> its cluster, VM -> its cluster (drawn only
+        for VMs not pinned to a host on the canvas: those are linked to the host, which is in the cluster)
       * clusters: per cluster of a VM on the canvas (the cluster itself need not be), its hosts and VMs on the canvas;
         not drawn, used by the impact analysis (hosts as a redundancy group for VMs not pinned to a host)
+    Kubernetes clusters, their nodes and workloads add to in_cluster, part_of and clusters (see kubernetes.build).
     """
     present = set(node_keys)
     runs_on = []
@@ -867,6 +896,10 @@ def build_edges(user, node_keys, descriptors):
         ]
     member_of += resolves_to
     in_cluster, clusters = cluster_edges(descriptors, present)
+    k8s_edges, k8s_parts, k8s_clusters = kubernetes.build(user, descriptors, present)
+    in_cluster += k8s_edges
+    part_of += k8s_parts
+    clusters += k8s_clusters
     portals = portal_edges(user, keys_by_label, present)
     return {
         "runs_on": runs_on,
@@ -883,16 +916,19 @@ def build_edges(user, node_keys, descriptors):
 def cluster_edges(descriptors, present):
     """
     ("in_cluster" edges, cluster memberships) of the hosts and VMs on a canvas, from Device.cluster and
-    VirtualMachine.cluster (see build_edges).
+    VirtualMachine.cluster (see build_edges). Applications that run in a cluster count like VMs on any of its hosts.
+    Kubernetes clusters work the other way round (their VMs are the hosts): kubernetes.build().
     """
     edges = []
     members = defaultdict(lambda: {"hosts": [], "vms": [], "floating": []})
     for key in sorted(present):
         desc = descriptors.get(key) or {}
         cluster_key = desc.get("cluster_key")
-        if not cluster_key or desc.get("type") not in ("device", "virtualmachine"):
+        if not cluster_key or desc.get("cluster_k8s"):
             continue
-        is_vm = desc["type"] == "virtualmachine"
+        if desc.get("type") not in ("device", "virtualmachine", "application"):
+            continue
+        is_vm = desc["type"] != "device"
         host_key = desc.get("host_key") if is_vm else None
         if is_vm:
             members[cluster_key]["vms"].append(key)
@@ -909,6 +945,8 @@ def cluster_edges(descriptors, present):
         desc = descriptors.get(key) or {}
         host_key = desc.get("host_key")
         cluster_key = desc.get("cluster_key")
+        if desc.get("cluster_k8s"):
+            continue
         if desc.get("type") == "virtualmachine" and cluster_key and host_key in present:
             hosts = members[cluster_key]["hosts"]
             if host_key not in hosts:
@@ -969,6 +1007,33 @@ def _network_neighbours(user, keys_by_label):
     return found
 
 
+def _cluster_neighbours(user, keys_by_label):
+    """
+    Applications in the clusters given, the clusters of the applications given and, for Kubernetes only, the nodes of a
+    cluster and the cluster of a node (a virtualization cluster would bring hundreds of VMs along).
+    """
+    found = set()
+    cluster_pks = keys_by_label.get(CLUSTER)
+    if cluster_pks:
+        apps_in = _visible(Application.objects.all(), user).filter(cluster__in=cluster_pks)
+        found.update(make_key(APPLICATION, pk) for pk in apps_in.values_list("pk", flat=True))
+        k8s = [
+            c.pk for c in Cluster.objects.filter(pk__in=cluster_pks).select_related("type")
+            if kubernetes.is_kubernetes_cluster(c)
+        ]
+        if k8s:
+            for label, model in ((DEVICE, Device), (VM, VirtualMachine)):
+                members = _visible(model.objects.all(), user).filter(cluster__in=k8s)
+                found.update(make_key(label, pk) for pk in members.values_list("pk", flat=True))
+    for label, model in ((APPLICATION, Application), (DEVICE, Device), (VM, VirtualMachine)):
+        if keys_by_label.get(label):
+            members = model.objects.filter(pk__in=keys_by_label[label], cluster__isnull=False)
+            for obj in members.select_related("cluster__type"):
+                if label == APPLICATION or kubernetes.is_kubernetes_cluster(obj.cluster):
+                    found.add(make_key(CLUSTER, obj.cluster_id))
+    return found
+
+
 def missing_keys(user, node_keys):
     """
     Objects related to the nodes of a canvas that are not on it yet:
@@ -981,6 +1046,8 @@ def missing_keys(user, node_keys):
       * devices/VMs in prefixes and VLANs on the canvas, the VLAN of a prefix and the prefixes of a VLAN
       * the device/VM an IP address on the canvas is configured on
       * DNS records of IP addresses on the canvas, and the IP addresses of DNS records on the canvas
+      * the applications that run in a cluster on the canvas, and the cluster of applications on the canvas
+      * the nodes of Kubernetes clusters on the canvas, and everything related through custom objects (kubernetes.py)
       * the switch an endpoint (netbox-endpoints) is plugged into, and the wired endpoints of devices on the canvas
     """
     present = set(node_keys)
@@ -1077,6 +1144,8 @@ def missing_keys(user, node_keys):
             .distinct()
         ):
             found.add(make_key(SERVICE, pk))
+    found.update(_cluster_neighbours(user, keys_by_label))
+    found.update(kubernetes.neighbours(user, present))
     if service_pks:
         for pk in (
             _visible(Application.objects.all(), user)
@@ -1122,6 +1191,7 @@ def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, ap
       * devices and VMs of the scope (VMs of a site also via the device they are pinned to)
       * the devices the VMs are pinned to, and the clusters of the VMs
       * services running on these hosts (optional), applications those services belong to (optional)
+      * with a cluster: the applications that run in it, and its Kubernetes objects (namespaces, …)
       * with a tag: also tagged services and applications, with their hosts
     Returns {"objects": {key: descriptor}, "bands": {host_key: band name}, "truncated": bool}.
     """
@@ -1185,6 +1255,16 @@ def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, ap
             .distinct()[:SCAFFOLD_LIMIT]
         )
 
+    k8s_keys = set()
+    if cluster_id:
+        if applications:
+            app_pks.update(
+                _visible(Application.objects.all(), user)
+                .filter(cluster_id=cluster_id)
+                .values_list("pk", flat=True)[:SCAFFOLD_LIMIT]
+            )
+        k8s_keys = {k for k in kubernetes.scaffold(user, make_key(CLUSTER, cluster_id)) if kubernetes.is_custom(k)}
+
     # Clusters of the VMs (and the chosen cluster): drawn with "in cluster" lines, the impact analysis uses their hosts
     cluster_pks = set()
     if cluster_id:
@@ -1200,6 +1280,7 @@ def scaffold(user, site_id=None, cluster_id=None, tag_id=None, services=True, ap
         + [make_key(VM, pk) for pk in sorted(vm_pks)]
         + [make_key(SERVICE, pk) for pk in sorted(service_pks)]
         + [make_key(APPLICATION, pk) for pk in sorted(app_pks)]
+        + sorted(k8s_keys)
     )
     truncated = len(keys) > SCAFFOLD_LIMIT
     keys = keys[:SCAFFOLD_LIMIT]

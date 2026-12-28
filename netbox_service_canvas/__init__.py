@@ -1,6 +1,6 @@
 from netbox.plugins import PluginConfig
 
-__version__ = '0.12.1'
+__version__ = '0.13.0'
 
 
 class ServiceCanvasConfig(PluginConfig):
@@ -30,6 +30,20 @@ class ServiceCanvasConfig(PluginConfig):
         # Tag slugs that exempt a service, device, VM or application from the data check "no backup" (e.g. a cache
         # or a service whose data lives elsewhere). The data check's "No backup needed" sets the first one.
         "no_backup_tags": ["no-backup"],
+        # Cluster types (slugs) whose clusters are Kubernetes: their devices and VMs are nodes, not hosts and guests.
+        "kubernetes_cluster_types": [
+            "kubernetes", "k8s", "k3s", "rke", "rke2", "openshift", "okd", "ocp", "tanzu", "talos", "microk8s",
+            "eks", "aks", "gke",
+        ],
+        # Roles (slugs) of nodes that belong to the control plane; all other nodes count as workers.
+        "control_plane_roles": [
+            "control-plane", "controlplane", "master", "k8s-control-plane", "k8s-controlplane", "k8s-master",
+            "kubernetes-control-plane", "kubernetes-controlplane", "kubernetes-master", "openshift-master",
+        ],
+        # Custom object types (netbox-custom-objects plugin) shown as clusters, nodes and workloads, by name or slug:
+        # {"cluster": ["k8s_cluster"], "node": ["k8s_node"], "workload": ["namespace"]}. A role that is missing here
+        # is guessed from the type names; an empty list turns it off.
+        "kubernetes_custom_objects": {},
     }
 
     def ready(self):

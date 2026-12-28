@@ -156,6 +156,7 @@ PLUGINS_CONFIG = {
         "role_icons": {},              # icons for device roles, e.g. {"core-switch": "mdi-switch"}
         "overlay_tags": ["overlay"],   # tag slugs that mark a prefix/VLAN as VPN overlay (Tailscale, WireGuard, …)
         "no_backup_tags": ["no-backup"],  # tag slugs that exempt an object from the data check "no backup"
+        # Kubernetes: "kubernetes_cluster_types", "control_plane_roles", "kubernetes_custom_objects", see the wiki
     },
 }
 ```
@@ -242,6 +243,9 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
   to be entered twice.
 - **Clusters** (VMware, Proxmox, …) as nodes: hosts and VMs are linked to their cluster from NetBox
   (`Device.cluster`, `VirtualMachine.cluster`).
+- **Kubernetes and OpenShift**: clusters with their nodes, control plane and workloads, from NetBox clusters and
+  applications or from [custom objects](https://github.com/netboxlabs/netbox-custom-objects) (clusters, nodes,
+  namespaces). See [Kubernetes](https://github.com/Jasper-Claus/netbox-service-canvas/wiki/Kubernetes) in the wiki.
 - **Service templates**: the *New service* dialog offers about 60 common services (Traefik, nginx, PostgreSQL,
   Grafana, Home Assistant, WireGuard, …). One click fills name, protocol, ports and an application with a matching
   icon.
@@ -301,6 +305,8 @@ several canvases. If an object is deleted in NetBox, it disappears from every ca
 - **VM → host → cluster**: a VM pinned to a host fails with it; a VM that only has a cluster fails once all hosts of
   its cluster on the canvas are down. Works without drawing anything by hand, also when the cluster itself is not on
   the canvas.
+- **Node → Kubernetes cluster → namespace**: one worker down means degraded, all workers down means down, and the
+  control plane is judged by its majority.
 - It follows links to other canvases and respects redundancy groups.
 - **Several failures at once**: add more objects to a running analysis ("Add to failure"), for example both nodes of
   a cluster or a switch and its uplink.

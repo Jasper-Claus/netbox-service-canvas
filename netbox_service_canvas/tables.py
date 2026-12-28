@@ -178,6 +178,10 @@ class ApplicationTable(PrimaryModelTable):
     service_count = tables.Column(
         verbose_name=_('Services'),
     )
+    cluster = tables.Column(
+        verbose_name=_('Cluster'),
+        linkify=True,
+    )
     tags = columns.TagColumn(
         url_name='plugins:netbox_service_canvas:application_list',
     )
@@ -186,6 +190,6 @@ class ApplicationTable(PrimaryModelTable):
         model = Application
         fields = (
             'pk', 'id', 'name', 'status', 'criticality', 'version', 'icon', 'web_url', 'services', 'service_count',
-            'description', 'comments', 'tags', 'created', 'last_updated',
+            'cluster', 'description', 'comments', 'tags', 'created', 'last_updated',
         )
         default_columns = ('pk', 'name', 'status', 'criticality', 'version', 'web_url', 'services', 'description')

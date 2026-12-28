@@ -13,7 +13,7 @@ from django.db import transaction
 from django.utils.translation import gettext as _
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from . import graph
+from . import graph, kubernetes
 from .constants import (CANVAS_NODE_TYPES, CONNECTION_ENDPOINT_TYPES,
                         HOP_OBJECT_TYPES)
 from .models import Canvas, CanvasNode, ConnectionHop, ServiceConnection
@@ -28,7 +28,7 @@ def _labels(types):
 def resolve(key, user):
     """Turn "app.model:pk" into (ContentType, object) the user may view; raises ValidationError."""
     label, _sep, pk = str(key).partition(":")
-    if label not in graph.node_labels() or not pk.isdigit():
+    if not graph.is_node_label(label) or not pk.isdigit():
         raise ValidationError(
             {"object": _("Objects of this type cannot be placed on a canvas.")}
         )
@@ -189,6 +189,6 @@ def replace_object(user, canvas, old_key, new_key, everywhere=True):
 
 def _parse_old(key):
     label, _sep, pk = str(key).partition(":")
-    if label not in _labels(CANVAS_NODE_TYPES) or not pk.isdigit():
+    if not (label in _labels(CANVAS_NODE_TYPES) or kubernetes.placeable(label)) or not pk.isdigit():
         raise ValidationError({"old": _("Invalid object key.")})
     return ContentType.objects.get_by_natural_key(*label.split(".")), int(pk)

@@ -64,6 +64,8 @@ TYPE_LABELS = {
     "canvas": "Canvas",
     "dnsrecord": "DNS",
     "endpoint": "Endpoint",
+    "k8snode": "Node",
+    "workload": "Workload",
 }
 TYPE_ICONS = {
     "device": "mdi-server",
@@ -78,6 +80,8 @@ TYPE_ICONS = {
     "canvas": "mdi-open-in-app",
     "dnsrecord": "mdi-dns",
     "endpoint": "mdi-cellphone-link",
+    "k8snode": "mdi-server",
+    "workload": "mdi-cube-outline",
 }
 # NetBox ColorChoices names used by status choices (Tabler palette)
 # Title block below the drawing (Canvas.show_footer); same layout as the editor's footer
@@ -566,7 +570,8 @@ def canvas_svg(canvas, user, theme="light"):
         name = desc["name"] if desc else "Not available"
         ip_role = ((desc or {}).get("ip") or {}).get("role")
         tag = (
-            "VIP" if ip_role == "vip" else TYPE_LABELS.get((desc or {}).get("type"), "")
+            "VIP" if ip_role == "vip"
+            else (desc or {}).get("type_label") or TYPE_LABELS.get((desc or {}).get("type"), "")
         )
         parts = [
             f"<g><title>{_attr(name)}</title>",

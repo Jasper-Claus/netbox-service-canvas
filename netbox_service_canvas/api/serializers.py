@@ -64,12 +64,14 @@ class ApplicationSerializer(PrimaryModelSerializer):
         required=False,
         many=True,
     )
+    cluster = ClusterSerializer(nested=True, required=False, allow_null=True)
 
     class Meta:
         model = Application
         fields = (
             'id', 'url', 'display_url', 'display', 'name', 'status', 'criticality', 'version', 'icon', 'web_url',
-            'services', 'description', 'owner', 'comments', 'tags', 'custom_fields', 'created', 'last_updated',
+            'services', 'cluster', 'description', 'owner', 'comments', 'tags', 'custom_fields', 'created',
+            'last_updated',
         )
         brief_fields = ('id', 'url', 'display', 'name', 'status', 'version', 'icon', 'description')
 
@@ -265,7 +267,7 @@ class LayoutPointSerializer(serializers.Serializer):
 
 
 # Ids of derived edges as built by graph.build_edges(): "cable:1-2", "runs_on:ipam.service:3", "part_of:…", …
-DERIVED_EDGE_KEY = re.compile(r'^(cable|runs_on|part_of|member_of|resolves_to|in_cluster):[\w.:-]{1,200}$')
+DERIVED_EDGE_KEY = re.compile(r'^(cable|runs_on|part_of|member_of|resolves_to|in_cluster|k8s_node):[\w.:-]{1,200}$')
 
 
 def _edge_style_key(key):

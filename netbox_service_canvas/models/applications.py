@@ -60,7 +60,17 @@ class Application(PrimaryModel):
         verbose_name=_('services'),
     )
 
-    clone_fields = ('status', 'criticality', 'version', 'icon')
+    cluster = models.ForeignKey(
+        to='virtualization.Cluster',
+        on_delete=models.SET_NULL,
+        related_name='service_canvas_applications',
+        blank=True,
+        null=True,
+        verbose_name=_('cluster'),
+        help_text=_('For applications that run in a cluster as a whole, e.g. a Kubernetes workload or namespace'),
+    )
+
+    clone_fields = ('status', 'criticality', 'version', 'icon', 'cluster')
 
     class Meta:
         ordering = ('name',)

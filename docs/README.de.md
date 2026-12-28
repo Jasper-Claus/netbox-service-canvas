@@ -148,6 +148,7 @@ PLUGINS_CONFIG = {
         "role_icons": {},              # Symbole für Device-Rollen, z. B. {"core-switch": "mdi-switch"}
         "overlay_tags": ["overlay"],   # Tag-Slugs für VPN-Overlay-Netze (Tailscale, WireGuard, …)
         "no_backup_tags": ["no-backup"],  # Tag-Slugs, die ein Objekt vom Daten-Check „kein Backup“ ausnehmen
+        # Kubernetes: "kubernetes_cluster_types", "control_plane_roles", "kubernetes_custom_objects", siehe Wiki
     },
 }
 ```
@@ -236,6 +237,9 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
   läuft auf diesem. Nichts muss doppelt eingetragen werden.
 - **Cluster** (VMware, Proxmox, …) als Knoten: Hosts und VMs werden aus NetBox mit ihrem Cluster verbunden
   (`Device.cluster`, `VirtualMachine.cluster`).
+- **Kubernetes und OpenShift**: Cluster mit Nodes, Control Plane und Workloads, aus NetBox-Clustern und Applications
+  oder aus [Custom Objects](https://github.com/netboxlabs/netbox-custom-objects) (Cluster, Nodes, Namespaces). Siehe
+  [Kubernetes](https://github.com/Jasper-Claus/netbox-service-canvas/wiki/Kubernetes) im Wiki (englisch).
 - **Service-Vorlagen**: Der Dialog *Neuer Service* bietet rund 60 gängige Services an (Traefik, nginx, PostgreSQL,
   Grafana, Home Assistant, WireGuard, …). Ein Klick füllt Name, Protokoll, Ports und eine Application mit passendem
   Icon aus.
@@ -302,6 +306,8 @@ mehreren Canvases liegen. Wird ein Objekt in NetBox gelöscht, verschwindet es v
 - **VM → Host → Cluster**: Eine VM mit festem Host fällt mit ihm aus; eine VM, die nur einen Cluster hat, fällt aus,
   sobald alle Hosts ihres Clusters auf der Canvas ausgefallen sind. Ohne Linien von Hand, auch wenn der Cluster selbst
   nicht auf der Canvas liegt.
+- **Node → Kubernetes-Cluster → Namespace**: Fällt ein Worker aus, ist alles eingeschränkt; fallen alle aus, fällt es
+  mit aus. Bei der Control Plane zählt die Mehrheit.
 - Sie folgt Verknüpfungen zu anderen Canvases und berücksichtigt Redundanzgruppen.
 - **Mehrere Ausfälle gleichzeitig**: weitere Objekte zu einer laufenden Analyse hinzufügen („Zum Ausfall
   hinzufügen“), zum Beispiel beide Knoten eines Clusters oder einen Switch samt Uplink.

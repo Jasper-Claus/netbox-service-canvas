@@ -213,6 +213,11 @@
   font-size: 0.65rem;
   text-transform: uppercase;
   color: var(--nsc-muted);
+  /* Names of custom object types can be long */
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nsc-root .nsc-node-sub {
   display: flex;
@@ -926,6 +931,20 @@
 .nsc-root .nsc-node-cluster {
   border-top: 3px solid #4263eb;
   background: color-mix(in srgb, #4263eb 6%, var(--nsc-card));
+}
+/* Kubernetes: namespaces and other workloads, control plane nodes */
+.nsc-root .nsc-node-workload {
+  border-left-color: #326ce5;
+  border-radius: 10px;
+  background: color-mix(in srgb, #326ce5 5%, var(--nsc-card));
+}
+.nsc-root .nsc-node-workload .nsc-node-head .mdi,
+.nsc-root .nsc-node-k8snode .nsc-node-head .mdi,
+.nsc-root .nsc-node-head .mdi-kubernetes {
+  color: #326ce5;
+}
+.nsc-root .nsc-node-badge.nsc-badge-control {
+  background: #326ce5;
 }
 .nsc-root .nsc-edge-member-of .react-flow__edge-path {
   stroke: #0d9488;
